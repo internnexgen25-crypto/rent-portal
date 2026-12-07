@@ -159,6 +159,121 @@ export async function ensureInitialUsers(): Promise<void> {
         active: true,
       },
     });
+
+    // Seed initial Davaindia store sites if Davaindia currently has no sites in DB
+    const davaindiaSiteCount = await prisma.negotiationCase.count({
+      where: { clientUserId: "usr-client-davaindia" },
+    });
+    if (davaindiaSiteCount === 0) {
+      const initialDavaindiaSites = [
+        {
+          propertyCode: "CRJALW0014",
+          clientUserId: "usr-client-davaindia",
+          clientName: "Davaindia - Alwar (CRJALW0014)",
+          premisesType: "Commercial Retail",
+          carpetAreaSqFt: 719,
+          landlordName: "Om Prakash Pod",
+          landlordPhone: "9829036536",
+          area: "Alwar, Rajasthan",
+          propertyAddress: "District Alwar, Rajasthan",
+          city: "Alwar",
+          state: "Rajasthan",
+          liveDate: "2022-01-28",
+          currentRent: 55000,
+          targetRent: 46750,
+          leaseTermMonths: 60,
+          stage: "NOT_ASSIGNED",
+          vendorAccessStatus: "LOCKED",
+          notes:
+            "Opening Date: 2022-01-28 | Lease: 2021-12-21 to 2026-12-20 | ASM: Kuldeep | Ops Exec/ASM: Vikas C/O Param",
+        },
+        {
+          propertyCode: "CRJKOT0016",
+          clientUserId: "usr-client-davaindia",
+          clientName: "Davaindia - Kota (CRJKOT0016)",
+          premisesType: "Commercial Retail",
+          carpetAreaSqFt: 850,
+          landlordName: "Ajeet",
+          landlordPhone: "8802048483",
+          area: "Kota, Rajasthan",
+          propertyAddress: "District Kota, Rajasthan",
+          city: "Kota",
+          state: "Rajasthan",
+          liveDate: "2022-02-24",
+          currentRent: 40000,
+          targetRent: 34000,
+          leaseTermMonths: 60,
+          stage: "NOT_ASSIGNED",
+          vendorAccessStatus: "LOCKED",
+          notes:
+            "Opening Date: 2022-02-24 | Lease: 2022-01-11 to 2027-01-10 | ASM: Kuldeep | Ops Exec/ASM: Akram",
+        },
+        {
+          propertyCode: "CHRFAR0010",
+          clientUserId: "usr-client-davaindia",
+          clientName: "Davaindia - Faridabad (CHRFAR0010)",
+          premisesType: "Commercial Retail",
+          carpetAreaSqFt: 1125,
+          landlordName: "Parveen Miglani",
+          landlordPhone: "9873371300",
+          area: "Faridabad, Haryana",
+          propertyAddress: "District Faridabad, Haryana",
+          city: "Faridabad",
+          state: "Haryana",
+          liveDate: "2022-02-24",
+          currentRent: 75000,
+          targetRent: 63750,
+          leaseTermMonths: 60,
+          stage: "NOT_ASSIGNED",
+          vendorAccessStatus: "LOCKED",
+          notes:
+            "Opening Date: 2022-02-24 | Lease: 2021-12-25 to 2026-12-24 | ASM: Param Deep | Ops Exec/ASM: Amit Chandel",
+        },
+        {
+          propertyCode: "CUPGHA0020",
+          clientUserId: "usr-client-davaindia",
+          clientName: "Davaindia - Ghaziabad (CUPGHA0020)",
+          premisesType: "Commercial Retail",
+          carpetAreaSqFt: 570,
+          landlordName: "Shubham Tyagi",
+          landlordPhone: "9650606372",
+          area: "Ghaziabad, Uttar Pradesh",
+          propertyAddress: "District Ghaziabad, Uttar Pradesh",
+          city: "Ghaziabad",
+          state: "Uttar Pradesh",
+          liveDate: "2022-04-13",
+          currentRent: 100000,
+          targetRent: 85000,
+          leaseTermMonths: 60,
+          stage: "NOT_ASSIGNED",
+          vendorAccessStatus: "LOCKED",
+          notes:
+            "Opening Date: 2022-04-13 | Lease: 2022-02-01 to 2027-01-31 | ASM: Piyush Bhar | Ops Exec/ASM: Sudheer",
+        },
+      ];
+
+      for (const site of initialDavaindiaSites) {
+        const exists = await prisma.negotiationCase.findFirst({
+          where: { propertyCode: site.propertyCode },
+          select: { id: true },
+        });
+        if (!exists) {
+          await prisma.negotiationCase.create({
+            data: {
+              ...site,
+              auditTrail: {
+                create: {
+                  actor: "System Seed",
+                  actorRole: "SYSTEM",
+                  action: "STORE_LOADED",
+                  detail: `Imported Davaindia site ${site.propertyCode} (${site.area}) — Running Rent ₹${site.currentRent.toLocaleString("en-IN")}.`,
+                },
+              },
+            },
+          });
+        }
+      }
+    }
   })().catch((err) => {
     seededPromise = null;
     throw err;

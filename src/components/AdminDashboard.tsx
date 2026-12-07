@@ -73,6 +73,9 @@ interface ParsedExcelPreview {
   currentRent: number;
   liveDate: string;
   city: string;
+  state: string;
+  carpetAreaSqFt?: number;
+  notes?: string;
   targetRent: number;
   assignedNegotiator: string;
 }
@@ -489,6 +492,7 @@ export function AdminDashboard({
       const existing =
         Number(
           pickField(r, [
+            "runningrental",
             "existingrent",
             "currentrent",
             "rent",
@@ -496,8 +500,13 @@ export function AdminDashboard({
           ]).replace(/[^\d.]/g, "")
         ) || 50000;
 
+      const district = pickField(r, ["district", "city", "region"]);
+      const stateVal = pickField(r, ["state"]);
+      const combinedArea =
+        district && stateVal ? `${district}, ${stateVal}` : district || stateVal;
       const shortAddr =
         pickField(r, ["shortaddress", "area", "locality", "shortaddr"]) ||
+        combinedArea ||
         "Short Address";
       const fullAddr =
         pickField(r, [
@@ -506,9 +515,10 @@ export function AdminDashboard({
           "completeaddress",
           "propertyaddress",
           "address",
-        ]) || shortAddr;
+        ]) || (district && stateVal ? `District ${district}, ${stateVal}` : shortAddr);
 
       const rawLive = pickRaw(r, [
+        "openingdate",
         "livedate",
         "livedatestorestart",
         "storestart",
@@ -516,13 +526,33 @@ export function AdminDashboard({
         "startdate",
       ]);
 
+      const storeCode =
+        pickField(r, ["storecode", "storeid", "propertycode", "code", "id"]) ||
+        `STR-${100 + idx + 1}`;
+      const carpetArea =
+        Number(
+          pickField(r, ["areasqft", "carpetareasqft", "sqft", "carpetarea"]).replace(
+            /[^\d]/g,
+            ""
+          )
+        ) || undefined;
+      const startDt = parseExcelDate(pickRaw(r, ["startdate"]));
+      const endDt = parseExcelDate(pickRaw(r, ["enddate"]));
+      const asm = pickField(r, ["asm"]);
+      const opsExec = pickField(r, ["opsexecasm", "opsexec"]);
+      const metaNotes = [
+        startDt && endDt ? `Lease: ${startDt} to ${endDt}` : "",
+        asm ? `ASM: ${asm}` : "",
+        opsExec ? `Ops Exec/ASM: ${opsExec}` : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
       return {
-        propertyCode:
-          pickField(r, ["storeid", "propertycode", "code", "id"]) ||
-          `STR-${100 + idx + 1}`,
+        propertyCode: storeCode,
         clientName:
           pickField(r, ["storename", "clientname", "name", "store"]) ||
-          `Store #${idx + 1}`,
+          (district ? `${district} (${storeCode})` : `Store #${idx + 1}`),
         clientCompany:
           pickField(r, ["client", "clientcompany", "company", "organization"]) ||
           "",
@@ -546,11 +576,15 @@ export function AdminDashboard({
             "landlordcontact",
             "landlordphone",
             "ownerphone",
+            "contact",
             "phone",
           ]) || "",
         currentRent: existing,
         liveDate: parseExcelDate(rawLive),
-        city: pickField(r, ["city", "region"]) || "",
+        city: district || "",
+        state: stateVal || "",
+        carpetAreaSqFt: carpetArea,
+        notes: metaNotes || undefined,
         targetRent:
           Number(
             pickField(r, ["targetrent", "expectedrent"]).replace(/[^\d.]/g, "")
