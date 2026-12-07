@@ -1,0 +1,8 @@
+node_modules
+.next
+.env
+prisma/*.db
+prisma/*.db-journal
+storage
+data
+public/uploads

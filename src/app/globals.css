@@ -1,0 +1,139 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --portal-orange: #F15A24;
+  --portal-orange-hover: #DC4B17;
+  --portal-ink: #18181B;
+  --portal-graphite: #52525B;
+  --portal-cloud: #F3F4F6;
+  --portal-bg: #F5F6F8;
+}
+
+body {
+  background-color: #F5F6F8;
+  color: #18181B;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* Clean Matte Surfaces (No flashy glass/neon/blurs) */
+.drox-glass-surface {
+  background-color: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+}
+
+.drox-glass-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+}
+
+.drox-glass-sidebar {
+  background-color: #FFFFFF;
+  border-right: 1px solid #E5E7EB;
+}
+
+.drox-contrast-card {
+  background-color: #18181B;
+  border: 1px solid #27272A;
+  box-shadow: 0 2px 6px rgba(16, 24, 40, 0.08);
+}
+
+.drox-orange-card {
+  background-color: #F15A24;
+  border: 1px solid #DC4B17;
+  box-shadow: 0 2px 6px rgba(241, 90, 36, 0.16);
+}
+
+.drox-triangle-bg {
+  background-color: #F5F6F8;
+}
+
+.drox-tri-pattern-dark {
+  background-color: #18181B;
+}
+
+.drox-orange-glow {
+  box-shadow: 0 2px 6px rgba(241, 90, 36, 0.22);
+}
+
+/* Subtle clean transitions */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up,
+.animate-fade-up-1,
+.animate-fade-up-2,
+.animate-fade-up-3 {
+  animation: fadeUp 0.28s ease-out both;
+}
+
+@keyframes bgDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(24px, -18px, 0) scale(1.06);
+  }
+}
+
+@keyframes bgDriftReverse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-22px, 16px, 0) scale(1.05);
+  }
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-bg-drift {
+  animation: bgDrift 14s ease-in-out infinite;
+}
+
+.animate-bg-drift-reverse {
+  animation: bgDriftReverse 17s ease-in-out infinite;
+}
+
+.animate-spin-slow {
+  animation: spinSlow 45s linear infinite;
+}
+
+.animate-bar-rise {
+  transform-origin: bottom;
+}
+
+/* Clean matte scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #F3F4F6;
+}
+::-webkit-scrollbar-thumb {
+  background: #D1D5DB;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #9CA3AF;
+}

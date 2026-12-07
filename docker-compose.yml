@@ -1,0 +1,38 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: droxcare
+      POSTGRES_PASSWORD: droxcare_secure_password
+      POSTGRES_DB: droxcare_portal
+    ports:
+      - "5432:5432"
+    volumes:
+      - drox_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U droxcare -d droxcare_portal"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  portal:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: "postgresql://droxcare:droxcare_secure_password@postgres:5432/droxcare_portal?schema=public"
+      DROXCARE_AUTH_SECRET: "change-me-to-64-char-random-secret-before-public-deploy"
+      COOKIE_SECURE: "false"
+      ALLOW_SANDBOX_ESIGN: "true"
+      NEXT_PUBLIC_SHOW_DEMO_LOGINS: "false"
+    volumes:
+      - drox_selfie_storage:/app/storage
+
+volumes:
+  drox_pg_data:
+  drox_selfie_storage:

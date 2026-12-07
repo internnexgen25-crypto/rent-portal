@@ -1,0 +1,162 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String   @id @default(cuid())
+  name              String
+  authorizedPerson  String   @default("")
+  email             String   @unique
+  phone             String
+  role              String   @default("VENDOR")
+  passwordHash      String
+  cin               String   @default("")
+  cinVerified       Boolean  @default(false)
+  cinCompanyName    String   @default("")
+  gstin             String   @default("")
+  pan               String   @default("")
+  registeredAddress String   @default("")
+  city              String   @default("")
+  state             String   @default("")
+  pincode           String   @default("")
+  emailVerified     Boolean  @default(true)
+  active            Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  submittedCases NegotiationCase[] @relation("ClientOwner")
+  assignedCases  NegotiationCase[] @relation("VendorAssignee")
+  callLogs       CallLog[]
+  bills          AutoBill[]
+
+  @@index([role, active])
+}
+
+model EmailOtp {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  otpHash   String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model NegotiationCase {
+  id                  String   @id @default(cuid())
+  propertyCode        String
+  clientUserId        String?
+  clientName          String
+  premisesType        String   @default("Commercial Retail")
+  carpetAreaSqFt      Int?
+  landlordName        String   @default("")
+  storePhone          String   @default("")
+  landlordPhone       String   @default("")
+  landlordPan         String   @default("")
+  landlordGstin       String   @default("")
+  agreementRegNo      String   @default("")
+  area                String
+  propertyAddress     String
+  city                String   @default("")
+  state               String   @default("")
+  pincode             String   @default("")
+  wardZone            String   @default("")
+  liveDate            String   @default("")
+  currentRent         Int
+  securityDeposit     Int?
+  targetRent          Int
+  agreedRent          Int?
+  approvedPercent     Float?
+  description         String?
+  leaseTermMonths     Int      @default(24)
+  assignedVendorId    String?
+  assignedNegotiator  String   @default("Unassigned")
+  vendorAccessStatus  String   @default("LOCKED")
+  scheduledWorkWindow String?
+  stage               String   @default("NOT_ASSIGNED")
+  declineReason       String?
+  notes               String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  clientUser     User?        @relation("ClientOwner", fields: [clientUserId], references: [id], onDelete: SetNull)
+  assignedVendor User?        @relation("VendorAssignee", fields: [assignedVendorId], references: [id], onDelete: SetNull)
+  callLogs       CallLog[]
+  auditTrail     AuditEntry[]
+  bill           AutoBill?
+
+  @@index([clientUserId])
+  @@index([assignedVendorId, vendorAccessStatus])
+  @@index([stage])
+  @@index([propertyCode])
+}
+
+model CallLog {
+  id              String   @id @default(cuid())
+  caseId          String
+  vendorId        String
+  vendorName      String
+  phoneNumber     String
+  direction       String   @default("OUTGOING")
+  startedAt       DateTime @default(now())
+  endedAt         DateTime @default(now())
+  durationSeconds Int      @default(0)
+  outcome         String
+  resultingStage  String?
+  discussedRent   Int?
+  notes           String   @default("")
+
+  case   NegotiationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  vendor User            @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, startedAt])
+  @@index([vendorId, startedAt])
+}
+
+model AutoBill {
+  id               String    @id @default(cuid())
+  billNumber       String    @unique
+  caseId           String    @unique
+  propertyCode     String
+  clientName       String
+  vendorId         String
+  negotiatorName   String
+  monthlySavings   Int
+  annualSavings    Int
+  rateType         String    @default("ANNUAL_SAVINGS_PCT")
+  rateValue        Float     @default(10)
+  commissionAmount Int
+  conveyanceFee    Int       @default(500)
+  gstPercent       Float     @default(18)
+  gstAmount        Int       @default(0)
+  totalBillAmount  Int
+  invoiceNotes     String?
+  status           String    @default("AUTO_SUBMITTED")
+  submittedAt      DateTime  @default(now())
+  approvedAt       DateTime?
+  paidAt           DateTime?
+
+  case   NegotiationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  vendor User            @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status])
+}
+
+model AuditEntry {
+  id        String   @id @default(cuid())
+  caseId    String
+  timestamp DateTime @default(now())
+  actor     String
+  actorRole String   @default("SYSTEM")
+  action    String
+  detail    String
+
+  case NegotiationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, timestamp])
+}
