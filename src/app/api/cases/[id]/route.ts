@@ -281,3 +281,33 @@ export async function PATCH(
     case: redactCaseForRole(mapped, user.role),
   });
 }
+
+export async function DELETE(
+  _req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (user.role !== "ADMIN") {
+    return NextResponse.json(
+      { error: "Only Admin can delete sites from the portal." },
+      { status: 403 }
+    );
+  }
+
+  const { id } = await context.params;
+  const target = await prisma.negotiationCase.findUnique({ where: { id } });
+  if (!target) {
+    return NextResponse.json({ error: "Site not found." }, { status: 404 });
+  }
+
+  await prisma.negotiationCase.delete({ where: { id } });
+
+  return NextResponse.json({
+    deleted: true,
+    id: target.id,
+    propertyCode: target.propertyCode,
+  });
+}

@@ -26,6 +26,7 @@ import {
   TrendingDown,
   FileCheck2,
   Send,
+  Trash2,
 } from "lucide-react";
 import { formatDuration } from "@/lib/phone";
 import {
@@ -156,6 +157,10 @@ export function AdminDashboard({
   const [agreementModalCase, setAgreementModalCase] =
     useState<NegotiationCase | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<NegotiationCase | null>(
+    null
+  );
+  const [deletingSite, setDeletingSite] = useState(false);
 
   const clients = useMemo(
     () => users.filter((u) => u.role === "CLIENT"),
@@ -813,6 +818,30 @@ export function AdminDashboard({
     }
   };
 
+  const handleConfirmDeleteSite = async () => {
+    if (!deleteTarget) return;
+    setDeletingSite(true);
+    try {
+      const res = await fetch(`/api/cases/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showToast(data.error || "Could not delete site.");
+        return;
+      }
+      const deletedCode = deleteTarget.propertyCode;
+      if (selectedCase?.id === deleteTarget.id) {
+        setSelectedCase(null);
+      }
+      setDeleteTarget(null);
+      await onRefresh();
+      showToast(`Deleted site ${deletedCode} cleanly.`);
+    } finally {
+      setDeletingSite(false);
+    }
+  };
+
   const inspectPreviewPct =
     selectedCase && Number(editAgreedRent) > 0 && selectedCase.currentRent > 0
       ? Number(
@@ -1423,12 +1452,23 @@ export function AdminDashboard({
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
-                        <button
-                          onClick={() => openInspect(c)}
-                          className="rounded-lg px-3 py-1.5 text-xs font-bold bg-[#18181B] hover:bg-[#F15A24] text-white transition"
-                        >
-                          Inspect / Edit
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => openInspect(c)}
+                            className="rounded-lg px-3 py-1.5 text-xs font-bold bg-[#18181B] hover:bg-[#F15A24] text-white transition"
+                          >
+                            Inspect / Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(c)}
+                            title={`Delete ${c.propertyCode}`}
+                            className="rounded-lg px-2.5 py-1.5 text-xs font-bold bg-red-50 hover:bg-red-600 text-red-700 hover:text-white border border-red-200 transition inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Delete
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -2565,6 +2605,14 @@ export function AdminDashboard({
                       Invoice PDF
                     </a>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(selectedCase)}
+                    className="rounded-xl bg-red-50 hover:bg-red-600 text-red-700 hover:text-white border border-red-200 px-3.5 py-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete Site
+                  </button>
                 </div>
               </div>
 
@@ -2591,6 +2639,57 @@ export function AdminDashboard({
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-white text-[#121214] max-w-md w-full rounded-2xl shadow-2xl border border-[#E5E7EB] overflow-hidden">
+            <div className="bg-[#121214] text-white px-5 py-4 flex items-center justify-between border-b-4 border-red-600">
+              <div className="flex items-center gap-2.5">
+                <Trash2 className="w-4 h-4 text-red-400" />
+                <h3 className="text-sm font-extrabold">
+                  Delete Site {deleteTarget.propertyCode}?
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="p-1 rounded-lg hover:bg-white/15"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs">
+              <p className="text-[#424242] leading-relaxed">
+                This will permanently remove{" "}
+                <strong className="text-[#121214]">
+                  {deleteTarget.propertyCode} — {deleteTarget.clientName}
+                </strong>{" "}
+                along with its call logs, audit history, agreements, and linked
+                settlement invoices.
+              </p>
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#E5E7EB]">
+                <button
+                  type="button"
+                  disabled={deletingSite}
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-[#E5E7EB] font-bold text-[#424242] hover:text-[#121214]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingSite}
+                  onClick={handleConfirmDeleteSite}
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {deletingSite ? "Deleting..." : "Confirm Delete Site"}
+                </button>
               </div>
             </div>
           </div>

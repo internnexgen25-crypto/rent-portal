@@ -1,19 +1,27 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Building2,
   CheckCircle2,
   Clock,
+  Download,
   FileCheck2,
+  FileSpreadsheet,
   FileText,
   MapPin,
   Plus,
   Send,
   ShieldCheck,
   TrendingDown,
+  Upload,
 } from "lucide-react";
 import { NegotiationCase, PublicUser } from "@/types/portal";
+import {
+  downloadSampleSitesExcel,
+  ParsedExcelSiteRow,
+  parseSiteExcelBuffer,
+} from "@/lib/siteExcel";
 import {
   AgreementStatusBadge,
   CaseTrackBadge,
@@ -77,6 +85,12 @@ export function ClientPortalView({
   cases,
   onRefresh,
 }: ClientPortalViewProps) {
+  const excelInputRef = useRef<HTMLInputElement>(null);
+  const [submitMode, setSubmitMode] = useState<"excel" | "single">("single");
+  const [excelFileName, setExcelFileName] = useState("");
+  const [excelPreview, setExcelPreview] = useState<ParsedExcelSiteRow[]>([]);
+  const [excelSubmitting, setExcelSubmitting] = useState(false);
+
   const [stageFilter, setStageFilter] = useState<string>("ALL");
   const [trackFilter, setTrackFilter] = useState<string>("ALL");
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -290,27 +304,44 @@ export function ClientPortalView({
 
       {/* Clean Matte Client Navigation Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl bg-white border border-[#E5E7EB] p-1 self-start">
+        <div className="inline-flex flex-wrap rounded-xl bg-white border border-[#E5E7EB] p-1 self-start gap-1">
           <button
             onClick={() => onChangeTab("requests")}
             className={`px-4 py-2 rounded-lg text-xs font-bold transition ${
               tab === "requests"
-                ? "bg-[#F15A24] text-white"
-                : "text-[#52525B] hover:text-[#18181B]"
+                ? "bg-[#FF5800] text-white"
+                : "text-[#424242] hover:text-[#121214]"
             }`}
           >
-            My Sites & Progress ({cases.length})
+            My Sites &amp; Progress ({cases.length})
           </button>
           <button
-            onClick={() => onChangeTab("submit")}
+            onClick={() => {
+              setSubmitMode("single");
+              onChangeTab("submit");
+            }}
             className={`px-4 py-2 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5 ${
-              tab === "submit"
-                ? "bg-[#F15A24] text-white"
-                : "text-[#52525B] hover:text-[#18181B]"
+              tab === "submit" && submitMode === "single"
+                ? "bg-[#FF5800] text-white"
+                : "text-[#424242] hover:text-[#121214]"
             }`}
           >
             <Plus className="w-3.5 h-3.5" />
-            New Rent Reduction Request
+            New Site Request
+          </button>
+          <button
+            onClick={() => {
+              setSubmitMode("excel");
+              onChangeTab("submit");
+            }}
+            className={`px-4 py-2 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5 ${
+              tab === "submit" && submitMode === "excel"
+                ? "bg-[#FF5800] text-white"
+                : "text-[#424242] hover:text-[#121214]"
+            }`}
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            Upload Excel
           </button>
         </div>
 
@@ -806,11 +837,324 @@ export function ClientPortalView({
         </div>
       )}
 
-      {/* ==================== TAB 2: SUBMIT RENT REDUCTION REQUEST (GOVT FIELDS) ==================== */}
+      {/* ==================== TAB 2: SUBMIT SITE (SINGLE FORM OR EXCEL BULK UPLOAD) ==================== */}
       {tab === "submit" && (
+        <div className="space-y-5 max-w-4xl">
+          {/* Submission Mode Switcher Bar */}
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#FF5800]">
+                Client Submission • {user.name}
+              </div>
+              <h2 className="text-base font-extrabold text-[#121214] mt-0.5">
+                Submit Commercial Site(s) for Negotiation or Renewal
+              </h2>
+            </div>
+
+            <div className="inline-flex rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError(null);
+                  setSubmitMode("single");
+                }}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5 ${
+                  submitMode === "single"
+                    ? "bg-[#121214] text-white"
+                    : "text-[#424242] hover:text-[#121214]"
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Single Site Form
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError(null);
+                  setSubmitMode("excel");
+                }}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5 ${
+                  submitMode === "excel"
+                    ? "bg-[#FF5800] text-white"
+                    : "text-[#424242] hover:text-[#FF5800]"
+                }`}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                Upload Excel Sheet (.XLSX / .CSV)
+              </button>
+            </div>
+          </div>
+
+          {submitMode === "excel" ? (
+            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-6 sm:p-7 space-y-5">
+              <input
+                ref={excelInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setFormError(null);
+                  setExcelFileName(file.name);
+                  try {
+                    const buf = await file.arrayBuffer();
+                    const parsed = await parseSiteExcelBuffer(buf);
+                    if (parsed.length === 0) {
+                      setFormError(
+                        "No valid site rows detected in the uploaded Excel sheet."
+                      );
+                      setExcelPreview([]);
+                      return;
+                    }
+                    setExcelPreview(parsed);
+                  } catch {
+                    setFormError(
+                      "Could not read Excel/CSV file. Use our sample template format."
+                    );
+                    setExcelPreview([]);
+                  }
+                }}
+              />
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E5E7EB] pb-4">
+                <div>
+                  <h3 className="text-base font-extrabold text-[#121214]">
+                    Bulk Site Upload via Excel (.XLSX / .XLS / .CSV)
+                  </h3>
+                  <p className="text-xs text-[#424242] mt-0.5">
+                    Upload multiple stores at once. Sites within 180 days of
+                    expiry are auto-tagged{" "}
+                    <strong className="text-[#2563EB]">Lease Renewal</strong>;
+                    active leases are auto-tagged{" "}
+                    <strong className="text-[#FF5800]">Rent Negotiation</strong>.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await downloadSampleSitesExcel(false);
+                      setToast("Downloaded sample Client Store Excel template.");
+                      setTimeout(() => setToast(null), 3500);
+                    }}
+                    className="rounded-xl bg-[#F4F5F7] hover:bg-[#E5E7EB] border border-[#E5E7EB] px-3.5 py-2 text-xs font-bold text-[#121214] inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#FF5800]" />
+                    Sample Template
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => excelInputRef.current?.click()}
+                    className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    {excelFileName ? "Choose Another File" : "Select Excel File"}
+                  </button>
+                </div>
+              </div>
+
+              {formError && (
+                <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-semibold text-red-700">
+                  {formError}
+                </div>
+              )}
+
+              {excelPreview.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => excelInputRef.current?.click()}
+                  className="w-full rounded-2xl border-2 border-dashed border-[#E5E7EB] hover:border-[#FF5800] bg-[#F8F9FA] p-10 text-center space-y-2.5 transition group"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-[#FFF3ED] text-[#FF5800] flex items-center justify-center mx-auto group-hover:scale-105 transition">
+                    <FileSpreadsheet className="w-6 h-6" />
+                  </div>
+                  <div className="text-sm font-extrabold text-[#121214]">
+                    Click to Upload Your Sites Excel Sheet
+                  </div>
+                  <p className="text-xs text-[#424242] max-w-md mx-auto">
+                    Supports Store ID, Store Name, Address, City, State, PIN,
+                    Landlord Name &amp; Contact, Existing Rent, Target Rent,
+                    Live Date, and Lease End Date.
+                  </p>
+                </button>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[#121214]">
+                      Previewing {excelPreview.length} sites from{" "}
+                      <span className="font-mono text-[#FF5800]">
+                        {excelFileName}
+                      </span>
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="text-[11px] font-bold text-[#FF5800]">
+                        {
+                          excelPreview.filter(
+                            (r) => r.predictedTrack === "RENT_NEGOTIATION"
+                          ).length
+                        }{" "}
+                        Rent Negotiation
+                      </span>
+                      <span className="text-[11px] font-bold text-[#2563EB]">
+                        {
+                          excelPreview.filter(
+                            (r) => r.predictedTrack === "LEASE_RENEWAL"
+                          ).length
+                        }{" "}
+                        Lease Renewal
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#E5E7EB] overflow-x-auto max-h-[340px]">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#F4F5F7] border-b border-[#E5E7EB] text-[10px] uppercase tracking-wider text-[#424242] sticky top-0">
+                        <tr>
+                          <th className="py-2.5 px-3">Store ID</th>
+                          <th className="py-2.5 px-3">Store / Premises</th>
+                          <th className="py-2.5 px-3">Auto Track</th>
+                          <th className="py-2.5 px-3">City / Address</th>
+                          <th className="py-2.5 px-3">Existing Rent</th>
+                          <th className="py-2.5 px-3">Target Rent</th>
+                          <th className="py-2.5 px-3">Live / End</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F4F5F7]">
+                        {excelPreview.map((r, i) => {
+                          const isRen = r.predictedTrack === "LEASE_RENEWAL";
+                          return (
+                            <tr
+                              key={`${r.propertyCode}-${i}`}
+                              className={
+                                isRen
+                                  ? "border-l-4 border-l-[#2563EB]"
+                                  : "border-l-4 border-l-[#FF5800]"
+                              }
+                            >
+                              <td className="py-2.5 px-3 font-mono font-bold text-[#121214]">
+                                {r.propertyCode}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <div className="font-bold text-[#121214]">
+                                  {r.clientName}
+                                </div>
+                                <div className="text-[10.5px] text-[#424242]">
+                                  {r.landlordName || "—"}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <CaseTrackBadge track={r.predictedTrack} />
+                              </td>
+                              <td className="py-2.5 px-3 max-w-[200px] truncate text-[#424242]">
+                                {r.area}
+                              </td>
+                              <td className="py-2.5 px-3 font-bold tabular-nums text-[#121214]">
+                                ₹{r.currentRent.toLocaleString("en-IN")}
+                              </td>
+                              <td className="py-2.5 px-3 font-bold tabular-nums text-[#FF5800]">
+                                ₹{r.targetRent.toLocaleString("en-IN")}
+                              </td>
+                              <td className="py-2.5 px-3 font-mono text-[10.5px] text-[#424242]">
+                                {r.liveDate || "—"}
+                                {r.leaseEndDate ? ` → ${r.leaseEndDate}` : ""}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExcelPreview([]);
+                        setExcelFileName("");
+                        if (excelInputRef.current) excelInputRef.current.value = "";
+                      }}
+                      className="px-4 py-2.5 rounded-xl border border-[#E5E7EB] text-xs font-bold text-[#424242] hover:text-[#121214]"
+                    >
+                      Clear File
+                    </button>
+                    <button
+                      type="button"
+                      disabled={excelSubmitting}
+                      onClick={async () => {
+                        setFormError(null);
+                        setExcelSubmitting(true);
+                        try {
+                          const res = await fetch("/api/cases", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              rows: excelPreview.map((r) => ({
+                                propertyCode: r.propertyCode,
+                                clientName: r.clientName,
+                                premisesType: r.premisesType,
+                                carpetAreaSqFt: r.carpetAreaSqFt,
+                                landlordName: r.landlordName,
+                                landlordPan: r.landlordPan,
+                                landlordGstin: r.landlordGstin,
+                                agreementRegNo: r.agreementRegNo,
+                                area: r.area,
+                                propertyAddress: r.propertyAddress,
+                                city: r.city,
+                                state: r.state,
+                                pincode: r.pincode,
+                                wardZone: r.wardZone,
+                                storePhone: r.storePhone,
+                                landlordPhone: r.landlordPhone,
+                                currentRent: r.currentRent,
+                                securityDeposit: r.securityDeposit,
+                                targetRent: r.targetRent,
+                                liveDate: r.liveDate,
+                                leaseEndDate: r.leaseEndDate,
+                                leaseTermMonths: r.leaseTermMonths,
+                                notes: r.notes,
+                              })),
+                            }),
+                          });
+                          const data = await res.json();
+                          if (!res.ok) {
+                            setFormError(
+                              data.error || "Could not submit Excel sites."
+                            );
+                            return;
+                          }
+                          setExcelPreview([]);
+                          setExcelFileName("");
+                          if (excelInputRef.current)
+                            excelInputRef.current.value = "";
+                          await onRefresh();
+                          onChangeTab("requests");
+                          setToast(
+                            `Submitted ${data.importedCount} sites from Excel sheet!`
+                          );
+                          setTimeout(() => setToast(null), 4000);
+                        } catch {
+                          setFormError("Network error while importing Excel rows.");
+                        } finally {
+                          setExcelSubmitting(false);
+                        }
+                      }}
+                      className="px-6 py-2.5 rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white text-xs font-bold inline-flex items-center gap-2 disabled:opacity-60"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {excelSubmitting
+                        ? "Submitting Sites..."
+                        : `Submit ${excelPreview.length} Sites to Portal`}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
         <form
           onSubmit={handleSubmitSite}
-          className="rounded-2xl bg-white border border-[#E5E7EB] p-6 sm:p-7 space-y-6 max-w-4xl"
+          className="rounded-2xl bg-white border border-[#E5E7EB] p-6 sm:p-7 space-y-6"
         >
           <div className="border-b border-[#E5E7EB] pb-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[#F15A24]">
@@ -1187,6 +1531,8 @@ export function ClientPortalView({
             </button>
           </div>
         </form>
+          )}
+        </div>
       )}
 
       {agreementCase && (
