@@ -12,6 +12,7 @@ import {
   notifyStageOutcome,
   notifyVendorAssigned,
 } from "@/lib/notifications";
+import { classifySiteLease } from "@/lib/leaseClassifier";
 
 const PatchCaseSchema = z.object({
   agreedRent: z.number().int().positive().optional(),
@@ -195,6 +196,14 @@ export async function PATCH(
 
     if (typeof body.leaseTermMonths === "number") {
       updateData.leaseTermMonths = body.leaseTermMonths;
+      const reclassified = classifySiteLease({
+        liveDate: target.liveDate,
+        leaseTermMonths: body.leaseTermMonths,
+        leaseEndDate: target.leaseEndDate,
+        notes: typeof body.notes === "string" ? body.notes : target.notes,
+      });
+      updateData.caseTrack = reclassified.track;
+      updateData.leaseEndDate = reclassified.leaseEndDate;
     }
 
     if (typeof body.notes === "string") {
@@ -255,11 +264,16 @@ export async function PATCH(
   const mapped = mapCaseRecord(updated);
   if (
     user.role === "ADMIN" &&
-    (body.assignedVendorId || body.vendorAccessStatus === "ACTIVE")
+    (body.assignedVendorId !== undefined || body.vendorAccessStatus !== undefined)
   ) {
     await notifyVendorAssigned(mapped);
   }
-  if (body.stage && body.stage !== target.stage) {
+  if (
+    (body.stage && body.stage !== target.stage) ||
+    typeof body.agreedRent === "number" ||
+    typeof body.targetRent === "number" ||
+    Boolean(body.description?.trim())
+  ) {
     await notifyStageOutcome(mapped);
   }
 

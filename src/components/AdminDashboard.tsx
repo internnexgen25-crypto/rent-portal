@@ -24,12 +24,16 @@ import {
   UserPlus,
   Activity,
   TrendingDown,
+  FileCheck2,
+  Send,
 } from "lucide-react";
 import { formatDuration } from "@/lib/phone";
 import {
-  BeforeAfterRentChart,
-  HorizontalMetricChart,
+  MiniRingKpiCard,
+  SavingsTrendAreaChart,
+  SignalActionKpiCard,
   StageDonutChart,
+  VerticalRentColumnChart,
 } from "./PortalCharts";
 import {
   NegotiationCase,
@@ -39,11 +43,19 @@ import {
   UserRole,
   NegotiationStage,
 } from "@/types/portal";
-import { StatusBadge, VendorAccessBadge } from "./StatusBadge";
+import {
+  AgreementStatusBadge,
+  CaseTrackBadge,
+  getCaseTrackTheme,
+  StatusBadge,
+  VendorAccessBadge,
+} from "./StatusBadge";
+import { AgreementDraftModal } from "./AgreementDraftModal";
 
 export type AdminSubView =
   | "overview"
   | "cases"
+  | "agreements"
   | "excel"
   | "calls"
   | "audit"
@@ -130,6 +142,7 @@ export function AdminDashboard({
 }: AdminDashboardProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [clientFilter, setClientFilter] = useState<string>("ALL");
+  const [trackFilter, setTrackFilter] = useState<string>("ALL");
   const [importClientId, setImportClientId] = useState<string>("");
   const [previewRows, setPreviewRows] = useState<ParsedExcelPreview[]>([]);
   const [uploadFileName, setUploadFileName] = useState("");
@@ -140,6 +153,8 @@ export function AdminDashboard({
   const [selectedCase, setSelectedCase] = useState<NegotiationCase | null>(
     null
   );
+  const [agreementModalCase, setAgreementModalCase] =
+    useState<NegotiationCase | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
 
   const clients = useMemo(
@@ -427,14 +442,15 @@ export function AdminDashboard({
         c.propertyAddress.toLowerCase().includes(q) ||
         c.assignedNegotiator.toLowerCase().includes(q);
       const matchesStage = stageFilter === "ALL" || c.stage === stageFilter;
+      const matchesTrack = trackFilter === "ALL" || c.caseTrack === trackFilter;
       const matchesClient =
         clientFilter === "ALL" ||
         (clientFilter === "ADMIN_DIRECT"
           ? !c.clientUserId && !c.clientAccount
           : c.clientUserId === clientFilter || c.clientAccount?.id === clientFilter);
-      return matchesQ && matchesStage && matchesClient;
+      return matchesQ && matchesStage && matchesTrack && matchesClient;
     });
-  }, [cases, globalSearch, stageFilter, clientFilter]);
+  }, [cases, globalSearch, stageFilter, trackFilter, clientFilter]);
 
   const handleDownloadSampleExcel = async () => {
     const XLSX = await import("xlsx");
@@ -827,527 +843,338 @@ export function AdminDashboard({
 
       {/* ==================== 1. OVERVIEW DASHBOARD ==================== */}
       {subView === "overview" && (
-        <div className="space-y-6">
-          {/* SIMPLE MATTE ORANGE & GREY KPI CARDS */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div className="rounded-2xl bg-[#F15A24] border border-[#D94D1A] p-5 text-white flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-white/90">
-                  <TrendingDown className="w-3.5 h-3.5" />
-                  Total Savings
-                </span>
-                <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold">
-                  Avg {analytics.avgApprovedPct}%
-                </span>
-              </div>
-              <div className="mt-4">
-                <div className="text-2xl font-extrabold tabular-nums">
-                  ₹{analytics.monthlySavings.toLocaleString("en-IN")}
-                  <span className="text-xs font-semibold text-white/85 ml-1">
-                    /mo
-                  </span>
-                </div>
-                <div className="text-xs text-white/90 mt-1 font-medium">
-                  ₹{analytics.annualSavings.toLocaleString("en-IN")}/yr saved ({analytics.approved}/{analytics.total} sites done)
-                </div>
-              </div>
-            </div>
+        <div className="space-y-4">
+          {/* ROW 1: 3 MINI-RING WHITE CARDS + 1 SIGNAL ORANGE CTA CARD (REFERENCE LAYOUT) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+            <MiniRingKpiCard
+              metric={String(analytics.total)}
+              title="Sites"
+              subtitle={`${analytics.approved} Approved`}
+              ringValue={String(analytics.total)}
+              ringPercent={
+                analytics.total > 0
+                  ? Math.round((analytics.approved / analytics.total) * 100)
+                  : 0
+              }
+              ringColor="#FF5800"
+              ringTrackColor="#FFAC80"
+              legends={[
+                {
+                  label: `RENT NEGOTIATION (${
+                    cases.filter((c) => c.caseTrack === "RENT_NEGOTIATION").length
+                  })`,
+                  color: "#FF5800",
+                },
+                {
+                  label: `LEASE RENEWAL (${
+                    cases.filter((c) => c.caseTrack === "LEASE_RENEWAL").length
+                  })`,
+                  color: "#121214",
+                },
+              ]}
+              onAddClick={() => {
+                setTrackFilter("ALL");
+                onChangeSubView("cases");
+              }}
+            />
 
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#52525B]">
-                  Before Negotiated Rent
-                </span>
-                <span className="rounded-full bg-[#F3F4F6] text-[#18181B] px-2.5 py-0.5 text-[11px] font-bold">
-                  {analytics.total} Sites
-                </span>
-              </div>
-              <div className="mt-4">
-                <div className="text-2xl font-extrabold text-[#18181B] tabular-nums">
-                  ₹{analytics.totalCurrentRent.toLocaleString("en-IN")}
-                  <span className="text-xs font-medium text-[#52525B] ml-1">
-                    /mo
-                  </span>
-                </div>
-                <div className="text-xs text-[#52525B] mt-1 font-medium">
-                  Original monthly rent before reduction
-                </div>
-              </div>
-            </div>
+            <MiniRingKpiCard
+              metric={`₹${Math.round(analytics.totalCurrentRent / 1000).toLocaleString("en-IN")}k`}
+              title="Before Rent"
+              subtitle="/mo portfolio"
+              ringValue={`${analytics.avgApprovedPct}%`}
+              ringPercent={Math.min(100, Math.max(8, analytics.avgApprovedPct || 15))}
+              ringColor="#FF5800"
+              ringTrackColor="#FFAC80"
+              legends={[
+                {
+                  label: `AFTER RENT (₹${analytics.afterNegotiatedRent.toLocaleString("en-IN")})`,
+                  color: "#121214",
+                },
+                {
+                  label: `TARGET GOAL (₹${analytics.targetPortfolioRent.toLocaleString("en-IN")})`,
+                  color: "#FFAC80",
+                },
+              ]}
+              onAddClick={() => onChangeSubView("cases")}
+            />
 
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#52525B]">
-                  After Negotiated Rent
-                </span>
-                <span className="rounded-full bg-emerald-50 text-emerald-700 px-2.5 py-0.5 text-[11px] font-bold">
-                  {analytics.approved} Approved
-                </span>
-              </div>
-              <div className="mt-4">
-                <div className="text-2xl font-extrabold text-emerald-700 tabular-nums">
-                  ₹{analytics.afterNegotiatedRent.toLocaleString("en-IN")}
-                  <span className="text-xs font-medium text-[#52525B] ml-1">
-                    /mo
-                  </span>
-                </div>
-                <div className="text-xs text-[#52525B] mt-1 font-medium">
-                  Target goal: ₹{analytics.targetPortfolioRent.toLocaleString("en-IN")}/mo
-                </div>
-              </div>
-            </div>
+            <MiniRingKpiCard
+              metric={String(analytics.allCalls.length)}
+              title="Calls"
+              subtitle={`+${analytics.receivedCalls} Attended`}
+              ringValue={String(analytics.receivedCalls)}
+              ringPercent={100}
+              segments={[
+                { value: analytics.receivedCalls, color: "#FF5800" },
+                { value: analytics.notReceivedCalls, color: "#121214" },
+                { value: Math.max(1, analytics.activeForVendor), color: "#FFAC80" },
+              ]}
+              legends={[
+                {
+                  label: `ATTENDED (${analytics.receivedCalls})`,
+                  color: "#FF5800",
+                },
+                {
+                  label: `MISSED (${analytics.notReceivedCalls})`,
+                  color: "#121214",
+                },
+                {
+                  label: `ACTIVE DESKS (${analytics.activeForVendor})`,
+                  color: "#FFAC80",
+                },
+              ]}
+              onAddClick={() => onChangeSubView("calls")}
+            />
 
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#52525B]">
-                  Calls &amp; Billing
-                </span>
-                <IndianRupee className="w-4 h-4 text-[#F15A24]" />
-              </div>
-              <div className="mt-4">
-                <div className="text-2xl font-extrabold text-[#18181B] tabular-nums">
-                  ₹{analytics.totalBilled.toLocaleString("en-IN")}
-                </div>
-                <div className="text-xs text-[#52525B] mt-1 font-medium">
-                  {bills.length} Invoices • {analytics.allCalls.length} Calls ({analytics.receivedCalls} Attended)
-                </div>
-              </div>
-            </div>
+            <SignalActionKpiCard
+              eyebrow="Monthly & Annual Savings Secured across approved retail & store leases."
+              amount={`₹${analytics.monthlySavings.toLocaleString("en-IN")}`}
+              unit={`/mo (₹${Math.round(analytics.annualSavings / 1000).toLocaleString("en-IN")}k/yr)`}
+              ctaLabel="Agreements"
+              onClick={() => onChangeSubView("agreements")}
+              tone="orange"
+            />
           </div>
 
-          {/* EXECUTIVE PORTFOLIO SUMMARY CHARTS */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-            <div className="xl:col-span-5">
-              <StageDonutChart
-                title="Sites Progress & Stage Mix"
-                subtitle="Click any stage to filter stores directly"
-                centerValue={`${analytics.approved}/${analytics.total}`}
-                centerLabel="Sites Done"
-                segments={[
-                  {
-                    label: "Approved (Done)",
-                    value: analytics.approved,
-                    color: "#059669",
-                    onClick: () => {
-                      onChangeStageFilter("APPROVED");
-                      onChangeSubView("cases");
-                    },
-                  },
-                  {
-                    label: "In Discussion",
-                    value: analytics.inDiscussion,
-                    color: "#F15A24",
-                    onClick: () => {
-                      onChangeStageFilter("IN_DISCUSSION");
-                      onChangeSubView("cases");
-                    },
-                  },
-                  {
-                    label: "Assigned",
-                    value: analytics.assigned,
-                    color: "#FB923C",
-                    onClick: () => {
-                      onChangeStageFilter("ASSIGNED");
-                      onChangeSubView("cases");
-                    },
-                  },
-                  {
-                    label: "Not Assigned",
-                    value: analytics.notAssigned,
-                    color: "#9CA3AF",
-                    onClick: () => {
-                      onChangeStageFilter("NOT_ASSIGNED");
-                      onChangeSubView("cases");
-                    },
-                  },
-                  {
-                    label: "Rejected",
-                    value: analytics.rejected,
-                    color: "#DC2626",
-                    onClick: () => {
-                      onChangeStageFilter("REJECTED");
-                      onChangeSubView("cases");
-                    },
-                  },
-                ]}
-              />
-            </div>
-
+          {/* ROW 2: VERTICAL COLUMN CHART (LEFT) + SMOOTH AREA TREND CHART (RIGHT) */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
             <div className="xl:col-span-7">
-              <BeforeAfterRentChart
-                title="Before Negotiated Rent vs After / Target Rent"
-                subtitle="Site-level monthly rent savings comparison"
+              <VerticalRentColumnChart
+                title="Before vs After / Target Rent"
+                badgeText={`${cases.length} Portfolio Stores`}
                 items={analytics.rentComparisonItems}
               />
             </div>
-          </div>
 
-          {/* CALL OPERATIONS & PIPELINE */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
             <div className="xl:col-span-5">
-              <HorizontalMetricChart
-                title="Vendor Call & Access Summary"
-                subtitle={`Total Talk Time: ${formatDuration(analytics.totalTalkSec)} across ${analytics.allCalls.length} calls`}
-                items={[
-                  {
-                    label: "Sites Unlocked (Active)",
-                    value: analytics.activeForVendor,
-                    formattedValue: `${analytics.activeForVendor} / ${analytics.total} sites`,
-                    color: "#F15A24",
-                  },
-                  {
-                    label: "Attended Calls",
-                    value: analytics.receivedCalls,
-                    formattedValue: `${analytics.receivedCalls} calls`,
-                    color: "#059669",
-                  },
-                  {
-                    label: "Not Attended / Missed",
-                    value: analytics.notReceivedCalls,
-                    formattedValue: `${analytics.notReceivedCalls} calls`,
-                    color: "#DC2626",
-                  },
-                  {
-                    label: "Incoming / Outgoing",
-                    value: analytics.incomingCalls + analytics.outgoingCalls,
-                    formattedValue: `${analytics.incomingCalls} In / ${analytics.outgoingCalls} Out`,
-                    color: "#52525B",
-                  },
-                ]}
+              <SavingsTrendAreaChart
+                title="Savings & Site Target Trajectory"
+                badgeText={`${analytics.approved}/${analytics.total} Done`}
+                points={cases.slice(0, 6).map((c) => {
+                  const effRent = c.agreedRent ?? c.targetRent;
+                  const diff = Math.max(0, c.currentRent - effRent);
+                  return {
+                    label: c.propertyCode.slice(-5),
+                    value: diff,
+                    formatted: `₹${diff.toLocaleString("en-IN")}`,
+                  };
+                })}
               />
             </div>
+          </div>
 
-            <div className="xl:col-span-7 rounded-2xl bg-white border border-[#E5E7EB] p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-                <div>
-                  <h2 className="text-base font-extrabold text-[#18181B]">
-                    Site Pipeline Overview
-                  </h2>
-                  <p className="text-xs text-[#52525B] mt-0.5">
-                    Click any stage below to filter sites in master view
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="rounded-lg bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#18181B] px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
-                    Upload Sheet
-                  </button>
-                  <button
-                    onClick={() => setShowAddModal(true)}
-                    className="rounded-lg bg-[#F15A24] hover:bg-[#D94D1A] text-white px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add Site
-                  </button>
-                </div>
-              </div>
+          {/* ROW 3: TWO EQUAL DONUT CHARTS */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
+            <StageDonutChart
+              title="Monthly Rent vs Savings Split"
+              badgeText="Portfolio Summary"
+              centerValue={`₹${Math.round(analytics.monthlySavings / 1000)}k`}
+              centerLabel="Saved / mo"
+              segments={[
+                {
+                  label: "Monthly Savings Secured",
+                  value: Math.max(1, analytics.monthlySavings),
+                  displayValue: `₹${analytics.monthlySavings.toLocaleString("en-IN")}`,
+                  color: "#FF5800",
+                },
+                {
+                  label: "Current Revised Obligation",
+                  value: Math.max(1, analytics.afterNegotiatedRent),
+                  displayValue: `₹${analytics.afterNegotiatedRent.toLocaleString("en-IN")}`,
+                  color: "#FFAC80",
+                },
+                {
+                  label: "Total Invoiced (incl. GST)",
+                  value: Math.max(1, analytics.totalBilled),
+                  displayValue: `₹${analytics.totalBilled.toLocaleString("en-IN")}`,
+                  color: "#121214",
+                },
+              ]}
+            />
 
-              <div className="space-y-3.5">
-                {analytics.capsuleBars.map((bar) => (
-                  <button
-                    key={bar.label}
-                    onClick={() => {
-                      onChangeStageFilter(bar.filter);
-                      onChangeSubView("cases");
-                    }}
-                    className="w-full text-left group"
-                  >
-                    <div className="flex items-center justify-between text-xs mb-1.5">
-                      <span className="font-bold text-[#18181B] group-hover:text-[#F15A24] transition-colors">
-                        {bar.label}
-                      </span>
-                      <span className="font-mono text-[#52525B]">
-                        {bar.count} sites ({bar.percent}%)
-                      </span>
-                    </div>
-                    <div className="h-2.5 w-full rounded-full bg-[#F3F4F6] overflow-hidden">
-                      <div
-                        style={{
-                          width: `${bar.count > 0 ? Math.max(4, bar.percent) : 0}%`,
-                        }}
-                        className={`h-full rounded-full transition-all duration-500 ${
-                          bar.highlight
-                            ? "bg-[#F15A24]"
-                            : bar.filter === "IN_DISCUSSION"
-                            ? "bg-[#FB923C]"
-                            : "bg-[#52525B]"
-                        }`}
-                      />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <StageDonutChart
+              title="Site Stages & Client Mix"
+              badgeText={`${clients.length} Clients`}
+              centerValue={`${analytics.approved}/${analytics.total}`}
+              centerLabel="Sites Done"
+              segments={[
+                {
+                  label: "Approved (Done)",
+                  value: analytics.approved,
+                  color: "#121214",
+                  onClick: () => {
+                    onChangeStageFilter("APPROVED");
+                    onChangeSubView("cases");
+                  },
+                },
+                {
+                  label: "In Discussion",
+                  value: analytics.inDiscussion,
+                  color: "#FF5800",
+                  onClick: () => {
+                    onChangeStageFilter("IN_DISCUSSION");
+                    onChangeSubView("cases");
+                  },
+                },
+                {
+                  label: "Assigned",
+                  value: analytics.assigned,
+                  color: "#FFAC80",
+                  onClick: () => {
+                    onChangeStageFilter("ASSIGNED");
+                    onChangeSubView("cases");
+                  },
+                },
+                {
+                  label: "Not Assigned",
+                  value: analytics.notAssigned,
+                  color: "#D1D5DB",
+                  onClick: () => {
+                    onChangeStageFilter("NOT_ASSIGNED");
+                    onChangeSubView("cases");
+                  },
+                },
+                {
+                  label: "Rejected",
+                  value: analytics.rejected,
+                  color: "#424242",
+                  onClick: () => {
+                    onChangeStageFilter("REJECTED");
+                    onChangeSubView("cases");
+                  },
+                },
+              ]}
+            />
+          </div>
 
-            <div className="xl:col-span-5 rounded-2xl bg-white border border-[#E5E7EB] p-6 flex flex-col justify-between">
+          {/* ROW 4: TWO EQUAL COMPACT TABLES (CLIENT ACCOUNTS & SITES / PENDING AGREEMENTS) */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
+            <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h2 className="text-base font-extrabold text-[#18181B]">
-                      Client Accounts ({clients.length})
-                    </h2>
-                    <p className="text-xs text-[#52525B] mt-0.5">
-                      Click a client to view its submitted sites
-                    </p>
-                  </div>
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-sm font-extrabold text-[#121214]">
+                    Client Accounts ({clients.length}) &amp; Site Ownership
+                  </h2>
                   <button
-                    onClick={() => onChangeSubView("users")}
-                    className="text-xs font-bold text-[#F15A24] hover:underline"
+                    onClick={() => onChangeSubView("cases")}
+                    className="text-xs font-bold text-[#FF5800] hover:underline"
                   >
-                    Manage →
+                    View all
                   </button>
                 </div>
 
-                <div className="space-y-2.5 max-h-[250px] overflow-y-auto pr-1">
+                <div className="divide-y divide-[#F4F5F7]">
                   {analytics.clientSummaries.map((cs) => (
-                    <button
+                    <div
                       key={cs.client.id}
-                      onClick={() => {
-                        setClientFilter(cs.client.id);
-                        onChangeSubView("cases");
-                      }}
-                      className="w-full text-left rounded-xl bg-[#F3F4F6]/70 hover:bg-[#FFF4EE] border border-[#E5E7EB] hover:border-[#F15A24]/50 p-3 flex items-center justify-between gap-3 transition"
+                      className="py-2.5 flex items-center justify-between gap-3 text-xs"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-[#18181B] truncate">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-[#121214] text-[#FFAC80] flex items-center justify-center text-[11px] font-bold shrink-0">
+                          {cs.client.name.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#121214] truncate">
                             {cs.client.name}
-                          </span>
-                          <span className="rounded-full bg-white border border-[#E5E7EB] px-2 py-0.5 text-[10px] font-bold text-[#F15A24] shrink-0">
-                            {cs.siteCount} {cs.siteCount === 1 ? "site" : "sites"}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-[#52525B] truncate mt-0.5">
-                          {cs.client.email}
-                          {cs.client.city ? ` • ${cs.client.city}` : ""}
+                          </div>
+                          <div className="text-[11px] text-[#424242] truncate">
+                            {cs.siteCount} sites • ₹
+                            {cs.totalRent.toLocaleString("en-IN")}/mo
+                          </div>
                         </div>
                       </div>
-                      <div className="text-right shrink-0 tabular-nums">
-                        <div className="text-xs font-bold text-[#18181B]">
-                          ₹{cs.totalRent.toLocaleString("en-IN")}
-                        </div>
-                        <div className="text-[10px] text-[#52525B]">
-                          {cs.approvedCount} approved
-                        </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="rounded bg-[#FFF3EC] text-[#FF5800] px-2 py-0.5 text-[10px] font-bold">
+                          {cs.approvedCount} Done
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setClientFilter(cs.client.id);
+                            onChangeSubView("cases");
+                          }}
+                          className="text-[11px] font-bold text-[#FF5800] hover:underline"
+                        >
+                          Details
+                        </button>
                       </div>
-                    </button>
+                    </div>
                   ))}
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* VENDOR PERFORMANCE & LIVE SITE PROGRESS */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-            <div className="xl:col-span-6 rounded-2xl bg-white border border-[#E5E7EB] p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-base font-extrabold text-[#18181B]">
-                    Vendor Team Performance
+            <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-sm font-extrabold text-[#121214]">
+                    Pending Agreements &amp; Latest Sites
                   </h2>
-                  <p className="text-xs text-[#52525B]">
-                    Assigned stores, active work access, calls & approvals
-                  </p>
-                </div>
-                <button
-                  onClick={() => onChangeSubView("users")}
-                  className="rounded-lg bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#18181B] px-3 py-1.5 text-xs font-semibold"
-                >
-                  + Team
-                </button>
-              </div>
-
-              <div className="space-y-2.5">
-                {analytics.vendorSummaries.map((vs) => (
-                  <div
-                    key={vs.vendor.id}
-                    className="rounded-xl border border-[#E5E7EB] bg-[#FAFAFA] p-3.5 flex flex-wrap items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-[#F15A24] text-white flex items-center justify-center text-xs font-bold shrink-0">
-                        {vs.vendor.name.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-[#18181B] truncate">
-                          {vs.vendor.name}
-                        </div>
-                        <div className="text-[11px] font-mono text-[#52525B]">
-                          {vs.assignedCount} assigned • {vs.activeCount} active
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-4 text-xs">
-                      <div className="text-center">
-                        <div className="font-bold text-[#18181B] tabular-nums">
-                          {vs.callsCount}
-                        </div>
-                        <div className="text-[10px] text-[#52525B]">Calls</div>
-                      </div>
-                      <div className="text-center">
-                        <div className="font-bold text-emerald-700 tabular-nums">
-                          {vs.approvedCount}
-                        </div>
-                        <div className="text-[10px] text-[#52525B]">Approved</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onChangeGlobalSearch(vs.vendor.name);
-                          onChangeSubView("cases");
-                        }}
-                        className="rounded-lg bg-[#18181B] hover:bg-[#F15A24] text-white px-2.5 py-1.5 text-[11px] font-semibold transition"
-                      >
-                        Sites
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="xl:col-span-6 rounded-2xl bg-white border border-[#E5E7EB] p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-base font-extrabold text-[#18181B]">
-                    Latest Sites & Client Allocation
-                  </h2>
-                  <p className="text-xs text-[#52525B]">
-                    Click any store to inspect details, client & approvals
-                  </p>
-                </div>
-                <button
-                  onClick={() => onChangeSubView("cases")}
-                  className="text-xs font-bold text-[#F15A24] hover:underline"
-                >
-                  View All →
-                </button>
-              </div>
-
-              {cases.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#D1D5DB] bg-[#F3F4F6]/60 p-6 flex items-center justify-between gap-4">
-                  <div>
-                    <div className="text-sm font-bold text-[#18181B]">
-                      No sites loaded yet
-                    </div>
-                    <p className="text-xs text-[#52525B] mt-1">
-                      Upload an Excel sheet or add a site manually to begin.
-                    </p>
-                  </div>
                   <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="rounded-lg bg-[#F15A24] hover:bg-[#D94D1A] text-white px-3.5 py-2 text-xs font-bold shrink-0"
+                    onClick={() => onChangeSubView("agreements")}
+                    className="text-xs font-bold text-[#FF5800] hover:underline"
                   >
-                    Upload Excel
+                    View all
                   </button>
                 </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {cases.slice(0, 4).map((c) => {
-                    const progress =
-                      c.stage === "APPROVED" || c.stage === "REJECTED"
-                        ? 100
-                        : c.stage === "IN_DISCUSSION"
-                        ? 60
-                        : c.stage === "ASSIGNED"
-                        ? 30
-                        : 10;
-                    return (
-                      <div
-                        key={c.id}
-                        onClick={() => openInspect(c)}
-                        className="cursor-pointer rounded-xl border border-[#E5E7EB] bg-[#FAFAFA] hover:border-[#F15A24] p-3.5 transition space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                            <span className="font-mono text-xs font-bold text-[#F15A24]">
-                              {c.propertyCode}
-                            </span>
-                            <span className="text-xs font-bold text-[#18181B] truncate">
-                              {c.clientName}
-                            </span>
-                            <span className="rounded bg-[#FFF4EE] border border-[#FED7C3] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C]">
-                              {c.clientAccount?.name || "Admin Direct"}
-                            </span>
-                          </div>
-                          <StatusBadge stage={c.stage} />
-                        </div>
 
-                        <div className="flex items-center gap-3">
-                          <span className="text-xs font-bold tabular-nums text-[#18181B]">
-                            {c.approvedPercent !== undefined
-                              ? `${c.approvedPercent}% saved`
-                              : `₹${c.currentRent.toLocaleString("en-IN")}`}
+                <div className="divide-y divide-[#F4F5F7]">
+                  {cases.slice(0, 4).map((c) => {
+                    const tTheme = getCaseTrackTheme(c.caseTrack);
+                    return (
+                    <div
+                      key={c.id}
+                      className={`py-2.5 pl-2.5 ${tTheme.borderClass} flex items-center justify-between gap-3 text-xs`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className="font-mono font-bold"
+                            style={{ color: tTheme.hex }}
+                          >
+                            {c.propertyCode}
                           </span>
-                          <div className="flex-1 h-2 rounded-full bg-[#E5E7EB] overflow-hidden">
-                            <div
-                              style={{ width: `${progress}%` }}
-                              className="h-full rounded-full bg-[#F15A24]"
-                            />
-                          </div>
-                          <span className="text-[11px] font-mono text-[#52525B] shrink-0">
-                            {c.assignedNegotiator}
+                          <span className="font-bold text-[#121214] truncate">
+                            {c.clientName}
                           </span>
+                          <CaseTrackBadge
+                            track={c.caseTrack}
+                            daysToExpiry={c.daysToExpiry}
+                          />
+                        </div>
+                        <div className="text-[11px] text-[#424242] mt-0.5 truncate">
+                          {c.clientAccount?.name || "Admin Direct"} •{" "}
+                          {c.assignedNegotiator} • ₹
+                          {c.currentRent.toLocaleString("en-IN")}/mo
                         </div>
                       </div>
-                    );
+
+                      {c.stage === "APPROVED" ? (
+                        <button
+                          type="button"
+                          onClick={() => setAgreementModalCase(c)}
+                          className="rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider shrink-0"
+                        >
+                          {c.agreementStatus === "PENDING_ADMIN"
+                            ? "Approve"
+                            : "Agreement"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openInspect(c)}
+                          className="rounded-lg bg-[#121214] hover:bg-[#FF5800] text-white px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider shrink-0 transition"
+                        >
+                          Inspect
+                        </button>
+                      )}
+                    </div>
+                  );
                   })}
                 </div>
-              )}
+              </div>
             </div>
-          </div>
-
-          {/* RECENT ACTIVITY FEED */}
-          <div className="rounded-2xl bg-white border border-[#E5E7EB] p-6">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="text-base font-extrabold text-[#18181B]">
-                  Recent Vendor Status & Store Updates
-                </h2>
-                <p className="text-xs text-[#52525B]">
-                  Latest tracked updates across all stores
-                </p>
-              </div>
-              <button
-                onClick={() => onChangeSubView("audit")}
-                className="text-xs font-bold text-[#F15A24] hover:underline"
-              >
-                Full Audit Log →
-              </button>
-            </div>
-            {analytics.allAuditLogs.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#D1D5DB] bg-[#F3F4F6]/60 p-6 text-center text-xs text-[#52525B]">
-                No store updates yet. Upload your Excel sheet and activate vendors to track activity here.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                {analytics.allAuditLogs.slice(0, 6).map((a) => (
-                  <div
-                    key={a.id}
-                    className="rounded-xl bg-[#FAFAFA] border border-[#E5E7EB] p-3.5 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="rounded bg-[#18181B] text-white px-2 py-0.5 font-mono text-[10px] font-bold">
-                        {a.propertyCode}
-                      </span>
-                      <span className="font-mono text-[10px] text-[#52525B]">
-                        {new Date(a.timestamp).toLocaleTimeString("en-IN")}
-                      </span>
-                    </div>
-                    <div className="text-xs font-bold text-[#18181B]">
-                      {a.action.replace(/_/g, " ")} •{" "}
-                      <span className="text-[#F15A24]">{a.actor}</span>
-                    </div>
-                    <div className="text-xs text-[#52525B] line-clamp-2">
-                      {a.detail}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -1395,6 +1222,20 @@ export function AdminDashboard({
                 <option value="APPROVED">Approved ({analytics.approved})</option>
               </select>
 
+              <select
+                value={trackFilter}
+                onChange={(e) => setTrackFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl text-xs bg-[#F3F4F6] border border-[#E5E7EB] font-semibold text-[#18181B]"
+              >
+                <option value="ALL">All Tracks (Auto)</option>
+                <option value="RENT_NEGOTIATION">
+                  Rent Negotiation ({cases.filter((c) => c.caseTrack === "RENT_NEGOTIATION").length})
+                </option>
+                <option value="LEASE_RENEWAL">
+                  Lease Renewal ({cases.filter((c) => c.caseTrack === "LEASE_RENEWAL").length})
+                </option>
+              </select>
+
               <button
                 onClick={() => setShowAddModal(true)}
                 className="rounded-xl px-3.5 py-2 text-xs font-bold bg-[#F15A24] hover:bg-[#D94D1A] text-white inline-flex items-center gap-1.5"
@@ -1432,15 +1273,29 @@ export function AdminDashboard({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB]">
-                  {filteredCases.map((c) => (
+                  {filteredCases.map((c) => {
+                    const tTheme = getCaseTrackTheme(c.caseTrack);
+                    return (
                     <tr
                       key={c.id}
-                      className="hover:bg-[#F9FAFB] transition-colors"
+                      className={`hover:bg-[#F9FAFB] transition-colors ${tTheme.borderClass}`}
                     >
                       <td className="py-3.5 px-4">
-                        <span className="font-mono text-xs font-bold text-[#F15A24]">
-                          {c.propertyCode}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className="font-mono text-xs font-bold px-1.5 py-0.5 rounded"
+                            style={{
+                              backgroundColor: tTheme.softHex,
+                              color: tTheme.hex,
+                            }}
+                          >
+                            {c.propertyCode}
+                          </span>
+                          <CaseTrackBadge
+                            track={c.caseTrack}
+                            daysToExpiry={c.daysToExpiry}
+                          />
+                        </div>
                         <div className="font-bold text-[#18181B] mt-0.5">
                           {c.clientName}
                         </div>
@@ -1555,8 +1410,11 @@ export function AdminDashboard({
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4 max-w-[200px] space-y-1">
-                        <StatusBadge stage={c.stage} />
+                      <td className="py-3.5 px-4 max-w-[200px] space-y-1.5">
+                        <div className="flex flex-wrap gap-1">
+                          <StatusBadge stage={c.stage} />
+                          <AgreementStatusBadge status={c.agreementStatus} />
+                        </div>
                         {(c.description || c.declineReason || c.notes) && (
                           <div className="text-[11px] text-[#52525B] line-clamp-2">
                             {c.description || c.declineReason || c.notes}
@@ -1573,11 +1431,152 @@ export function AdminDashboard({
                         </button>
                       </td>
                     </tr>
-                  ))}
+                  );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* ==================== 2B. AGREEMENTS & ADDENDUMS ==================== */}
+      {subView === "agreements" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="rounded-2xl bg-[#18181B] text-white p-4 flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFD8C7]">
+                  Pending Admin Approval
+                </div>
+                <div className="text-2xl font-extrabold mt-1 tabular-nums">
+                  {cases.filter((c) => c.agreementStatus === "PENDING_ADMIN").length}
+                </div>
+              </div>
+              <Clock className="w-7 h-7 text-[#F15A24]" />
+            </div>
+
+            <div className="rounded-2xl bg-[#F15A24] text-white p-4 flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-white/85">
+                  Approved &amp; Sent (Email + Portal)
+                </div>
+                <div className="text-2xl font-extrabold mt-1 tabular-nums">
+                  {cases.filter((c) => c.agreementStatus === "APPROVED_SENT").length}
+                </div>
+              </div>
+              <FileCheck2 className="w-7 h-7 text-white" />
+            </div>
+
+            <div className="rounded-2xl bg-white border border-[#D1D5DB] p-4 flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
+                  Approved Sites Awaiting Draft
+                </div>
+                <div className="text-2xl font-extrabold text-[#18181B] mt-1 tabular-nums">
+                  {
+                    cases.filter(
+                      (c) => c.stage === "APPROVED" && c.agreementStatus === "NONE"
+                    ).length
+                  }
+                </div>
+              </div>
+              <Send className="w-7 h-7 text-[#F15A24]" />
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-white border border-[#D1D5DB] overflow-hidden">
+            <div className="bg-[#18181B] text-white px-5 py-3.5 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-extrabold">
+                  Legal Agreements &amp; Rent Reduction Addendums
+                </h2>
+                <p className="text-[11px] text-white/75">
+                  Vendor-drafted agreements appear here for Admin verification, dispatch &amp; PDF generation.
+                </p>
+              </div>
+            </div>
+
+            {cases.filter((c) => c.stage === "APPROVED").length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#52525B]">
+                No stores have reached the Approved stage yet. Approve a site first to prepare its Rent Reduction Addendum or Lease Renewal Agreement.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E5E7EB]">
+                {cases
+                  .filter((c) => c.stage === "APPROVED")
+                  .sort((a, b) =>
+                    a.agreementStatus === "PENDING_ADMIN"
+                      ? -1
+                      : b.agreementStatus === "PENDING_ADMIN"
+                      ? 1
+                      : 0
+                  )
+                  .map((c) => (
+                    <div
+                      key={c.id}
+                      className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-[#F9FAFB]"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-[#F15A24]">
+                            {c.propertyCode}
+                          </span>
+                          <CaseTrackBadge
+                            track={c.caseTrack}
+                            daysToExpiry={c.daysToExpiry}
+                          />
+                          <AgreementStatusBadge status={c.agreementStatus} />
+                          {c.clientAccount && (
+                            <span className="rounded bg-[#FFF4EE] border border-[#FED7C3] px-2 py-0.5 text-[10px] font-bold text-[#C2410C]">
+                              Client: {c.clientAccount.name}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-sm font-extrabold text-[#18181B]">
+                          {c.agreementTitle || c.clientName}
+                        </div>
+                        <div className="text-xs text-[#52525B]">
+                          Before ₹{c.currentRent.toLocaleString("en-IN")}/mo → Approved ₹
+                          {(c.agreedRent ?? c.targetRent).toLocaleString("en-IN")}/mo (
+                          {c.approvedPercent ?? 0}% saved) • Drafted by:{" "}
+                          {c.agreementDraftedBy || c.assignedNegotiator}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {c.agreementStatus !== "NONE" && (
+                          <a
+                            href={`/api/cases/${c.id}/agreement/pdf`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] border border-[#D1D5DB] text-[#18181B] px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-[#F15A24]" />
+                            Legal PDF
+                          </a>
+                        )}
+                        <button
+                          onClick={() => setAgreementModalCase(c)}
+                          className={`rounded-xl px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 text-white ${
+                            c.agreementStatus === "PENDING_ADMIN"
+                              ? "bg-[#059669] hover:bg-emerald-700"
+                              : "bg-[#F15A24] hover:bg-[#DC4B17]"
+                          }`}
+                        >
+                          <FileCheck2 className="w-3.5 h-3.5" />
+                          {c.agreementStatus === "PENDING_ADMIN"
+                            ? "Review, Approve & Send"
+                            : c.agreementStatus === "APPROVED_SENT"
+                            ? "View / Resend"
+                            : "Prepare Agreement"}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -2536,20 +2535,34 @@ export function AdminDashboard({
                     href={`/api/contracts/${selectedCase.id}/pdf`}
                     target="_blank"
                     rel="noreferrer"
-                    className="rounded-xl bg-drox-ink text-white px-3.5 py-2 text-xs font-bold inline-flex items-center justify-center gap-2"
+                    className="rounded-xl bg-[#18181B] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center justify-center gap-2"
                   >
-                    <FileText className="w-3.5 h-3.5 text-drox-peach" />
-                    Download Summary PDF
+                    <FileText className="w-3.5 h-3.5 text-[#FFD8C7]" />
+                    Summary PDF
                   </a>
+                  {selectedCase.stage === "APPROVED" && (
+                    <button
+                      type="button"
+                      onClick={() => setAgreementModalCase(selectedCase)}
+                      className="rounded-xl bg-[#059669] hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center justify-center gap-2"
+                    >
+                      <FileCheck2 className="w-3.5 h-3.5" />
+                      {selectedCase.agreementStatus === "PENDING_ADMIN"
+                        ? "Approve & Send Agreement"
+                        : selectedCase.agreementStatus === "APPROVED_SENT"
+                        ? "View Agreement & PDF"
+                        : "Draft / Send Agreement"}
+                    </button>
+                  )}
                   {selectedCase.billId && (
                     <a
                       href={`/api/bills/${selectedCase.billId}/pdf`}
                       target="_blank"
                       rel="noreferrer"
-                      className="rounded-xl bg-drox-orange text-white px-3.5 py-2 text-xs font-bold inline-flex items-center justify-center gap-2"
+                      className="rounded-xl bg-[#F15A24] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center justify-center gap-2"
                     >
                       <IndianRupee className="w-3.5 h-3.5" />
-                      Download Invoice PDF
+                      Invoice PDF
                     </a>
                   )}
                 </div>
@@ -2582,6 +2595,25 @@ export function AdminDashboard({
             </div>
           </div>
         </div>
+      )}
+
+      {agreementModalCase && (
+        <AgreementDraftModal
+          siteCase={agreementModalCase}
+          role="ADMIN"
+          onClose={() => setAgreementModalCase(null)}
+          onSaved={async (updated) => {
+            if (selectedCase?.id === updated.id) {
+              setSelectedCase(updated);
+            }
+            await onRefresh();
+            showToast(
+              updated.agreementStatus === "APPROVED_SENT"
+                ? "Agreement approved & dispatched via email + portal."
+                : "Agreement draft saved."
+            );
+          }}
+        />
       )}
     </div>
   );

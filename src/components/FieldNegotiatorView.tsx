@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
+  FileCheck2,
   FileText,
   Lock,
   Phone,
@@ -22,6 +23,7 @@ import {
   ArrowRight,
   AlertCircle,
   Search,
+  Send,
 } from "lucide-react";
 import {
   CallDirection,
@@ -31,12 +33,21 @@ import {
   PublicUser,
 } from "@/types/portal";
 import { formatDuration } from "@/lib/phone";
-import { StatusBadge, VendorAccessBadge } from "./StatusBadge";
 import {
-  BeforeAfterRentChart,
-  HorizontalMetricChart,
+  AgreementStatusBadge,
+  CaseTrackBadge,
+  getCaseTrackTheme,
+  StatusBadge,
+  VendorAccessBadge,
+} from "./StatusBadge";
+import {
+  MiniRingKpiCard,
+  SavingsTrendAreaChart,
+  SignalActionKpiCard,
   StageDonutChart,
+  VerticalRentColumnChart,
 } from "./PortalCharts";
+import { AgreementDraftModal } from "./AgreementDraftModal";
 
 export type VendorPage = "overview" | "stores" | "call-sheet" | "history";
 
@@ -89,6 +100,7 @@ export function FieldNegotiatorView({
   onGoToBills,
 }: FieldNegotiatorViewProps) {
   const [selectedId, setSelectedId] = useState<string>(cases[0]?.id || "");
+  const [agreementCase, setAgreementCase] = useState<NegotiationCase | null>(null);
   const [storeFilter, setStoreFilter] = useState<
     "ALL" | "ACTIVE" | "IN_DISCUSSION" | "APPROVED"
   >("ALL");
@@ -693,191 +705,136 @@ export function FieldNegotiatorView({
 
       {/* ==================== PAGE 1: VENDOR OVERVIEW ==================== */}
       {page === "overview" && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div className="rounded-2xl bg-[#18181B] text-white p-5 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#FFD8C7]">
-                  Before Negotiated Rent
-                </span>
-                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
-                  {metrics.activeCount} Active • {metrics.lockedCount} Locked
-                </span>
-              </div>
-              <div className="mt-4">
-                <div className="text-2xl font-extrabold tabular-nums">
-                  ₹{metrics.totalPortfolioRent.toLocaleString("en-IN")}
-                  <span className="text-xs font-medium text-white/70 ml-1">
-                    /mo
-                  </span>
-                </div>
-                <div className="text-xs text-white/80 mt-1">
-                  After approved: ₹{metrics.afterNegotiatedRent.toLocaleString("en-IN")}/mo • {cases.length} Stores
-                </div>
-              </div>
-            </div>
+        <div className="space-y-5">
+          {/* Row 1: 3 Mini Ring Cards + 1 Signal Action Card */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+            <MiniRingKpiCard
+              metric={`${cases.length}`}
+              title="Assigned Sites"
+              ringValue={`${metrics.activeCount}`}
+              ringPercent={
+                cases.length > 0
+                  ? Math.round((metrics.activeCount / cases.length) * 100)
+                  : 0
+              }
+              ringColor="#FF5800"
+              ringTrackColor="#FFAC80"
+              legends={[
+                { label: `UNLOCKED (${metrics.activeCount})`, color: "#FF5800" },
+                { label: `LOCKED (${metrics.lockedCount})`, color: "#FFAC80" },
+              ]}
+              onAddClick={() => onChangePage("stores")}
+            />
 
-            <div className="rounded-2xl bg-[#F15A24] text-white p-5 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-white/90">
-                  <TrendingDown className="w-3.5 h-3.5" />
-                  Approved Savings
-                </span>
-                <span className="rounded-full bg-black/20 px-2.5 py-0.5 text-[10px] font-bold">
-                  Avg {metrics.avgApprovedPct}%
-                </span>
-              </div>
-              <div className="mt-4">
-                <div className="text-2xl font-extrabold tabular-nums">
-                  ₹{metrics.monthlySaved.toLocaleString("en-IN")}
-                  <span className="text-xs font-medium text-white/85 ml-1">
-                    /mo
-                  </span>
-                </div>
-                <div className="text-xs text-white/90 mt-1 font-semibold">
-                  ₹{metrics.annualSaved.toLocaleString("en-IN")}/yr across{" "}
-                  {metrics.approvedCount} stores
-                </div>
-              </div>
-            </div>
+            <MiniRingKpiCard
+              metric={`${metrics.approvedCount}`}
+              title="Approved"
+              subtitle={`Avg ${metrics.avgApprovedPct}%`}
+              ringValue={`${metrics.approvedCount}`}
+              ringPercent={
+                cases.length > 0
+                  ? Math.round((metrics.approvedCount / cases.length) * 100)
+                  : 0
+              }
+              ringColor="#121214"
+              ringTrackColor="#E5E7EB"
+              legends={[
+                { label: `APPROVED (${metrics.approvedCount})`, color: "#121214" },
+                { label: `IN DISCUSSION (${metrics.discussionCount})`, color: "#FF5800" },
+              ]}
+              onAddClick={() => onChangePage("stores")}
+            />
 
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-                  Stage Breakdown
-                </span>
-                <Activity className="w-4 h-4 text-[#F15A24]" />
-              </div>
-              <div className="grid grid-cols-4 gap-1.5 mt-4 text-center">
-                <div className="rounded-xl bg-[#F3F4F6] p-2">
-                  <div className="text-sm font-extrabold text-[#18181B]">
-                    {metrics.assignedCount}
-                  </div>
-                  <div className="text-[9px] font-semibold text-[#52525B]">
-                    Assigned
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[#FFF3EE] p-2">
-                  <div className="text-sm font-extrabold text-[#F15A24]">
-                    {metrics.discussionCount}
-                  </div>
-                  <div className="text-[9px] font-semibold text-[#F15A24]">
-                    Discuss
-                  </div>
-                </div>
-                <div className="rounded-xl bg-emerald-50 p-2">
-                  <div className="text-sm font-extrabold text-emerald-700">
-                    {metrics.approvedCount}
-                  </div>
-                  <div className="text-[9px] font-semibold text-emerald-700">
-                    Approved
-                  </div>
-                </div>
-                <div className="rounded-xl bg-red-50 p-2">
-                  <div className="text-sm font-extrabold text-red-700">
-                    {metrics.rejectedCount}
-                  </div>
-                  <div className="text-[9px] font-semibold text-red-700">
-                    Rejected
-                  </div>
-                </div>
-              </div>
-            </div>
+            <MiniRingKpiCard
+              metric={`${metrics.allCalls.length}`}
+              title="Calls"
+              subtitle={formatDuration(metrics.totalTalkSec)}
+              ringValue={`${metrics.attendedCalls}`}
+              ringPercent={
+                metrics.allCalls.length > 0
+                  ? Math.round((metrics.attendedCalls / metrics.allCalls.length) * 100)
+                  : 0
+              }
+              segments={[
+                { value: metrics.attendedCalls, color: "#FF5800" },
+                { value: metrics.missedCalls, color: "#121214" },
+                { value: metrics.outgoingCalls, color: "#FFAC80" },
+              ]}
+              legends={[
+                { label: `ATTENDED (${metrics.attendedCalls})`, color: "#FF5800" },
+                { label: `MISSED (${metrics.missedCalls})`, color: "#121214" },
+                { label: `OUTGOING (${metrics.outgoingCalls})`, color: "#FFAC80" },
+              ]}
+              onAddClick={() => onChangePage("call-sheet")}
+            />
 
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-                  Call &amp; Status Logs
-                </span>
-                <PhoneCall className="w-4 h-4 text-[#F15A24]" />
-              </div>
-              <div className="mt-4 flex items-end justify-between">
-                <div>
-                  <div className="text-2xl font-extrabold text-[#18181B] tabular-nums">
-                    {metrics.allCalls.length}
-                    <span className="text-xs font-medium text-[#52525B] ml-1.5">
-                      calls
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[#52525B] mt-1 flex items-center gap-2 font-semibold">
-                    <span className="inline-flex items-center gap-1 text-emerald-700">
-                      <PhoneIncoming className="w-3 h-3" />
-                      {metrics.attendedCalls} Attended
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-red-600">
-                      <PhoneMissed className="w-3 h-3" />
-                      {metrics.missedCalls} Missed
-                    </span>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-[10px] font-bold uppercase text-gray-500">
-                    Talk Time
-                  </div>
-                  <div className="font-mono text-xs font-extrabold text-[#18181B]">
-                    {formatDuration(metrics.totalTalkSec)}
-                  </div>
-                </div>
-              </div>
-            </div>
+            <SignalActionKpiCard
+              eyebrow="Monthly Savings Unlocked"
+              amount={`₹${metrics.monthlySaved.toLocaleString("en-IN")}`}
+              unit="/mo saved"
+              ctaLabel="Open Store Queue →"
+              onClick={() => onChangePage("stores")}
+              tone="orange"
+            />
           </div>
 
-          {/* Vendor Visual Charts & Summary Row */}
+          {/* Row 2: Vertical Before vs After Rent Columns (7) + Reduction Trend (5) */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-            <div className="xl:col-span-5">
-              <StageDonutChart
-                title="Assigned Sites Progress"
-                subtitle="Completion mix across your assigned portfolio"
-                centerValue={`${metrics.approvedCount}/${cases.length}`}
-                centerLabel="Sites Done"
-                segments={[
-                  { label: "Approved", value: metrics.approvedCount, color: "#059669" },
-                  { label: "In Discussion", value: metrics.discussionCount, color: "#F15A24" },
-                  { label: "Assigned", value: metrics.assignedCount, color: "#FB923C" },
-                  { label: "Rejected", value: metrics.rejectedCount, color: "#DC2626" },
-                ]}
+            <div className="xl:col-span-7">
+              <VerticalRentColumnChart
+                title="Before vs Negotiated Rent"
+                badgeText={`${cases.length} Stores Tracked`}
+                items={metrics.rentComparisonItems}
+                emptyText="Assign or unlock stores to compare before vs negotiated rents."
               />
             </div>
 
-            <div className="xl:col-span-7">
-              <BeforeAfterRentChart
-                title="Before Rent vs Negotiated / Target Rent"
-                subtitle="Per-store monthly reduction achieved"
-                items={metrics.rentComparisonItems}
+            <div className="xl:col-span-5">
+              <SavingsTrendAreaChart
+                title="Savings by Store"
+                badgeText={`₹${metrics.annualSaved.toLocaleString("en-IN")}/yr`}
+                points={metrics.rentComparisonItems.map((item) => {
+                  const saved = Math.max(0, item.beforeRent - item.afterRent);
+                  return {
+                    label: item.code,
+                    value: saved,
+                    formatted: `₹${saved.toLocaleString("en-IN")}/mo`,
+                  };
+                })}
               />
             </div>
           </div>
 
-          <HorizontalMetricChart
-            title="Call & Activity Breakdown"
-            subtitle={`Total talk duration: ${formatDuration(metrics.totalTalkSec)}`}
-            items={[
-              {
-                label: "Active Unlocked Stores",
-                value: metrics.activeCount,
-                formattedValue: `${metrics.activeCount} / ${cases.length} unlocked`,
-                color: "#F15A24",
-              },
-              {
-                label: "Attended Landlord Calls",
-                value: metrics.attendedCalls,
-                formattedValue: `${metrics.attendedCalls} calls`,
-                color: "#059669",
-              },
-              {
-                label: "Not Attended / Missed Calls",
-                value: metrics.missedCalls,
-                formattedValue: `${metrics.missedCalls} calls`,
-                color: "#DC2626",
-              },
-              {
-                label: "Outgoing / Incoming Split",
-                value: metrics.outgoingCalls + metrics.incomingCalls,
-                formattedValue: `${metrics.outgoingCalls} Out / ${metrics.incomingCalls} In`,
-                color: "#52525B",
-              },
-            ]}
-          />
+          {/* Row 3: Two Equal Donut Cards */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+            <StageDonutChart
+              title="Assigned Sites Progress"
+              subtitle="Completion mix across your assigned portfolio"
+              badgeText={`${cases.length} Total`}
+              centerValue={`${metrics.approvedCount}/${cases.length}`}
+              centerLabel="Sites Done"
+              segments={[
+                { label: "Approved", value: metrics.approvedCount, color: "#FF5800" },
+                { label: "In Discussion", value: metrics.discussionCount, color: "#FFAC80" },
+                { label: "Assigned", value: metrics.assignedCount, color: "#121214" },
+                { label: "Rejected", value: metrics.rejectedCount, color: "#9CA3AF" },
+              ]}
+            />
+
+            <StageDonutChart
+              title="Call & Activity Mix"
+              subtitle={`Total talk duration: ${formatDuration(metrics.totalTalkSec)}`}
+              badgeText={`${metrics.allCalls.length} Logs`}
+              centerValue={`${metrics.attendedCalls}`}
+              centerLabel="Attended"
+              segments={[
+                { label: "Attended Calls", value: metrics.attendedCalls, color: "#FF5800" },
+                { label: "Missed Calls", value: metrics.missedCalls, color: "#121214" },
+                { label: "Outgoing Calls", value: metrics.outgoingCalls, color: "#FFAC80" },
+                { label: "Incoming Calls", value: metrics.incomingCalls, color: "#424242" },
+              ]}
+            />
+          </div>
 
           {/* Quick Actions Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1050,21 +1007,35 @@ export function FieldNegotiatorView({
               ) : (
                 filteredCases.map((c) => {
                   const isSelected = activeCase?.id === c.id;
+                  const tTheme = getCaseTrackTheme(c.caseTrack);
                   return (
                     <button
                       key={c.id}
                       onClick={() => setSelectedId(c.id)}
-                      className={`w-full text-left p-4 rounded-2xl border transition ${
+                      className={`w-full text-left p-4 rounded-2xl border ${tTheme.borderClass} transition ${
                         isSelected
-                          ? "bg-white border-2 border-[#F15A24]"
+                          ? "bg-white ring-2 ring-[#FF5800] border-[#FF5800]"
                           : "bg-white border-[#E5E7EB] hover:border-gray-300"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-bold text-[#F15A24]">
+                        <span
+                          className="font-mono text-xs font-bold px-1.5 py-0.5 rounded"
+                          style={{
+                            backgroundColor: tTheme.softHex,
+                            color: tTheme.hex,
+                          }}
+                        >
                           {c.propertyCode}
                         </span>
                         <StatusBadge stage={c.stage} />
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <CaseTrackBadge
+                          track={c.caseTrack}
+                          daysToExpiry={c.daysToExpiry}
+                        />
+                        <AgreementStatusBadge status={c.agreementStatus} />
                       </div>
                       <div className="font-bold text-[#18181B] mt-1.5">
                         {c.clientName}
@@ -1096,16 +1067,37 @@ export function FieldNegotiatorView({
 
           {/* Right: Store Info & Personal Add Status Form */}
           <div className="lg:col-span-8 space-y-5">
-            {activeCase && (
+            {activeCase && (() => {
+              const activeTheme = getCaseTrackTheme(activeCase.caseTrack);
+              return (
               <>
-                <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div className={`rounded-2xl bg-white border border-[#E5E7EB] ${activeTheme.borderClass} p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4`}>
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-lg font-mono text-xs font-bold px-2.5 py-0.5 bg-[#18181B] text-[#FFD8C7]">
+                      <span
+                        className="rounded-lg font-mono text-xs font-bold px-2.5 py-0.5"
+                        style={{
+                          backgroundColor: activeTheme.softHex,
+                          color: activeTheme.hex,
+                        }}
+                      >
                         {activeCase.propertyCode}
                       </span>
                       <StatusBadge stage={activeCase.stage} />
                       <VendorAccessBadge status={activeCase.vendorAccessStatus} />
+                      <CaseTrackBadge
+                        track={activeCase.caseTrack}
+                        daysToExpiry={activeCase.daysToExpiry}
+                      />
+                    </div>
+                    <div
+                      className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold"
+                      style={{
+                        backgroundColor: activeTheme.softHex,
+                        color: activeTheme.hex,
+                      }}
+                    >
+                      Execution Playbook: {activeTheme.flowHint}
                     </div>
                     <h2 className="text-xl font-extrabold text-[#18181B]">
                       {activeCase.clientName}
@@ -1227,10 +1219,63 @@ export function FieldNegotiatorView({
                     </div>
                   </div>
                 ) : (
-                  <form
-                    onSubmit={handleAddStatus}
-                    className="rounded-2xl bg-white border border-[#E5E7EB] p-5 sm:p-6 space-y-4"
-                  >
+                  <div className="space-y-4">
+                    {activeCase.stage === "APPROVED" && (
+                      <div className="rounded-2xl bg-[#18181B] text-white p-5 border-l-4 border-l-[#F15A24] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#FFD8C7] flex items-center gap-1">
+                              <FileCheck2 className="w-3.5 h-3.5 text-[#F15A24]" />
+                              {activeCase.caseTrack === "LEASE_RENEWAL"
+                                ? "Lease Renewal Agreement & Addendum"
+                                : "Rent Reduction Addendum"}
+                            </span>
+                            <AgreementStatusBadge status={activeCase.agreementStatus} />
+                          </div>
+                          <h3 className="text-base font-extrabold">
+                            {activeCase.agreementStatus === "APPROVED_SENT"
+                              ? "Approved by Admin & Sent to Site Owner"
+                              : activeCase.agreementStatus === "PENDING_ADMIN"
+                              ? "Draft Submitted — Waiting for Admin Approval"
+                              : "Rent Approved — Draft Legal Agreement & Addendum"}
+                          </h3>
+                          <p className="text-xs text-white/75">
+                            Pre-built under Registration Act Sec. 17, TPA Sec. 105/106/116, Model Tenancy Act, TDS Sec. 194-I &amp; 18% GST rules.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {activeCase.agreementStatus !== "NONE" && (
+                            <a
+                              href={`/api/cases/${activeCase.id}/agreement/pdf`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="rounded-xl bg-white/15 hover:bg-white/25 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-[#FFD8C7]" />
+                              Legal PDF
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setAgreementCase(activeCase)}
+                            className="rounded-xl bg-[#F15A24] hover:bg-[#DC4B17] text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            {activeCase.agreementStatus === "APPROVED_SENT"
+                              ? "View / Update Agreement"
+                              : activeCase.agreementStatus === "PENDING_ADMIN"
+                              ? "Edit Draft"
+                              : "Draft Agreement & Addendum"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <form
+                      onSubmit={handleAddStatus}
+                      className="rounded-2xl bg-white border border-[#E5E7EB] p-5 sm:p-6 space-y-4"
+                    >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E5E7EB]">
                       <div>
                         <span className="text-[11px] font-bold uppercase tracking-wider text-[#F15A24]">
@@ -1478,10 +1523,12 @@ export function FieldNegotiatorView({
                         ? "Add Not-Attended Call Status"
                         : `Add Status Update (${stage.replace("_", " ")})`}
                     </button>
-                  </form>
+                    </form>
+                  </div>
                 )}
               </>
-            )}
+            );
+            })()}
           </div>
         </div>
       )}
@@ -1826,6 +1873,18 @@ export function FieldNegotiatorView({
             </div>
           </div>
         </div>
+      )}
+
+      {agreementCase && (
+        <AgreementDraftModal
+          siteCase={agreementCase}
+          role="VENDOR"
+          onClose={() => setAgreementCase(null)}
+          onSaved={async () => {
+            await onRefresh();
+            showToast("Agreement & Addendum draft submitted for Admin approval.");
+          }}
+        />
       )}
     </div>
   );

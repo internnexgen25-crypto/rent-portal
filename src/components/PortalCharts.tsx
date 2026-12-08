@@ -1,17 +1,494 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
+import {
+  ArrowRight,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  FileCheck2,
+  Plus,
+  XCircle,
+} from "lucide-react";
+import { NegotiationCase } from "@/types/portal";
 
 export interface DonutSegment {
   label: string;
   value: number;
+  displayValue?: string;
   color: string;
   onClick?: () => void;
+}
+
+interface MiniRingLegend {
+  label: string;
+  color: string;
+}
+
+interface MiniRingKpiCardProps {
+  metric: string;
+  title: string;
+  subtitle?: string;
+  ringValue: string;
+  ringPercent: number;
+  ringColor?: string;
+  ringTrackColor?: string;
+  segments?: { value: number; color: string }[];
+  legends: MiniRingLegend[];
+  onAddClick?: () => void;
+}
+
+export function MiniRingKpiCard({
+  metric,
+  title,
+  subtitle,
+  ringValue,
+  ringPercent,
+  ringColor = "#FF5800",
+  ringTrackColor = "#FFAC80",
+  segments,
+  legends,
+  onAddClick,
+}: MiniRingKpiCardProps) {
+  const radius = 24;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(100, ringPercent));
+
+  let segOffset = 0;
+  const totalSeg = segments
+    ? segments.reduce((s, x) => s + Math.max(0, x.value), 0)
+    : 0;
+
+  return (
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-4 flex flex-col justify-between">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-baseline gap-1.5 flex-wrap">
+            <span className="text-xl font-extrabold text-[#121214] tabular-nums tracking-tight">
+              {metric}
+            </span>
+            <span className="text-xs font-bold text-[#424242]">{title}</span>
+          </div>
+          {subtitle && (
+            <div className="text-[11px] font-semibold text-[#FF5800] mt-0.5">
+              {subtitle}
+            </div>
+          )}
+        </div>
+
+        {/* Mini SVG Ring */}
+        <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+          <svg viewBox="0 0 64 64" className="w-full h-full -rotate-90">
+            <circle
+              cx="32"
+              cy="32"
+              r={radius}
+              fill="none"
+              stroke={segments ? "#F4F5F7" : ringTrackColor}
+              strokeOpacity={segments ? 1 : 0.35}
+              strokeWidth="6"
+            />
+            {segments && totalSeg > 0 ? (
+              segments.map((seg, i) => {
+                if (seg.value <= 0) return null;
+                const dash = (seg.value / totalSeg) * circumference;
+                const offset = -segOffset;
+                segOffset += dash;
+                return (
+                  <circle
+                    key={i}
+                    cx="32"
+                    cy="32"
+                    r={radius}
+                    fill="none"
+                    stroke={seg.color}
+                    strokeWidth="6"
+                    strokeDasharray={`${dash} ${circumference}`}
+                    strokeDashoffset={offset}
+                  />
+                );
+              })
+            ) : (
+              <circle
+                cx="32"
+                cy="32"
+                r={radius}
+                fill="none"
+                stroke={ringColor}
+                strokeWidth="6"
+                strokeLinecap="round"
+                strokeDasharray={`${(clamped / 100) * circumference} ${circumference}`}
+              />
+            )}
+          </svg>
+          {ringValue && (
+            <span className="absolute text-[11px] font-extrabold text-[#121214] tabular-nums">
+              {ringValue}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-3 pt-2 flex items-end justify-between gap-2">
+        <div className="space-y-1">
+          {legends.map((l) => (
+            <div
+              key={l.label}
+              className="flex items-center gap-1.5 text-[10px] font-semibold text-[#424242]"
+            >
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: l.color }}
+              />
+              <span className="truncate">{l.label}</span>
+            </div>
+          ))}
+        </div>
+
+        {onAddClick && (
+          <button
+            type="button"
+            onClick={onAddClick}
+            className="w-6 h-6 rounded-md hover:bg-[#F4F5F7] text-[#FF5800] flex items-center justify-center transition shrink-0"
+            title="Inspect details"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function SignalActionKpiCard({
+  eyebrow,
+  amount,
+  unit,
+  ctaLabel,
+  onClick,
+  tone = "orange",
+}: {
+  eyebrow: string;
+  amount: string;
+  unit?: string;
+  ctaLabel: string;
+  onClick: () => void;
+  tone?: "orange" | "ink";
+}) {
+  const isOrange = tone === "orange";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`h-full w-full text-left rounded-xl p-4 flex flex-col justify-between transition shadow-sm group ${
+        isOrange
+          ? "bg-[#FF5800] hover:bg-[#E04E00] text-white"
+          : "bg-[#121214] hover:bg-[#1B1319] text-white"
+      }`}
+    >
+      <div className="text-xs font-medium leading-snug text-white/95">
+        {eyebrow}
+      </div>
+
+      <div className="mt-4 flex items-baseline justify-between gap-2">
+        <div>
+          <span className="text-2xl font-extrabold tabular-nums tracking-tight">
+            {amount}
+          </span>
+          {unit && (
+            <span className="text-[11px] font-medium text-white/85 ml-1">
+              {unit}
+            </span>
+          )}
+        </div>
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white/95 group-hover:translate-x-0.5 transition-transform shrink-0">
+          {ctaLabel}
+          <ArrowRight className="w-3.5 h-3.5" />
+        </span>
+      </div>
+    </button>
+  );
+}
+
+export interface RentComparisonItem {
+  id: string;
+  code: string;
+  label: string;
+  beforeRent: number;
+  afterRent: number;
+  isApproved: boolean;
+}
+
+export function VerticalRentColumnChart({
+  title,
+  items,
+  badgeText,
+  emptyText = "Add stores to view rent comparison columns.",
+}: {
+  title: string;
+  items: RentComparisonItem[];
+  badgeText?: string;
+  emptyText?: string;
+}) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const display = items.slice(0, 8);
+  const maxVal = Math.max(
+    10000,
+    ...display.map((d) => Math.max(d.beforeRent, d.afterRent))
+  );
+  const step = Math.ceil(maxVal / 4 / 5000) * 5000 || 25000;
+  const chartMax = step * 4;
+  const yTicks = [4, 3, 2, 1, 0].map((i) => i * step);
+
+  return (
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="flex items-center gap-5 flex-wrap">
+          <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
+          <div className="flex items-center gap-4 text-[11px] font-semibold text-[#424242]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#FF5800]" />
+              Before Rent
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#FFAC80]" />
+              After / Target
+            </span>
+          </div>
+        </div>
+        {badgeText && (
+          <span className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 text-[11px] font-semibold text-[#424242]">
+            {badgeText}
+          </span>
+        )}
+      </div>
+
+      {display.length === 0 ? (
+        <div className="flex-1 min-h-[210px] rounded-xl border border-dashed border-[#E5E7EB] bg-[#F8F9FA] flex items-center justify-center text-xs text-[#424242] p-6">
+          {emptyText}
+        </div>
+      ) : (
+        <div className="relative flex-1 min-h-[220px] flex pt-2">
+          {/* Y-Axis Labels */}
+          <div className="flex flex-col justify-between pr-3 pb-6 text-[10px] font-mono text-[#424242]/75 text-right select-none">
+            {yTicks.map((t) => (
+              <span key={t}>
+                {t >= 1000 ? `${Math.round(t / 1000)}k` : t}
+              </span>
+            ))}
+          </div>
+
+          {/* Plot Canvas */}
+          <div className="flex-1 relative flex flex-col justify-between">
+            {/* Gridlines */}
+            <div className="absolute inset-x-0 top-1.5 bottom-6 flex flex-col justify-between pointer-events-none">
+              {yTicks.map((t) => (
+                <div key={t} className="w-full border-t border-[#F4F5F7]" />
+              ))}
+            </div>
+
+            {/* Grouped Vertical Bars */}
+            <div className="relative z-10 flex-1 flex items-end justify-around gap-2 pb-1 px-1">
+              {display.map((item, idx) => {
+                const beforeH = Math.max(
+                  6,
+                  Math.round((item.beforeRent / chartMax) * 100)
+                );
+                const afterH = Math.max(
+                  6,
+                  Math.round((item.afterRent / chartMax) * 100)
+                );
+                const isHovered = hoveredIdx === idx;
+                return (
+                  <div
+                    key={item.id}
+                    onMouseEnter={() => setHoveredIdx(idx)}
+                    onMouseLeave={() => setHoveredIdx(null)}
+                    className="relative flex-1 max-w-[54px] h-full flex flex-col justify-end items-center group"
+                  >
+                    {isHovered && (
+                      <div className="absolute -top-2 z-20 -translate-y-full rounded-lg bg-[#121214] text-white px-2.5 py-1.5 text-[10px] shadow-lg whitespace-nowrap pointer-events-none">
+                        <div className="font-bold text-[#FFAC80]">
+                          {item.code}
+                        </div>
+                        <div>Before: ₹{item.beforeRent.toLocaleString("en-IN")}</div>
+                        <div>
+                          {item.isApproved ? "After" : "Target"}: ₹
+                          {item.afterRent.toLocaleString("en-IN")}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="w-full h-[170px] flex items-end justify-center gap-1">
+                      <div
+                        style={{ height: `${beforeH}%` }}
+                        className="w-2.5 sm:w-3 rounded-t-full bg-[#FF5800] transition-all duration-300 group-hover:bg-[#E04E00]"
+                      />
+                      <div
+                        style={{ height: `${afterH}%` }}
+                        className={`w-2.5 sm:w-3 rounded-t-full transition-all duration-300 ${
+                          item.isApproved ? "bg-[#121214]" : "bg-[#FFAC80]"
+                        }`}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* X-Axis Store Codes */}
+            <div className="flex items-center justify-around gap-2 pt-1 border-t border-[#E5E7EB]">
+              {display.map((item) => (
+                <span
+                  key={item.id}
+                  className="flex-1 text-center text-[10px] font-mono font-semibold text-[#424242] truncate max-w-[54px]"
+                  title={item.label}
+                >
+                  {item.code.slice(-6)}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export interface TrendPoint {
+  label: string;
+  value: number;
+  formatted: string;
+}
+
+export function SavingsTrendAreaChart({
+  title,
+  badgeText,
+  points,
+}: {
+  title: string;
+  badgeText?: string;
+  points: TrendPoint[];
+}) {
+  const safePoints =
+    points.length >= 2
+      ? points
+      : [
+          { label: "Start", value: 0, formatted: "₹0" },
+          ...(points.length === 1
+            ? points
+            : [{ label: "Current", value: 0, formatted: "₹0" }]),
+        ];
+
+  const maxVal = Math.max(1, ...safePoints.map((p) => p.value));
+  const width = 420;
+  const height = 165;
+  const padX = 16;
+  const padTop = 22;
+  const padBot = 14;
+
+  const coords = safePoints.map((p, i) => {
+    const x =
+      padX + (i / Math.max(1, safePoints.length - 1)) * (width - padX * 2);
+    const y =
+      height -
+      padBot -
+      (p.value / maxVal) * (height - padTop - padBot);
+    return { x, y, ...p };
+  });
+
+  const linePath = coords
+    .map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`)
+    .join(" ");
+  const areaPath = `${linePath} L ${coords[coords.length - 1].x} ${
+    height - padBot
+  } L ${coords[0].x} ${height - padBot} Z`;
+
+  const peak = coords.reduce(
+    (best, c) => (c.value >= best.value ? c : best),
+    coords[0]
+  );
+
+  return (
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between">
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
+        {badgeText && (
+          <span className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 text-[11px] font-semibold text-[#424242]">
+            {badgeText}
+          </span>
+        )}
+      </div>
+
+      <div className="relative flex-1 min-h-[195px] flex flex-col justify-between">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="w-full h-[175px] overflow-visible"
+        >
+          <defs>
+            <linearGradient id="portalAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FF5800" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="#FFAC80" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
+
+          {[0.2, 0.5, 0.8].map((r) => (
+            <line
+              key={r}
+              x1={padX}
+              x2={width - padX}
+              y1={height * r}
+              y2={height * r}
+              stroke="#F4F5F7"
+              strokeWidth="1"
+            />
+          ))}
+
+          <path d={areaPath} fill="url(#portalAreaGrad)" />
+          <path
+            d={linePath}
+            fill="none"
+            stroke="#FF5800"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+
+          {coords.map((c, idx) => (
+            <circle
+              key={idx}
+              cx={c.x}
+              cy={c.y}
+              r={c === peak ? 4.5 : 3}
+              fill={c === peak ? "#121214" : "#FF5800"}
+              stroke="#FFFFFF"
+              strokeWidth="1.5"
+            />
+          ))}
+        </svg>
+
+        {/* Peak Callout Pill */}
+        <div className="flex items-center justify-between text-[10px] font-mono text-[#424242] border-t border-[#E5E7EB] pt-2">
+          <div className="flex items-center gap-3 overflow-hidden">
+            {safePoints.map((p, i) => (
+              <span key={i} className="truncate">
+                {p.label}
+              </span>
+            ))}
+          </div>
+          <span className="rounded bg-[#121214] text-[#FFAC80] px-2 py-0.5 font-bold shrink-0">
+            Peak: {peak.formatted}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 interface StageDonutChartProps {
   title: string;
   subtitle?: string;
+  badgeText?: string;
   centerValue: string;
   centerLabel: string;
   segments: DonutSegment[];
@@ -20,27 +497,33 @@ interface StageDonutChartProps {
 export function StageDonutChart({
   title,
   subtitle,
+  badgeText,
   centerValue,
   centerLabel,
   segments,
 }: StageDonutChartProps) {
   const total = segments.reduce((acc, s) => acc + Math.max(0, s.value), 0);
-  const radius = 54;
+  const radius = 52;
   const circumference = 2 * Math.PI * radius;
-
   let cumulativeOffset = 0;
 
   return (
-    <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-      <div className="mb-4">
-        <h3 className="text-sm font-extrabold text-[#18181B]">{title}</h3>
-        {subtitle && (
-          <p className="text-xs text-[#52525B] mt-0.5">{subtitle}</p>
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between">
+      <div className="flex items-start justify-between gap-2 mb-4">
+        <div>
+          <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
+          {subtitle && (
+            <p className="text-xs text-[#424242] mt-0.5">{subtitle}</p>
+          )}
+        </div>
+        {badgeText && (
+          <span className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 text-[11px] font-semibold text-[#424242] shrink-0">
+            {badgeText}
+          </span>
         )}
       </div>
 
       <div className="flex flex-col sm:flex-row items-center gap-6">
-        {/* Clean Matte SVG Donut */}
         <div className="relative w-36 h-36 shrink-0 flex items-center justify-center">
           <svg
             viewBox="0 0 140 140"
@@ -53,8 +536,8 @@ export function StageDonutChart({
               cy="70"
               r={radius}
               fill="none"
-              stroke="#F3F4F6"
-              strokeWidth="16"
+              stroke="#F4F5F7"
+              strokeWidth="17"
             />
             {total > 0 &&
               segments.map((seg) => {
@@ -71,29 +554,25 @@ export function StageDonutChart({
                     r={radius}
                     fill="none"
                     stroke={seg.color}
-                    strokeWidth="16"
+                    strokeWidth="17"
                     strokeDasharray={`${dashLength} ${circumference}`}
                     strokeDashoffset={dashOffset}
-                    strokeLinecap="butt"
-                    className="transition-all duration-500"
                   />
                 );
               })}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
-            <span className="text-xl font-extrabold text-[#18181B] tabular-nums leading-none">
+            <span className="text-lg font-extrabold text-[#121214] tabular-nums leading-none">
               {centerValue}
             </span>
-            <span className="text-[10px] font-semibold text-[#52525B] mt-1 leading-tight">
+            <span className="text-[10px] font-semibold text-[#424242] mt-1 leading-tight">
               {centerLabel}
             </span>
           </div>
         </div>
 
-        {/* Interactive Legend */}
         <div className="flex-1 w-full space-y-2">
           {segments.map((seg) => {
-            const pct = total > 0 ? Math.round((seg.value / total) * 100) : 0;
             const Wrapper = seg.onClick ? "button" : "div";
             return (
               <Wrapper
@@ -103,7 +582,7 @@ export function StageDonutChart({
                   : {})}
                 className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs ${
                   seg.onClick
-                    ? "hover:bg-[#F3F4F6] cursor-pointer text-left transition"
+                    ? "hover:bg-[#F4F5F7] cursor-pointer text-left transition"
                     : ""
                 }`}
               >
@@ -112,16 +591,13 @@ export function StageDonutChart({
                     className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: seg.color }}
                   />
-                  <span className="font-semibold text-[#18181B] truncate">
+                  <span className="font-semibold text-[#424242] truncate">
                     {seg.label}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                  <span className="font-bold text-[#18181B]">{seg.value}</span>
-                  <span className="text-[11px] font-mono text-[#52525B] w-9 text-right">
-                    {pct}%
-                  </span>
-                </div>
+                <span className="font-bold text-[#121214] tabular-nums shrink-0">
+                  {seg.displayValue ?? seg.value}
+                </span>
               </Wrapper>
             );
           })}
@@ -131,154 +607,7 @@ export function StageDonutChart({
   );
 }
 
-export interface RentComparisonItem {
-  id: string;
-  code: string;
-  label: string;
-  beforeRent: number;
-  afterRent: number;
-  isApproved: boolean;
-}
-
-interface BeforeAfterRentChartProps {
-  title: string;
-  subtitle?: string;
-  items: RentComparisonItem[];
-  afterLabel?: string;
-  emptyText?: string;
-}
-
-export function BeforeAfterRentChart({
-  title,
-  subtitle,
-  items,
-  afterLabel = "After / Target Rent",
-  emptyText = "No sites available yet for rent comparison.",
-}: BeforeAfterRentChartProps) {
-  const displayItems = items.slice(0, 6);
-  const maxRent = displayItems.reduce(
-    (m, item) => Math.max(m, item.beforeRent, item.afterRent),
-    0
-  );
-
-  return (
-    <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-      <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
-        <div>
-          <h3 className="text-sm font-extrabold text-[#18181B]">{title}</h3>
-          {subtitle && (
-            <p className="text-xs text-[#52525B] mt-0.5">{subtitle}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-3 text-[11px] font-semibold">
-          <span className="inline-flex items-center gap-1.5 text-[#52525B]">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#9CA3AF]" />
-            Before Rent
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-[#18181B]">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#F15A24]" />
-            {afterLabel}
-          </span>
-        </div>
-      </div>
-
-      {displayItems.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#D1D5DB] bg-[#F9FAFB] p-8 text-center text-xs text-[#52525B]">
-          {emptyText}
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {displayItems.map((item) => {
-            const beforePct =
-              maxRent > 0 ? Math.max(6, (item.beforeRent / maxRent) * 100) : 0;
-            const afterPct =
-              maxRent > 0 ? Math.max(6, (item.afterRent / maxRent) * 100) : 0;
-            const saved = Math.max(0, item.beforeRent - item.afterRent);
-            const savedPct =
-              item.beforeRent > 0
-                ? Number(((saved / item.beforeRent) * 100).toFixed(1))
-                : 0;
-
-            return (
-              <div
-                key={item.id}
-                className="rounded-xl bg-[#FAFAFB] border border-[#F3F4F6] p-3 space-y-2"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono font-bold text-[#F15A24]">
-                      {item.code}
-                    </span>
-                    <span className="font-semibold text-[#18181B] truncate">
-                      {item.label}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                    {saved > 0 && (
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          item.isApproved
-                            ? "bg-emerald-100 text-emerald-700"
-                            : "bg-[#FFF4EE] text-[#C2410C]"
-                        }`}
-                      >
-                        {item.isApproved ? "Saved" : "Target"} ₹
-                        {saved.toLocaleString("en-IN")} ({savedPct}%)
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Grouped Before / After Matte Bars */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="w-12 text-[10px] font-semibold text-[#52525B] shrink-0">
-                      Before
-                    </span>
-                    <div className="flex-1 h-2.5 rounded-full bg-[#E5E7EB] overflow-hidden">
-                      <div
-                        style={{ width: `${beforePct}%` }}
-                        className="h-full rounded-full bg-[#9CA3AF] transition-all duration-500"
-                      />
-                    </div>
-                    <span className="w-20 text-right font-mono text-[11px] font-semibold text-[#52525B] tabular-nums shrink-0">
-                      ₹{item.beforeRent.toLocaleString("en-IN")}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="w-12 text-[10px] font-semibold text-[#18181B] shrink-0">
-                      {item.isApproved ? "After" : "Target"}
-                    </span>
-                    <div className="flex-1 h-2.5 rounded-full bg-[#E5E7EB] overflow-hidden">
-                      <div
-                        style={{ width: `${afterPct}%` }}
-                        className={`h-full rounded-full transition-all duration-500 ${
-                          item.isApproved ? "bg-[#059669]" : "bg-[#F15A24]"
-                        }`}
-                      />
-                    </div>
-                    <span className="w-20 text-right font-mono text-[11px] font-bold text-[#18181B] tabular-nums shrink-0">
-                      ₹{item.afterRent.toLocaleString("en-IN")}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-interface HorizontalBreakdownItem {
-  label: string;
-  value: number;
-  formattedValue?: string;
-  color: string;
-}
-
+/* Kept for backwards-compatible horizontal bar breakdowns where needed */
 export function HorizontalMetricChart({
   title,
   subtitle,
@@ -286,16 +615,21 @@ export function HorizontalMetricChart({
 }: {
   title: string;
   subtitle?: string;
-  items: HorizontalBreakdownItem[];
+  items: {
+    label: string;
+    value: number;
+    formattedValue?: string;
+    color: string;
+  }[];
 }) {
   const maxVal = items.reduce((m, i) => Math.max(m, i.value), 0);
 
   return (
-    <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-4">
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between space-y-4">
       <div>
-        <h3 className="text-sm font-extrabold text-[#18181B]">{title}</h3>
+        <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
         {subtitle && (
-          <p className="text-xs text-[#52525B] mt-0.5">{subtitle}</p>
+          <p className="text-xs text-[#424242] mt-0.5">{subtitle}</p>
         )}
       </div>
 
@@ -308,14 +642,14 @@ export function HorizontalMetricChart({
           return (
             <div key={item.label} className="space-y-1">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#18181B]">
+                <span className="font-semibold text-[#121214]">
                   {item.label}
                 </span>
-                <span className="font-mono font-bold text-[#18181B] tabular-nums">
+                <span className="font-mono font-bold text-[#121214] tabular-nums">
                   {item.formattedValue ?? item.value}
                 </span>
               </div>
-              <div className="h-2.5 w-full rounded-full bg-[#F3F4F6] overflow-hidden">
+              <div className="h-2.5 w-full rounded-full bg-[#F4F5F7] overflow-hidden">
                 <div
                   style={{ width: `${widthPct}%`, backgroundColor: item.color }}
                   className="h-full rounded-full transition-all duration-500"
@@ -328,3 +662,321 @@ export function HorizontalMetricChart({
     </div>
   );
 }
+
+/* Client Live Timeline & Chronological Status Graph */
+const CLIENT_MILESTONES = [
+  "Submitted",
+  "Assigned",
+  "In Discussion",
+  "Approved",
+  "Deed Sent",
+] as const;
+
+function getMilestoneIndex(c: NegotiationCase): number {
+  if (c.agreementStatus === "APPROVED_SENT") return 4;
+  if (c.stage === "APPROVED") return 3;
+  if (c.stage === "IN_DISCUSSION" || c.stage === "REJECTED") return 2;
+  if (c.stage === "ASSIGNED") return 1;
+  return 0;
+}
+
+function shortDate(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+}
+
+export function ClientStatusTimelineChart({
+  cases,
+  onSelectAgreement,
+}: {
+  cases: NegotiationCase[];
+  onSelectAgreement?: (c: NegotiationCase) => void;
+}) {
+  const [hoveredDay, setHoveredDay] = useState<string | null>(null);
+
+  const allEvents = cases
+    .flatMap((c) =>
+      (c.auditTrail || []).map((a) => ({
+        id: a.id,
+        timestamp: a.timestamp,
+        propertyCode: c.propertyCode,
+        clientName: c.clientName,
+        caseTrack: c.caseTrack,
+        action: a.action,
+        detail: a.detail,
+      }))
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    );
+
+  // Build daily timeline buckets sorted ascending for SVG time graph
+  const dayBucketsMap = new Map<
+    string,
+    { label: string; negCount: number; renCount: number; total: number }
+  >();
+  [...allEvents]
+    .sort(
+      (a, b) =>
+        new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+    )
+    .forEach((ev) => {
+      const lbl = shortDate(ev.timestamp) || "Recent";
+      const cur = dayBucketsMap.get(lbl) || {
+        label: lbl,
+        negCount: 0,
+        renCount: 0,
+        total: 0,
+      };
+      if (ev.caseTrack === "LEASE_RENEWAL") cur.renCount += 1;
+      else cur.negCount += 1;
+      cur.total += 1;
+      dayBucketsMap.set(lbl, cur);
+    });
+
+  const dayBuckets = Array.from(dayBucketsMap.values()).slice(-7);
+  const maxDayTotal = Math.max(1, ...dayBuckets.map((d) => d.total));
+
+  return (
+    <div className="rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-extrabold text-[#121214]">
+            Live Status &amp; Time Progression Graph
+          </h3>
+          <p className="text-[11px] text-[#424242] mt-0.5">
+            Track real-time milestones across Rent Negotiation and Lease Renewal stores
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF3ED] border border-[#FFAC80] text-[#C2410C] px-2.5 py-1">
+            <span className="w-2 h-2 rounded-full bg-[#FF5800]" />
+            Rent Negotiation
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] border border-[#93C5FD] text-[#1D4ED8] px-2.5 py-1">
+            <span className="w-2 h-2 rounded-full bg-[#2563EB]" />
+            Lease Renewal
+          </span>
+        </div>
+      </div>
+
+      {cases.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-[#E5E7EB] bg-[#F8F9FA] p-6 text-center text-xs text-[#424242]">
+          Submit a store to see live milestone dates and time progression here.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+          {/* Left 7 Cols: Per-Store 5-Step Time Progression Bars */}
+          <div className="xl:col-span-7 space-y-2.5">
+            {cases.slice(0, 6).map((c) => {
+              const isRenewal = c.caseTrack === "LEASE_RENEWAL";
+              const accentHex = isRenewal ? "#2563EB" : "#FF5800";
+              const softBg = isRenewal ? "bg-[#EFF6FF]" : "bg-[#FFF3ED]";
+              const textColor = isRenewal ? "text-[#1D4ED8]" : "text-[#C2410C]";
+              const borderAccent = isRenewal
+                ? "border-l-[#2563EB]"
+                : "border-l-[#FF5800]";
+              const activeStep = getMilestoneIndex(c);
+              const isRejected = c.stage === "REJECTED";
+              const latestTs =
+                c.auditTrail?.[0]?.timestamp || c.updatedAt || c.createdAt;
+
+              return (
+                <div
+                  key={c.id}
+                  className={`rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] border-l-4 ${borderAccent} p-3.5 space-y-2.5`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`font-mono text-[10px] font-extrabold px-2 py-0.5 rounded ${softBg} ${textColor}`}
+                      >
+                        {c.propertyCode}
+                      </span>
+                      <span className="text-xs font-bold text-[#121214] truncate">
+                        {c.clientName}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${softBg} ${textColor}`}
+                      >
+                        {isRenewal ? "Lease Renewal" : "Rent Negotiation"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 text-[10px] font-semibold text-[#424242]">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="w-3 h-3" />
+                        {shortDate(c.createdAt)} →{" "}
+                        {shortDate(latestTs) || "Live"}
+                      </span>
+                      {c.agreementStatus === "APPROVED_SENT" &&
+                        onSelectAgreement && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectAgreement(c)}
+                            className="rounded-md bg-[#121214] text-white px-2 py-0.5 font-bold hover:bg-[#FF5800] transition"
+                          >
+                            Deed Ready
+                          </button>
+                        )}
+                    </div>
+                  </div>
+
+                  {/* 5-Step Time Stepper */}
+                  <div className="grid grid-cols-5 gap-1 items-center">
+                    {CLIENT_MILESTONES.map((stepLabel, idx) => {
+                      const done = !isRejected && idx <= activeStep;
+                      const currentStop = isRejected && idx === 2;
+                      return (
+                        <div key={stepLabel} className="space-y-1">
+                          <div className="flex items-center">
+                            <div
+                              className="h-1.5 flex-1 rounded-full transition-all"
+                              style={{
+                                backgroundColor: currentStop
+                                  ? "#DC2626"
+                                  : done
+                                  ? accentHex
+                                  : "#E5E7EB",
+                              }}
+                            />
+                          </div>
+                          <div className="flex items-center gap-1 text-[9.5px] font-bold truncate">
+                            {currentStop ? (
+                              <XCircle className="w-3 h-3 text-red-600 shrink-0" />
+                            ) : done ? (
+                              <CheckCircle2
+                                className="w-3 h-3 shrink-0"
+                                style={{ color: accentHex }}
+                              />
+                            ) : (
+                              <Clock className="w-2.5 h-2.5 text-gray-400 shrink-0" />
+                            )}
+                            <span
+                              className={
+                                currentStop
+                                  ? "text-red-700"
+                                  : done
+                                  ? "text-[#121214]"
+                                  : "text-gray-400"
+                              }
+                            >
+                              {currentStop ? "Rejected" : stepLabel}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Right 5 Cols: Daily Timeline Bar Chart + Chronological Feed */}
+          <div className="xl:col-span-5 flex flex-col justify-between gap-3">
+            {/* Time Activity Mini Graph */}
+            <div className="rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-extrabold text-[#121214]">
+                  Updates Over Time
+                </span>
+                <span className="text-[10px] font-semibold text-[#424242]">
+                  {allEvents.length} recorded events
+                </span>
+              </div>
+
+              {dayBuckets.length === 0 ? (
+                <div className="h-[88px] flex items-center justify-center text-[11px] text-[#424242]">
+                  No timestamped updates yet.
+                </div>
+              ) : (
+                <div className="h-[96px] flex items-end justify-around gap-2 pt-4">
+                  {dayBuckets.map((d) => {
+                    const negH = Math.round((d.negCount / maxDayTotal) * 62);
+                    const renH = Math.round((d.renCount / maxDayTotal) * 62);
+                    return (
+                      <div
+                        key={d.label}
+                        onMouseEnter={() => setHoveredDay(d.label)}
+                        onMouseLeave={() => setHoveredDay(null)}
+                        className="relative flex-1 flex flex-col items-center gap-1"
+                      >
+                        {hoveredDay === d.label && (
+                          <div className="absolute -top-6 z-10 rounded bg-[#121214] text-white px-2 py-0.5 text-[9px] font-bold whitespace-nowrap shadow">
+                            {d.label}: {d.negCount} Neg / {d.renCount} Ren
+                          </div>
+                        )}
+                        <div className="w-full max-w-[26px] flex flex-col justify-end h-[64px] gap-0.5">
+                          {d.renCount > 0 && (
+                            <div
+                              style={{ height: `${Math.max(6, renH)}px` }}
+                              className="w-full rounded-t bg-[#2563EB]"
+                            />
+                          )}
+                          {d.negCount > 0 && (
+                            <div
+                              style={{ height: `${Math.max(6, negH)}px` }}
+                              className={`w-full bg-[#FF5800] ${
+                                d.renCount === 0 ? "rounded-t" : "rounded-b"
+                              }`}
+                            />
+                          )}
+                        </div>
+                        <span className="text-[9px] font-mono font-semibold text-[#424242]">
+                          {d.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Live Status History Feed */}
+            <div className="flex-1 rounded-xl bg-white border border-[#E5E7EB] p-3.5 space-y-2 max-h-[250px] overflow-y-auto">
+              <div className="text-[11px] font-extrabold text-[#121214] flex items-center justify-between">
+                <span>Recent Status Log Feed</span>
+                <FileCheck2 className="w-3.5 h-3.5 text-[#FF5800]" />
+              </div>
+              {allEvents.slice(0, 6).map((ev) => {
+                const isRen = ev.caseTrack === "LEASE_RENEWAL";
+                return (
+                  <div
+                    key={ev.id}
+                    className="flex items-start gap-2.5 text-[11px] border-t border-[#F4F5F7] pt-2"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full mt-1.5 shrink-0"
+                      style={{ backgroundColor: isRen ? "#2563EB" : "#FF5800" }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-[#121214]">
+                          {ev.propertyCode} • {ev.action.replace(/_/g, " ")}
+                        </span>
+                        <span className="text-[9.5px] font-mono text-gray-400 shrink-0">
+                          {shortDate(ev.timestamp)}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] text-[#424242] line-clamp-2 mt-0.5">
+                        {ev.detail}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Alias preserved if any view imports BeforeAfterRentChart */
+export const BeforeAfterRentChart = VerticalRentColumnChart;

@@ -16,7 +16,13 @@ import {
   InvoiceRateType,
   NegotiationCase,
 } from "@/types/portal";
-import { HorizontalMetricChart, StageDonutChart } from "./PortalCharts";
+import {
+  MiniRingKpiCard,
+  SignalActionKpiCard,
+  StageDonutChart,
+  VerticalRentColumnChart,
+} from "./PortalCharts";
+import { CaseTrackBadge, getCaseTrackTheme } from "./StatusBadge";
 
 interface AccountsBillsViewProps {
   bills: AutoBill[];
@@ -214,146 +220,113 @@ export function AccountsBillsView({
   );
 
   return (
-    <div className="space-y-6 animate-fade-up">
+    <div className="space-y-4 animate-fade-up">
       {billError && (
         <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-bold text-red-700">
           {billError}
         </div>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="rounded-2xl bg-[#18181B] border border-[#27272A] p-5 text-white flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#FFD8C7]">
-              Total Billed
-            </span>
-            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
-              {bills.length} Invoices
-            </span>
-          </div>
-          <div className="mt-4">
-            <div className="text-2xl font-extrabold tabular-nums">
-              ₹{totalAllBilled.toLocaleString("en-IN")}
-            </div>
-            <p className="text-xs text-white/80 mt-1">
-              Includes ₹{totalGst.toLocaleString("en-IN")} GST across rates
-            </p>
-          </div>
-        </div>
 
-        <div className="rounded-2xl bg-[#F15A24] border border-[#D94D1A] p-5 text-white flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-white/90">
-              <TrendingUp className="w-3.5 h-3.5" />
-              Ready to Invoice
-            </span>
-            <span className="rounded-full bg-black/20 px-2.5 py-0.5 text-[10px] font-bold">
-              Rate Builder
-            </span>
-          </div>
-          <div className="mt-4">
-            <div className="text-2xl font-extrabold tabular-nums">
-              {approvedStoresWithoutInvoice.length} Stores
-            </div>
-            <p className="text-xs text-white/90 mt-1 font-semibold">
-              ₹{potentialMonthlySavings.toLocaleString("en-IN")}/mo unbilled savings
-            </p>
-          </div>
-        </div>
+      {/* ROW 1: 3 MINI-RING WHITE CARDS + 1 SIGNAL ORANGE CTA CARD */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+        <MiniRingKpiCard
+          metric={String(bills.length)}
+          title="Invoices"
+          subtitle={`${paidBills.length} Paid`}
+          ringValue={`${paidBills.length}/${bills.length}`}
+          ringPercent={
+            bills.length > 0
+              ? Math.round((paidBills.length / bills.length) * 100)
+              : 0
+          }
+          ringColor="#FF5800"
+          ringTrackColor="#FFAC80"
+          legends={[
+            { label: `PAID (₹${totalPaid.toLocaleString("en-IN")})`, color: "#FF5800" },
+            { label: `PENDING (₹${totalPending.toLocaleString("en-IN")})`, color: "#121214" },
+          ]}
+        />
 
-        <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-              Pending Payout
-            </span>
-            <Clock className="w-4 h-4 text-[#F15A24]" />
-          </div>
-          <div className="mt-4">
-            <div className="text-2xl font-extrabold text-[#F15A24] tabular-nums">
-              ₹{totalPending.toLocaleString("en-IN")}
-            </div>
-            <p className="text-xs text-[#52525B] mt-1 font-semibold">
-              {pendingBills.length} awaiting disbursement
-            </p>
-          </div>
-        </div>
+        <MiniRingKpiCard
+          metric={`₹${totalAllBilled.toLocaleString("en-IN")}`}
+          title="Total Billed"
+          subtitle={`GST ₹${totalGst.toLocaleString("en-IN")}`}
+          ringValue="18%"
+          ringPercent={100}
+          ringColor="#121214"
+          ringTrackColor="#FFAC80"
+          legends={[
+            { label: `SAVINGS/MO (₹${totalMonthlySavingsSecured.toLocaleString("en-IN")})`, color: "#FF5800" },
+            { label: `DONE SITES (${approvedPortfolioCases.length})`, color: "#121214" },
+          ]}
+        />
 
-        <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
-              Disbursed / Paid
-            </span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="mt-4">
-            <div className="text-2xl font-extrabold text-emerald-700 tabular-nums">
-              ₹{totalPaid.toLocaleString("en-IN")}
-            </div>
-            <p className="text-xs text-[#52525B] mt-1 font-semibold">
-              {paidBills.length} settled • {approvedPortfolioCases.length} sites done
-            </p>
-          </div>
-        </div>
+        <MiniRingKpiCard
+          metric={String(approvedStoresWithoutInvoice.length)}
+          title="Unbilled"
+          subtitle={`₹${potentialMonthlySavings.toLocaleString("en-IN")}/mo`}
+          ringValue={String(approvedStoresWithoutInvoice.length)}
+          ringPercent={
+            approvedPortfolioCases.length > 0
+              ? Math.round(
+                  (approvedStoresWithoutInvoice.length /
+                    approvedPortfolioCases.length) *
+                    100
+                )
+              : 0
+          }
+          ringColor="#FF5800"
+          ringTrackColor="#FFAC80"
+          legends={[
+            { label: `READY TO INVOICE (${approvedStoresWithoutInvoice.length})`, color: "#FF5800" },
+            { label: `INVOICED (${bills.length})`, color: "#FFAC80" },
+          ]}
+        />
+
+        <SignalActionKpiCard
+          eyebrow="Total monthly rent savings unlocked across approved commercial stores."
+          amount={`₹${totalMonthlySavingsSecured.toLocaleString("en-IN")}`}
+          unit="/mo saved"
+          ctaLabel={`${approvedPortfolioCases.length} Approved`}
+          onClick={() => {
+            if (!readOnly && approvedStoresWithoutInvoice[0]) {
+              openCreateModal(approvedStoresWithoutInvoice[0]);
+            }
+          }}
+          tone="orange"
+        />
       </div>
 
-      {/* Accounts Charts & Rent Savings Summary */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+      {/* ROW 2: INVOICE DONUT + BEFORE VS AFTER RENT COLUMNS */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
         <div className="xl:col-span-5">
           <StageDonutChart
             title="Invoice & Settlement Breakdown"
-            subtitle="Status across approved sites and invoices"
+            badgeText={`${bills.length} Bills`}
             centerValue={`${paidBills.length}/${bills.length}`}
             centerLabel="Paid Invoices"
             segments={[
-              { label: "Paid / Settled", value: paidBills.length, color: "#059669" },
-              {
-                label: "Approved (Awaiting Pay)",
-                value: approvedBillsOnly.length,
-                color: "#18181B",
-              },
-              {
-                label: "Auto Submitted",
-                value: autoSubmittedBills.length,
-                color: "#F15A24",
-              },
-              {
-                label: "Unbilled Approved Sites",
-                value: approvedStoresWithoutInvoice.length,
-                color: "#9CA3AF",
-              },
+              { label: "Paid / Settled", value: paidBills.length, color: "#121214" },
+              { label: "Approved (Awaiting Pay)", value: approvedBillsOnly.length, color: "#FF5800" },
+              { label: "Auto Submitted", value: autoSubmittedBills.length, color: "#FFAC80" },
+              { label: "Unbilled Approved Sites", value: approvedStoresWithoutInvoice.length, color: "#D1D5DB" },
             ]}
           />
         </div>
 
         <div className="xl:col-span-7">
-          <HorizontalMetricChart
-            title="Approved Portfolio Rent Savings & Commission Flow"
-            subtitle={`${approvedPortfolioCases.length} completed sites • Annualized savings ₹${(totalMonthlySavingsSecured * 12).toLocaleString("en-IN")}/yr`}
-            items={[
-              {
-                label: "Before Negotiated Rent (Done Sites)",
-                value: totalBeforeRentApproved,
-                formattedValue: `₹${totalBeforeRentApproved.toLocaleString("en-IN")}/mo`,
-                color: "#9CA3AF",
-              },
-              {
-                label: "After Negotiated Rent (Done Sites)",
-                value: totalAfterRentApproved,
-                formattedValue: `₹${totalAfterRentApproved.toLocaleString("en-IN")}/mo`,
-                color: "#059669",
-              },
-              {
-                label: "Monthly Rent Savings Secured",
-                value: totalMonthlySavingsSecured,
-                formattedValue: `₹${totalMonthlySavingsSecured.toLocaleString("en-IN")}/mo`,
-                color: "#F15A24",
-              },
-              {
-                label: "Total Commission Billed (incl. GST)",
-                value: totalAllBilled,
-                formattedValue: `₹${totalAllBilled.toLocaleString("en-IN")}`,
-                color: "#18181B",
-              },
-            ]}
+          <VerticalRentColumnChart
+            title="Approved Portfolio: Before vs After Rent"
+            badgeText={`Saved ₹${(totalBeforeRentApproved - totalAfterRentApproved).toLocaleString("en-IN")}/mo`}
+            items={approvedPortfolioCases.slice(0, 8).map((c) => ({
+              id: c.id,
+              code: c.propertyCode,
+              label: c.clientName,
+              beforeRent: c.currentRent,
+              afterRent: c.agreedRent ?? c.currentRent,
+              isApproved: true,
+            }))}
+            emptyText="Approved store rent comparisons appear here once a store is finalized."
           />
         </div>
       </div>
@@ -372,16 +345,27 @@ export function AccountsBillsView({
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {approvedStoresWithoutInvoice.map((c) => (
+            {approvedStoresWithoutInvoice.map((c) => {
+              const tTheme = getCaseTrackTheme(c.caseTrack);
+              return (
               <div
                 key={c.id}
-                className="rounded-xl bg-[#FAFAFB] border border-[#E5E7EB] p-4 flex items-center justify-between gap-3"
+                className={`rounded-xl bg-[#FAFAFB] border border-[#E5E7EB] ${tTheme.borderClass} p-4 flex items-center justify-between gap-3`}
               >
                 <div>
-                  <div className="font-mono text-xs font-bold text-[#F15A24]">
-                    {c.propertyCode} • {c.approvedPercent ?? 0}% saved
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className="font-mono text-xs font-bold"
+                      style={{ color: tTheme.hex }}
+                    >
+                      {c.propertyCode} • {c.approvedPercent ?? 0}% saved
+                    </span>
+                    <CaseTrackBadge
+                      track={c.caseTrack}
+                      daysToExpiry={c.daysToExpiry}
+                    />
                   </div>
-                  <div className="font-bold text-[#18181B] text-sm">
+                  <div className="font-bold text-[#18181B] text-sm mt-1">
                     {c.clientName}
                   </div>
                   <div className="text-xs text-[#52525B]">
@@ -391,13 +375,14 @@ export function AccountsBillsView({
                 </div>
                 <button
                   onClick={() => openCreateModal(c)}
-                  className="rounded-xl bg-[#F15A24] hover:bg-[#DC4B17] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                  className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Make Invoice
                 </button>
               </div>
-            ))}
+            );
+            })}
           </div>
         </div>
       )}
@@ -410,26 +395,42 @@ export function AccountsBillsView({
             generate or customize invoices by rate here.
           </div>
         ) : (
-          bills.map((b) => (
+          bills.map((b) => {
+            const matchedCase = cases.find((c) => c.id === b.caseId);
+            const tTheme = matchedCase
+              ? getCaseTrackTheme(matchedCase.caseTrack)
+              : null;
+            return (
             <div
               key={b.id}
-              className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-[#F15A24]/40 transition"
+              className={`rounded-2xl bg-white border border-[#E5E7EB] ${
+                tTheme ? tTheme.borderClass : ""
+              } p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-[#FF5800]/40 transition`}
             >
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-lg font-mono text-xs font-bold bg-[#18181B] text-[#FFD8C7] px-2.5 py-0.5">
+                  <span className="rounded-lg font-mono text-xs font-bold bg-[#121214] text-[#FFAC80] px-2.5 py-0.5">
                     {b.billNumber}
                   </span>
-                  <span className="font-mono text-xs font-bold text-[#F15A24]">
+                  <span
+                    className="font-mono text-xs font-bold"
+                    style={{ color: tTheme?.hex || "#FF5800" }}
+                  >
                     {b.propertyCode}
                   </span>
+                  {matchedCase && (
+                    <CaseTrackBadge
+                      track={matchedCase.caseTrack}
+                      daysToExpiry={matchedCase.daysToExpiry}
+                    />
+                  )}
                   <span
                     className={`rounded-full text-[11px] font-bold px-2.5 py-0.5 uppercase ${
                       b.status === "PAID"
                         ? "bg-emerald-100 text-emerald-700"
                         : b.status === "APPROVED"
-                        ? "bg-[#18181B] text-white"
-                        : "bg-[#F15A24] text-white"
+                        ? "bg-[#121214] text-white"
+                        : "bg-[#FF5800] text-white"
                     }`}
                   >
                     {b.status.replace("_", " ")}
@@ -513,7 +514,8 @@ export function AccountsBillsView({
                 </div>
               </div>
             </div>
-          ))
+          );
+          })
         )}
       </div>
 

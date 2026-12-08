@@ -7,14 +7,11 @@ import {
   ArrowLeft,
   Building2,
   Check,
-  FileCheck2,
   KeyRound,
   Lock,
   Mail,
-  MailCheck,
   MapPin,
   Phone,
-  ShieldCheck,
   User,
 } from "lucide-react";
 import { RentalPortalLogo } from "./DroxcareLogo";
@@ -255,77 +252,29 @@ export function ClientSignUpScreen() {
   return (
     <>
       <AuthPageShell>
-        <div className="w-full max-w-[1060px] rounded-[24px] bg-white border border-[#E5E7EB] shadow-[0_20px_60px_rgba(15,23,42,0.08)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 animate-fade-up">
-          {/* Left Light Sidebar Info */}
-          <div className="lg:col-span-4 bg-[#FAFAFB] border-b lg:border-b-0 lg:border-r border-[#E5E7EB] p-7 sm:p-8 flex flex-col justify-between gap-6">
-            <div className="space-y-4">
-              <RentalPortalLogo variant="light" size="md" />
-
-              <div className="pt-2 space-y-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF4EE] border border-[#FED7C3] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#C2410C]">
-                  Client Onboarding
-                </span>
-                <h1 className="text-2xl font-extrabold tracking-tight text-[#18181B] leading-tight">
-                  Register Your Corporate Lease Desk
-                </h1>
-                <p className="text-xs leading-relaxed text-[#52525B]">
-                  Onboard once with verified GSTIN, PAN, office addresses, and
-                  Email OTP to submit stores for rent reduction.
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-2.5 text-[11px] text-[#52525B]">
-              <div className="rounded-xl bg-white border border-[#E5E7EB] p-3 flex items-center gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-[#F15A24] shrink-0" />
-                <span className="font-semibold text-[#18181B]">
-                  Blind Client–Vendor Privacy
-                </span>
-              </div>
-              <div className="rounded-xl bg-white border border-[#E5E7EB] p-3 flex items-center gap-2.5">
-                <FileCheck2 className="w-4 h-4 text-[#F15A24] shrink-0" />
-                <span className="font-semibold text-[#18181B]">
-                  GSTIN, PAN &amp; Address Compliance
-                </span>
-              </div>
-              <div className="rounded-xl bg-white border border-[#E5E7EB] p-3 flex items-center gap-2.5">
-                <MailCheck className="w-4 h-4 text-[#F15A24] shrink-0" />
-                <span className="font-semibold text-[#18181B]">
-                  6-Digit SMTP Email OTP Security
-                </span>
-              </div>
-            </div>
-
-            <Link
-              href="/"
-              className="inline-flex items-center gap-2 text-xs font-bold text-[#F15A24] hover:underline"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Already registered? Back to Sign In</span>
-            </Link>
-          </div>
-
-          {/* Right Form Panel */}
-          <div className="lg:col-span-8 p-6 sm:p-9 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-[#E5E7EB]">
+        <div className="w-full max-w-[740px] rounded-[24px] bg-white/95 backdrop-blur-md border border-white/80 shadow-[0_24px_70px_rgba(18,18,20,0.18)] p-6 sm:p-9 animate-fade-up">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#E5E7EB]">
+            <div className="flex items-center gap-3">
+              <RentalPortalLogo variant="light" size="sm" />
               <div>
-                <h2 className="text-xl font-extrabold text-[#18181B]">
+                <h1 className="text-xl font-extrabold text-[#121214]">
                   Client Company Sign Up
-                </h2>
-                <p className="text-xs text-[#52525B] mt-0.5">
+                </h1>
+                <p className="text-xs text-[#424242] mt-0.5">
                   All statutory and correspondence fields are verified before login creation.
                 </p>
               </div>
-              <Link
-                href="/"
-                className="rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] px-3 py-1.5 text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5"
-              >
-                <ArrowLeft className="w-3.5 h-3.5 text-[#F15A24]" />
-                <span>Sign In</span>
-              </Link>
             </div>
+            <Link
+              href="/"
+              className="rounded-xl bg-[#F4F5F7] hover:bg-[#E5E7EB] px-3.5 py-2 text-xs font-bold text-[#121214] inline-flex items-center gap-1.5 shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[#FF5800]" />
+              <span>Sign In</span>
+            </Link>
+          </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
               {/* Company & Statutory Tax IDs (No CIN) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -692,7 +641,6 @@ export function ClientSignUpScreen() {
                   : "Verify OTP & Create Client Account"}
               </button>
             </form>
-          </div>
         </div>
       </AuthPageShell>
 

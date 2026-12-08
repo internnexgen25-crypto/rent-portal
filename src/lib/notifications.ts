@@ -1,9 +1,31 @@
 import { prisma } from "@/lib/prisma";
 import { getActiveUsersByRole, sendPortalEmail } from "@/lib/mailer";
+import { generateLegalAgreementPdf } from "@/lib/pdf";
 import { NegotiationCase } from "@/types/portal";
 
 function inr(n: number): string {
   return `₹${n.toLocaleString("en-IN")}`;
+}
+
+function trackLabel(c: NegotiationCase): string {
+  return c.caseTrack === "LEASE_RENEWAL"
+    ? "Lease Renewal"
+    : "Rent Negotiation";
+}
+
+function getAgreementDocLabel(c: NegotiationCase): string {
+  if (c.agreementType === "LEASE_RENEWAL_AGREEMENT") {
+    return "Commercial Lease Renewal Agreement";
+  }
+  if (c.agreementType === "LEAVE_AND_LICENSE_AGREEMENT") {
+    return "Commercial Leave & License Agreement";
+  }
+  if (c.agreementType === "SUPPLEMENTAL_LEASE_AMENDMENT") {
+    return "Supplemental Lease & Rent Amendment Deed";
+  }
+  return c.caseTrack === "LEASE_RENEWAL"
+    ? "Commercial Lease Renewal Agreement"
+    : "Commercial Rent Reduction Addendum";
 }
 
 export async function notifySiteSubmitted(
@@ -11,6 +33,8 @@ export async function notifySiteSubmitted(
   submittedByRole: "CLIENT" | "ADMIN"
 ): Promise<void> {
   const admins = await getActiveUsersByRole("ADMIN");
+  const isRenewal = c.caseTrack === "LEASE_RENEWAL";
+  const tLabel = trackLabel(c);
 
   if (submittedByRole === "CLIENT" && c.clientUserId) {
     const clientUser = await prisma.user.findUnique({
@@ -20,16 +44,16 @@ export async function notifySiteSubmitted(
     if (clientUser) {
       await sendPortalEmail({
         recipientEmail: clientUser.email,
-        subject: `Request Submitted — ${c.propertyCode} (${c.clientName})`,
+        subject: `${tLabel} Submitted — ${c.propertyCode} (${c.clientName})`,
         template: {
-          badgeText: "Request Submitted",
-          badgeTone: "orange",
-          headline: `Rent Reduction Request Received for ${c.propertyCode}`,
+          badgeText: `${tLabel} Submitted`,
+          badgeTone: isRenewal ? "blue" : "orange",
+          headline: `${tLabel} Request Received for ${c.propertyCode}`,
           recipientName: clientUser.name,
-          intro:
-            "Your rent reduction request has been submitted to Rental Portal. You will receive email updates as negotiation progresses.",
+          intro: `Your ${tLabel.toLowerCase()} request has been logged in Rental Portal. You will automatically receive email alerts on every stage progression.`,
           rows: [
             { label: "Site ID", value: c.propertyCode, highlight: true },
+            { label: "Case Track", value: tLabel, highlight: true },
             { label: "Premises Name", value: c.clientName },
             {
               label: "Address / City",
@@ -41,7 +65,7 @@ export async function notifySiteSubmitted(
               value: `${inr(c.targetRent)} / mo`,
               highlight: true,
             },
-            { label: "Current Stage", value: "Pending Review" },
+            { label: "Current Stage", value: "Submitted / Pending Review" },
           ],
           noteTitle: "Submitted Remarks",
           noteBody: c.description || undefined,
@@ -156,22 +180,24 @@ export async function notifyVendorAssigned(c: NegotiationCase): Promise<void> {
 }
 
 export async function notifyStageOutcome(c: NegotiationCase): Promise<void> {
-  if (
-    c.stage !== "IN_DISCUSSION" &&
-    c.stage !== "APPROVED" &&
-    c.stage !== "REJECTED"
-  ) {
-    return;
-  }
-
+  const isRenewal = c.caseTrack === "LEASE_RENEWAL";
+  const tLabel = trackLabel(c);
   const badgeTone =
-    c.stage === "APPROVED" ? "green" : c.stage === "REJECTED" ? "red" : "orange";
+    c.stage === "APPROVED"
+      ? "green"
+      : c.stage === "REJECTED"
+      ? "red"
+      : isRenewal
+      ? "blue"
+      : c.stage === "NOT_ASSIGNED"
+      ? "dark"
+      : "orange";
   const stageLabel = c.stage.replace(/_/g, " ");
   const agreed = c.agreedRent ?? c.currentRent;
   const savedMo = Math.max(0, c.currentRent - agreed);
   const pct = c.approvedPercent ?? 0;
 
-  // 1) Email Client (ZERO Vendor details)
+  // 1) Email Client on EVERY stage/status change (ZERO Vendor details)
   if (c.clientUserId) {
     const clientUser = await prisma.user.findUnique({
       where: { id: c.clientUserId },
@@ -182,31 +208,36 @@ export async function notifyStageOutcome(c: NegotiationCase): Promise<void> {
         recipientEmail: clientUser.email,
         subject:
           c.stage === "APPROVED"
-            ? `Rent Reduction Approved! — ${c.propertyCode} (${pct}% Cut)`
-            : `Rent Status Update: ${stageLabel} — ${c.propertyCode}`,
+            ? `${tLabel} Approved — ${c.propertyCode} (${pct}% Cut)`
+            : `${tLabel} Update (${stageLabel}) — ${c.propertyCode}`,
         template: {
-          badgeText: stageLabel,
+          badgeText: `${tLabel} • ${stageLabel}`,
           badgeTone,
           headline:
             c.stage === "APPROVED"
-              ? `Rent Reduction Approved for ${c.propertyCode}`
+              ? `${tLabel} Approved for ${c.propertyCode}`
               : c.stage === "REJECTED"
-              ? `Request Declined for ${c.propertyCode}`
-              : `Site ${c.propertyCode} is In Discussion`,
+              ? `${tLabel} Declined for ${c.propertyCode}`
+              : c.stage === "IN_DISCUSSION"
+              ? `Site ${c.propertyCode} is In Discussion`
+              : `Status Updated to ${stageLabel} for ${c.propertyCode}`,
           recipientName: clientUser.name,
           intro:
             c.stage === "APPROVED"
-              ? `Good news! Landlord approval has been finalized at ${inr(agreed)}/mo (${pct}% reduction).`
+              ? `Commercial terms have been finalized at ${inr(agreed)}/mo (${pct}% reduction). Legal instrument drafting is next.`
               : c.stage === "REJECTED"
-              ? "The landlord declined the proposed reduction terms. Review the remarks below."
-              : "Negotiations are actively underway with the landlord desk.",
+              ? "The landlord declined the proposed commercial terms. Review the status remarks below."
+              : c.stage === "IN_DISCUSSION"
+              ? "Active discussions are underway with the landlord regarding revised lease terms."
+              : `Your site status is now ${stageLabel}.`,
           rows: [
             { label: "Site ID", value: c.propertyCode, highlight: true },
+            { label: "Case Track", value: tLabel },
             { label: "Premises", value: c.clientName },
             { label: "Existing Rent", value: `${inr(c.currentRent)} / mo` },
             {
-              label: c.stage === "APPROVED" ? "Approved Rent" : "Proposed Rent",
-              value: `${inr(agreed)} / mo`,
+              label: c.stage === "APPROVED" ? "Approved Rent" : "Target / Discussed Rent",
+              value: `${inr(c.agreedRent ?? c.targetRent)} / mo`,
               highlight: true,
             },
             { label: "Monthly Savings", value: `${inr(savedMo)} / mo (${pct}%)` },
@@ -327,5 +358,189 @@ export async function notifyInvoiceEvent(params: {
         ],
       },
     }).catch(() => null);
+  }
+}
+
+export async function notifyAgreementDrafted(c: NegotiationCase): Promise<void> {
+  const admins = await getActiveUsersByRole("ADMIN");
+  const agreed = c.agreedRent ?? c.targetRent;
+  const docLabel = getAgreementDocLabel(c);
+  const isRenewal = c.caseTrack === "LEASE_RENEWAL";
+
+  for (const admin of admins) {
+    await sendPortalEmail({
+      recipientEmail: admin.email,
+      subject: `Admin Approval Needed: ${docLabel} Drafted — ${c.propertyCode}`,
+      template: {
+        badgeText: isRenewal ? "Lease Renewal Draft" : "Agreement Drafted",
+        badgeTone: isRenewal ? "blue" : "orange",
+        headline: `Vendor Submitted ${docLabel} for ${c.propertyCode}`,
+        recipientName: admin.name,
+        intro: `${c.agreementDraftedBy || c.assignedNegotiator} drafted the legal ${docLabel} for ${c.clientName}. Review, approve, and send it to the Client from the Admin Portal.`,
+        rows: [
+          { label: "Site ID", value: c.propertyCode, highlight: true },
+          { label: "Premises", value: c.clientName },
+          ...(c.clientAccount
+            ? [{ label: "Client Company", value: c.clientAccount.name }]
+            : []),
+          {
+            label: "Track",
+            value:
+              c.caseTrack === "LEASE_RENEWAL"
+                ? "Lease Renewal"
+                : "Rent Negotiation",
+          },
+          { label: "Approved Rent", value: `${inr(agreed)} / mo`, highlight: true },
+          {
+            label: "Effective Date",
+            value: c.agreementEffectiveDate || "Immediate",
+          },
+          {
+            label: "GST Mode",
+            value: c.agreementGstMode || "FCM",
+          },
+        ],
+        noteTitle: "Special Covenants / Summary",
+        noteBody:
+          c.agreementSpecialClauses ||
+          `Prepared under Indian Contract Act, TPA Sec. 105/106/116, Registration Act Sec. 17 & Income Tax Sec. 194-I.`,
+      },
+    }).catch(() => null);
+  }
+}
+
+export async function notifyAgreementApprovedAndSent(
+  c: NegotiationCase
+): Promise<void> {
+  const agreed = c.agreedRent ?? c.targetRent;
+  const savedMo = Math.max(0, c.currentRent - agreed);
+  const pct = c.approvedPercent ?? 0;
+  const docLabel = getAgreementDocLabel(c);
+  const isRenewal = c.caseTrack === "LEASE_RENEWAL";
+
+  let attachedPdfBuffer: Buffer | null = null;
+  try {
+    const pdfBytes = await generateLegalAgreementPdf(c, {
+      clientLetterheadSpace: true,
+    });
+    attachedPdfBuffer = Buffer.from(pdfBytes);
+  } catch {
+    attachedPdfBuffer = null;
+  }
+
+  const pdfAttachments = attachedPdfBuffer
+    ? [
+        {
+          filename: `Legal-Instrument-${c.propertyCode}.pdf`,
+          content: attachedPdfBuffer,
+          contentType: "application/pdf",
+        },
+      ]
+    : undefined;
+
+  // 1) Email Client (if linked) with full approved legal agreement summary & Blank-Letterhead PDF
+  if (c.clientUserId) {
+    const clientUser = await prisma.user.findUnique({
+      where: { id: c.clientUserId },
+      select: { name: true, authorizedPerson: true, email: true },
+    });
+    if (clientUser) {
+      await sendPortalEmail({
+        recipientEmail: clientUser.email,
+        subject: `Executed & Approved: ${docLabel} — ${c.propertyCode}`,
+        attachments: pdfAttachments,
+        template: {
+          badgeText: isRenewal
+            ? "Lease Renewal Agreement Approved"
+            : "Agreement Approved & Sent",
+          badgeTone: isRenewal ? "blue" : "green",
+          headline: `${docLabel} Ready for ${c.propertyCode}`,
+          recipientName: clientUser.authorizedPerson || clientUser.name,
+          intro:
+            "Your approved commercial lease instrument has been reviewed by Admin and is attached as an official PDF formatted with blank top margin space for printing directly on your company letterhead.",
+          rows: [
+            { label: "Site ID", value: c.propertyCode, highlight: true },
+            { label: "Premises", value: c.clientName },
+            { label: "Track", value: trackLabel(c) },
+            { label: "Instrument Type", value: docLabel },
+            { label: "Before Rent", value: `${inr(c.currentRent)} / mo` },
+            {
+              label: "Approved Rent",
+              value: `${inr(agreed)} / mo (${pct}% saved)`,
+              highlight: true,
+            },
+            { label: "Annual Savings", value: `${inr(savedMo * 12)} / yr` },
+            {
+              label: "Effective / Tenure",
+              value: `${c.agreementEffectiveDate || "-"} • ${c.agreementRenewalMonths || c.leaseTermMonths} months`,
+            },
+            {
+              label: "GST & TDS Rule",
+              value: `18% GST (${c.agreementGstMode || "FCM"}) • TDS Sec. 194-I @ 10%`,
+            },
+          ],
+          noteTitle: "Legal Instrument Clauses",
+          noteBody: c.agreementBody || c.agreementSpecialClauses || undefined,
+          footerText:
+            "The attached PDF leaves top space blank intentionally for your Company Letterhead. You can also download it anytime from your Client Portal -> My Sites.",
+        },
+      }).catch(() => null);
+    }
+  }
+
+  // 2) Email Admins for archive copy
+  const admins = await getActiveUsersByRole("ADMIN");
+  for (const admin of admins) {
+    await sendPortalEmail({
+      recipientEmail: admin.email,
+      subject: `Sent to Client: ${docLabel} — ${c.propertyCode}`,
+      attachments: pdfAttachments,
+      template: {
+        badgeText: "Sent to Client",
+        badgeTone: "green",
+        headline: `Dispatched ${docLabel} for ${c.propertyCode}`,
+        recipientName: admin.name,
+        intro: `Admin (${c.agreementApprovedBy || "Admin"}) approved and sent the blank-letterhead official instrument for ${c.clientName}.`,
+        rows: [
+          { label: "Site ID", value: c.propertyCode, highlight: true },
+          ...(c.clientAccount
+            ? [{ label: "Client Company", value: c.clientAccount.name }]
+            : []),
+          { label: "Approved Rent", value: `${inr(agreed)} / mo (${pct}% saved)` },
+          { label: "Drafted By", value: c.agreementDraftedBy || c.assignedNegotiator },
+        ],
+      },
+    }).catch(() => null);
+  }
+
+  // 3) Confirm to Vendor (without exposing Client PII)
+  if (c.assignedVendorId) {
+    const vendor = await prisma.user.findUnique({
+      where: { id: c.assignedVendorId },
+      select: { name: true, email: true },
+    });
+    if (vendor) {
+      await sendPortalEmail({
+        recipientEmail: vendor.email,
+        subject: `Admin Approved Your Draft: ${docLabel} — ${c.propertyCode}`,
+        template: {
+          badgeText: "Draft Approved",
+          badgeTone: "green",
+          headline: `Your Agreement Draft Was Approved for ${c.propertyCode}`,
+          recipientName: vendor.name,
+          intro:
+            "Admin verified your Agreement & Addendum draft and dispatched it to the site owner. You can view the executed copy status inside your Vendor Portal.",
+          rows: [
+            { label: "Site ID", value: c.propertyCode, highlight: true },
+            { label: "Premises", value: c.clientName },
+            { label: "Approved Rent", value: `${inr(agreed)} / mo (${pct}% saved)` },
+            {
+              label: "Approved By",
+              value: c.agreementApprovedBy || "Rental Portal Admin",
+            },
+          ],
+        },
+      }).catch(() => null);
+    }
   }
 }

@@ -10,6 +10,7 @@ import {
   redactCaseForRole,
 } from "@/lib/store";
 import { notifySiteSubmitted } from "@/lib/notifications";
+import { classifySiteLease } from "@/lib/leaseClassifier";
 
 const IncomingRowSchema = z.object({
   propertyCode: z.string().optional(),
@@ -32,6 +33,7 @@ const IncomingRowSchema = z.object({
   pincode: z.string().optional(),
   wardZone: z.string().optional(),
   liveDate: z.string().optional(),
+  leaseEndDate: z.string().optional(),
   currentRent: z.union([z.number(), z.string()]).optional(),
   securityDeposit: z.union([z.number(), z.string()]).optional(),
   targetRent: z.union([z.number(), z.string()]).optional(),
@@ -210,6 +212,14 @@ export async function POST(req: NextRequest) {
         resolvedClientId = byId?.id || byEmail?.id || byCompany?.id || row.clientUserId?.trim() || null;
       }
 
+      const leaseMonths = Number(row.leaseTermMonths) || 24;
+      const leaseClassified = classifySiteLease({
+        liveDate: row.liveDate?.trim() || "",
+        leaseTermMonths: leaseMonths,
+        leaseEndDate: row.leaseEndDate?.trim() || "",
+        notes: row.notes?.trim() || "",
+      });
+
       const created = await tx.negotiationCase.create({
         data: {
           propertyCode: siteCode,
@@ -230,10 +240,12 @@ export async function POST(req: NextRequest) {
           pincode: row.pincode?.trim() || "",
           wardZone: row.wardZone?.trim() || "",
           liveDate: row.liveDate?.trim() || "",
+          leaseEndDate: leaseClassified.leaseEndDate,
+          caseTrack: leaseClassified.track,
           currentRent,
           securityDeposit: securityDep,
           targetRent,
-          leaseTermMonths: Number(row.leaseTermMonths) || 24,
+          leaseTermMonths: leaseMonths,
           assignedVendorId: matchedVendor?.id || null,
           assignedNegotiator: matchedVendor?.name || "Unassigned",
           vendorAccessStatus: matchedVendor ? accessStatus : "LOCKED",

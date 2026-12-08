@@ -46,7 +46,7 @@ export function CaptchaBox({
           value={answer}
           onChange={(e) => onChange(e.target.value.toUpperCase())}
           placeholder="Enter CAPTCHA code"
-          className="flex-1 rounded-xl bg-white border border-[#D1D5DB] focus:border-[#F15A24] px-3.5 py-2 text-xs font-mono font-bold uppercase tracking-widest text-[#18181B] focus:outline-none"
+          className="min-w-0 w-full flex-1 rounded-xl bg-white border border-[#D1D5DB] focus:border-[#FF5800] px-3 py-2 text-xs font-mono font-bold uppercase tracking-wider text-[#18181B] focus:outline-none"
         />
       </div>
     </div>

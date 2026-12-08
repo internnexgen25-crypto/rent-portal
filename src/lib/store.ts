@@ -2,15 +2,19 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import {
+  AgreementStatus,
+  AgreementType,
   AutoBill,
   CallDirection,
   CallOutcome,
+  CaseTrack,
   InvoiceRateType,
   NegotiationCase,
   NegotiationStage,
   UserRole,
   VendorAccessStatus,
 } from "@/types/portal";
+import { classifySiteLease } from "@/lib/leaseClassifier";
 
 export const CASE_INCLUDE = {
   clientUser: {
@@ -179,6 +183,8 @@ export async function ensureInitialUsers(): Promise<void> {
           city: "Alwar",
           state: "Rajasthan",
           liveDate: "2022-01-28",
+          leaseEndDate: "2026-12-20",
+          caseTrack: "LEASE_RENEWAL",
           currentRent: 55000,
           targetRent: 46750,
           leaseTermMonths: 60,
@@ -200,6 +206,8 @@ export async function ensureInitialUsers(): Promise<void> {
           city: "Kota",
           state: "Rajasthan",
           liveDate: "2022-02-24",
+          leaseEndDate: "2027-01-10",
+          caseTrack: "LEASE_RENEWAL",
           currentRent: 40000,
           targetRent: 34000,
           leaseTermMonths: 60,
@@ -221,6 +229,8 @@ export async function ensureInitialUsers(): Promise<void> {
           city: "Faridabad",
           state: "Haryana",
           liveDate: "2022-02-24",
+          leaseEndDate: "2026-12-24",
+          caseTrack: "LEASE_RENEWAL",
           currentRent: 75000,
           targetRent: 63750,
           leaseTermMonths: 60,
@@ -242,6 +252,8 @@ export async function ensureInitialUsers(): Promise<void> {
           city: "Ghaziabad",
           state: "Uttar Pradesh",
           liveDate: "2022-04-13",
+          leaseEndDate: "2027-01-31",
+          caseTrack: "LEASE_RENEWAL",
           currentRent: 100000,
           targetRent: 85000,
           leaseTermMonths: 60,
@@ -327,6 +339,13 @@ export function calculateInvoiceTotals(params: {
 }
 
 export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
+  const leaseInfo = classifySiteLease({
+    liveDate: row.liveDate,
+    leaseTermMonths: row.leaseTermMonths,
+    leaseEndDate: row.leaseEndDate,
+    notes: row.notes,
+  });
+
   return {
     id: row.id,
     propertyCode: row.propertyCode,
@@ -371,6 +390,25 @@ export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
     approvedPercent: row.approvedPercent ?? undefined,
     description: row.description ?? undefined,
     leaseTermMonths: row.leaseTermMonths,
+    leaseEndDate: leaseInfo.leaseEndDate || row.leaseEndDate || undefined,
+    caseTrack: (leaseInfo.track || row.caseTrack) as CaseTrack,
+    trackReason: leaseInfo.reason,
+    daysToExpiry: leaseInfo.daysToExpiry,
+    agreementStatus: (row.agreementStatus || "NONE") as AgreementStatus,
+    agreementType: (row.agreementType as AgreementType) || undefined,
+    agreementTitle: row.agreementTitle || undefined,
+    agreementEffectiveDate: row.agreementEffectiveDate || undefined,
+    agreementRenewalMonths: row.agreementRenewalMonths ?? undefined,
+    agreementNoticeDays: row.agreementNoticeDays ?? undefined,
+    agreementLockInMonths: row.agreementLockInMonths ?? undefined,
+    agreementSecurityDepositNote: row.agreementSecurityDepositNote || undefined,
+    agreementGstMode: (row.agreementGstMode as "FCM" | "RCM") || "FCM",
+    agreementSpecialClauses: row.agreementSpecialClauses || undefined,
+    agreementBody: row.agreementBody || undefined,
+    agreementDraftedBy: row.agreementDraftedBy || undefined,
+    agreementDraftedAt: row.agreementDraftedAt?.toISOString(),
+    agreementApprovedBy: row.agreementApprovedBy || undefined,
+    agreementApprovedAt: row.agreementApprovedAt?.toISOString(),
     assignedVendorId: row.assignedVendorId ?? "",
     assignedNegotiator: row.assignedNegotiator,
     vendorAccessStatus: row.vendorAccessStatus as VendorAccessStatus,
@@ -423,6 +461,8 @@ export function redactCaseForRole(
       assignedVendorId: "",
       assignedNegotiator:
         c.stage === "NOT_ASSIGNED" ? "Pending Review" : "Negotiation Desk",
+      agreementDraftedBy:
+        c.agreementDraftedBy ? "Negotiation Desk" : undefined,
       callLogs: [],
       billId: undefined,
       auditTrail: c.auditTrail
@@ -458,10 +498,16 @@ export function redactCaseForRole(
   }
 
   if (role === "VENDOR") {
+    const maskedClientName = c.clientAccount?.name;
+    const cleanBody =
+      c.agreementBody && maskedClientName
+        ? c.agreementBody.split(maskedClientName).join("Authorized Corporate Lessee")
+        : c.agreementBody;
     return {
       ...c,
       clientUserId: undefined,
       clientAccount: undefined,
+      agreementBody: cleanBody,
       auditTrail: c.auditTrail.map((a) =>
         a.actorRole === "CLIENT" ? { ...a, actor: "Client Submission" } : a
       ),

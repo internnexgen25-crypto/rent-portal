@@ -1,0 +1,49 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { CASE_INCLUDE, mapCaseRecord, redactCaseForRole } from "@/lib/store";
+import { generateLegalAgreementPdf } from "@/lib/pdf";
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await context.params;
+  const found = await prisma.negotiationCase.findUnique({
+    where: { id },
+    include: CASE_INCLUDE,
+  });
+
+  if (!found) {
+    return NextResponse.json({ error: "Site not found." }, { status: 404 });
+  }
+
+  if (user.role === "VENDOR" && found.assignedVendorId !== user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (user.role === "CLIENT" && found.clientUserId !== user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const internalDraftHeader =
+    user.role !== "CLIENT" &&
+    req.nextUrl.searchParams.get("header") === "portal";
+
+  const redacted = redactCaseForRole(mapCaseRecord(found), user.role);
+  const pdfBytes = await generateLegalAgreementPdf(redacted, {
+    clientLetterheadSpace: !internalDraftHeader,
+  });
+
+  return new NextResponse(Buffer.from(pdfBytes), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="Legal-Instrument-${found.propertyCode}.pdf"`,
+    },
+  });
+}

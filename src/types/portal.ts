@@ -7,6 +7,16 @@ export type NegotiationStage =
 
 export type VendorAccessStatus = "LOCKED" | "ACTIVE" | "PAUSED";
 
+export type CaseTrack = "RENT_NEGOTIATION" | "LEASE_RENEWAL";
+
+export type AgreementStatus = "NONE" | "PENDING_ADMIN" | "APPROVED_SENT";
+
+export type AgreementType =
+  | "RENT_REDUCTION_ADDENDUM"
+  | "LEASE_RENEWAL_AGREEMENT"
+  | "LEAVE_AND_LICENSE_AGREEMENT"
+  | "SUPPLEMENTAL_LEASE_AMENDMENT";
+
 export type UserRole = "ADMIN" | "CLIENT" | "VENDOR" | "ACCOUNTS";
 
 export type CallDirection = "INCOMING" | "OUTGOING";
@@ -137,6 +147,25 @@ export interface NegotiationCase {
   approvedPercent?: number;
   description?: string;
   leaseTermMonths: number;
+  leaseEndDate?: string;
+  caseTrack: CaseTrack;
+  trackReason?: string;
+  daysToExpiry?: number | null;
+  agreementStatus: AgreementStatus;
+  agreementType?: AgreementType;
+  agreementTitle?: string;
+  agreementEffectiveDate?: string;
+  agreementRenewalMonths?: number;
+  agreementNoticeDays?: number;
+  agreementLockInMonths?: number;
+  agreementSecurityDepositNote?: string;
+  agreementGstMode?: "FCM" | "RCM";
+  agreementSpecialClauses?: string;
+  agreementBody?: string;
+  agreementDraftedBy?: string;
+  agreementDraftedAt?: string;
+  agreementApprovedBy?: string;
+  agreementApprovedAt?: string;
   assignedVendorId: string; // Redacted ("") for CLIENT
   assignedNegotiator: string; // Redacted for CLIENT
   vendorAccessStatus: VendorAccessStatus;

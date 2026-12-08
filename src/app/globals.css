@@ -3,17 +3,20 @@
 @tailwind utilities;
 
 :root {
-  --portal-orange: #F15A24;
-  --portal-orange-hover: #DC4B17;
-  --portal-ink: #18181B;
-  --portal-graphite: #52525B;
-  --portal-cloud: #F3F4F6;
-  --portal-bg: #F5F6F8;
+  --portal-orange: #FF5800;
+  --portal-orange-hover: #E04E00;
+  --portal-ink: #121214;
+  --portal-plum: #1B1319;
+  --portal-graphite: #424242;
+  --portal-cloud: #F4F5F7;
+  --portal-snow: #F8F9FA;
+  --portal-peach: #FFAC80;
+  --portal-bg: #F4F5F7;
 }
 
 body {
-  background-color: #F5F6F8;
-  color: #18181B;
+  background-color: #F4F5F7;
+  color: #121214;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }

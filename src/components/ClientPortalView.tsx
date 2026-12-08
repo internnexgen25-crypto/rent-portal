@@ -5,6 +5,7 @@ import {
   Building2,
   CheckCircle2,
   Clock,
+  FileCheck2,
   FileText,
   MapPin,
   Plus,
@@ -13,8 +14,21 @@ import {
   TrendingDown,
 } from "lucide-react";
 import { NegotiationCase, PublicUser } from "@/types/portal";
-import { StatusBadge } from "./StatusBadge";
-import { BeforeAfterRentChart, StageDonutChart } from "./PortalCharts";
+import {
+  AgreementStatusBadge,
+  CaseTrackBadge,
+  getCaseTrackTheme,
+  StatusBadge,
+} from "./StatusBadge";
+import {
+  ClientStatusTimelineChart,
+  MiniRingKpiCard,
+  SavingsTrendAreaChart,
+  SignalActionKpiCard,
+  StageDonutChart,
+  VerticalRentColumnChart,
+} from "./PortalCharts";
+import { AgreementDraftModal } from "./AgreementDraftModal";
 
 export type ClientTab = "requests" | "submit";
 
@@ -64,7 +78,9 @@ export function ClientPortalView({
   onRefresh,
 }: ClientPortalViewProps) {
   const [stageFilter, setStageFilter] = useState<string>("ALL");
+  const [trackFilter, setTrackFilter] = useState<string>("ALL");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [agreementCase, setAgreementCase] = useState<NegotiationCase | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -148,14 +164,16 @@ export function ClientPortalView({
   }, [cases]);
 
   const filteredCases = useMemo(() => {
-    if (stageFilter === "ALL") return cases;
-    if (stageFilter === "PENDING") {
-      return cases.filter(
-        (c) => c.stage === "NOT_ASSIGNED" || c.stage === "ASSIGNED"
-      );
-    }
-    return cases.filter((c) => c.stage === stageFilter);
-  }, [cases, stageFilter]);
+    return cases.filter((c) => {
+      const matchesStage =
+        stageFilter === "ALL" ||
+        (stageFilter === "PENDING"
+          ? c.stage === "NOT_ASSIGNED" || c.stage === "ASSIGNED"
+          : c.stage === stageFilter);
+      const matchesTrack = trackFilter === "ALL" || c.caseTrack === trackFilter;
+      return matchesStage && matchesTrack;
+    });
+  }, [cases, stageFilter, trackFilter]);
 
   const numericCurrent = Number(currentRent) || 0;
   const numericTarget = Number(targetRent) || 0;
@@ -304,153 +322,237 @@ export function ClientPortalView({
 
       {/* ==================== TAB 1: CLIENT REQUESTS & DASHBOARD ==================== */}
       {tab === "requests" && (
-        <div className="space-y-5">
-          {/* Top KPI Summary Cards (Matte Orange Hero + Matte White Cards) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl bg-[#F15A24] text-white p-5 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-white/85">
-                  Sites Done Summary
-                </span>
-                <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold">
-                  {metrics.completionPct}% Done
-                </span>
-              </div>
-              <div className="mt-2">
-                <div className="text-3xl font-extrabold tabular-nums">
-                  {metrics.approved}{" "}
-                  <span className="text-base font-semibold text-white/85">
-                    / {metrics.total} Done
-                  </span>
-                </div>
-                <div className="text-xs text-white/90 mt-1">
-                  {metrics.inDiscussion} In Discussion • {metrics.pending} Pending
-                </div>
-              </div>
-            </div>
+        <div className="space-y-4">
+          {/* ROW 1: 3 MINI-RING WHITE CARDS + 1 SIGNAL ORANGE CTA CARD */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+            <MiniRingKpiCard
+              metric={`${metrics.approved}/${metrics.total}`}
+              title="Sites Done"
+              subtitle={`${metrics.completionPct}% complete`}
+              ringValue={`${metrics.completionPct}%`}
+              ringPercent={metrics.completionPct}
+              ringColor="#FF5800"
+              ringTrackColor="#FFAC80"
+              legends={[
+                { label: `IN DISCUSSION (${metrics.inDiscussion})`, color: "#FF5800" },
+                { label: `PENDING (${metrics.pending})`, color: "#121214" },
+              ]}
+              onAddClick={() => onChangeTab("submit")}
+            />
 
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#52525B]">
-                Before Negotiated Rent
-              </div>
-              <div className="mt-2">
-                <div className="text-2xl font-extrabold text-[#18181B] tabular-nums">
-                  ₹{metrics.totalCurrentRent.toLocaleString("en-IN")}
-                  <span className="text-xs font-medium text-[#52525B] ml-1">/mo</span>
-                </div>
-                <div className="text-xs text-[#52525B] mt-1">
-                  Existing monthly portfolio submitted
-                </div>
-              </div>
-            </div>
+            <MiniRingKpiCard
+              metric={`₹${Math.round(metrics.totalCurrentRent / 1000).toLocaleString("en-IN")}k`}
+              title="Before Rent"
+              subtitle="/mo submitted"
+              ringValue={String(metrics.total)}
+              ringPercent={
+                metrics.totalCurrentRent > 0
+                  ? Math.round(
+                      ((metrics.totalCurrentRent - metrics.monthlySaved) /
+                        metrics.totalCurrentRent) *
+                        100
+                    )
+                  : 100
+              }
+              ringColor="#121214"
+              ringTrackColor="#FFAC80"
+              legends={[
+                {
+                  label: `BEFORE (₹${metrics.totalCurrentRent.toLocaleString("en-IN")})`,
+                  color: "#121214",
+                },
+                {
+                  label: `TARGET (₹${metrics.targetPortfolioRent.toLocaleString("en-IN")})`,
+                  color: "#FFAC80",
+                },
+              ]}
+            />
 
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#52525B] flex items-center justify-between">
-                <span>Total Savings Secured</span>
-                <TrendingDown className="w-4 h-4 text-[#F15A24]" />
-              </div>
-              <div className="mt-2">
-                <div className="text-2xl font-extrabold text-emerald-700 tabular-nums">
-                  ₹{metrics.monthlySaved.toLocaleString("en-IN")}
-                  <span className="text-xs font-medium text-[#52525B] ml-1">/mo</span>
-                </div>
-                <div className="text-xs text-[#52525B] mt-1">
-                  ₹{metrics.annualSaved.toLocaleString("en-IN")}/yr annual savings
-                </div>
-              </div>
-            </div>
+            <MiniRingKpiCard
+              metric={`₹${metrics.monthlySaved.toLocaleString("en-IN")}`}
+              title="Saved / mo"
+              subtitle={`₹${metrics.annualSaved.toLocaleString("en-IN")}/yr`}
+              ringValue={`${metrics.approved}`}
+              ringPercent={100}
+              segments={[
+                { value: metrics.approved, color: "#FF5800" },
+                { value: metrics.inDiscussion, color: "#FFAC80" },
+                { value: Math.max(1, metrics.pending), color: "#121214" },
+              ]}
+              legends={[
+                { label: `APPROVED (${metrics.approved})`, color: "#FF5800" },
+                { label: `IN DISCUSSION (${metrics.inDiscussion})`, color: "#FFAC80" },
+              ]}
+            />
 
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#52525B]">
-                  After Negotiated Rent
-                </span>
-                <span className="rounded-full bg-[#F3F4F6] text-[#18181B] px-2 py-0.5 text-[10px] font-bold">
-                  {metrics.rejected} Rejected
-                </span>
-              </div>
-              <div className="mt-2">
-                <div className="text-2xl font-extrabold text-[#18181B] tabular-nums">
-                  ₹{metrics.afterNegotiatedRent.toLocaleString("en-IN")}
-                  <span className="text-xs font-medium text-[#52525B] ml-1">/mo</span>
-                </div>
-                <div className="text-xs text-[#52525B] mt-1">
-                  Target portfolio: ₹{metrics.targetPortfolioRent.toLocaleString("en-IN")}/mo
-                </div>
-              </div>
-            </div>
+            <SignalActionKpiCard
+              eyebrow="Submit a new store or check executed agreements & addendums."
+              amount={`₹${metrics.afterNegotiatedRent.toLocaleString("en-IN")}`}
+              unit="/mo net"
+              ctaLabel="New Site"
+              onClick={() => onChangeTab("submit")}
+              tone="orange"
+            />
           </div>
 
-          {/* Client Visual Charts Row */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-            <div className="xl:col-span-5">
-              <StageDonutChart
-                title="My Sites Completion & Stage Chart"
-                subtitle="Click any segment to filter your site list"
-                centerValue={`${metrics.approved}/${metrics.total}`}
-                centerLabel="Sites Done"
-                segments={[
-                  {
-                    label: "Done (Approved)",
-                    value: metrics.approved,
-                    color: "#059669",
-                    onClick: () => setStageFilter("APPROVED"),
-                  },
-                  {
-                    label: "In Discussion",
-                    value: metrics.inDiscussion,
-                    color: "#F15A24",
-                    onClick: () => setStageFilter("IN_DISCUSSION"),
-                  },
-                  {
-                    label: "Pending Review",
-                    value: metrics.pending,
-                    color: "#9CA3AF",
-                    onClick: () => setStageFilter("PENDING"),
-                  },
-                  {
-                    label: "Rejected",
-                    value: metrics.rejected,
-                    color: "#DC2626",
-                    onClick: () => setStageFilter("REJECTED"),
-                  },
-                ]}
-              />
-            </div>
-
+          {/* ROW 2: VERTICAL RENT COMPARISON COLUMNS + SAVINGS TRAJECTORY */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
             <div className="xl:col-span-7">
-              <BeforeAfterRentChart
-                title="Rent Before vs After / Target (My Sites)"
-                subtitle="Monthly rent savings & target breakdown per store"
+              <VerticalRentColumnChart
+                title="Before Rent vs After / Target Rent (My Sites)"
+                badgeText={`${cases.length} Submitted Sites`}
                 items={metrics.rentComparisonItems}
-                emptyText="Submit your first commercial site to view rent savings charts."
+                emptyText="Submit your first commercial site to view rent savings columns."
+              />
+            </div>
+
+            <div className="xl:col-span-5">
+              <SavingsTrendAreaChart
+                title="Potential & Secured Savings Curve"
+                badgeText={`${metrics.approved}/${metrics.total} Done`}
+                points={cases.slice(0, 6).map((c) => {
+                  const eff = c.agreedRent ?? c.targetRent;
+                  const saved = Math.max(0, c.currentRent - eff);
+                  return {
+                    label: c.propertyCode.slice(-5),
+                    value: saved,
+                    formatted: `₹${saved.toLocaleString("en-IN")}`,
+                  };
+                })}
               />
             </div>
           </div>
 
-          {/* Stage Filter Chips */}
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                ["ALL", "All Sites"],
-                ["PENDING", "Pending / Review"],
-                ["IN_DISCUSSION", "In Discussion"],
-                ["APPROVED", "Approved"],
-                ["REJECTED", "Rejected"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                onClick={() => setStageFilter(key)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition ${
-                  stageFilter === key
-                    ? "bg-[#18181B] text-white border-[#18181B]"
-                    : "bg-white text-[#52525B] border-[#E5E7EB] hover:border-[#18181B]"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          {/* ROW 2B: LIVE CLIENT TIME GRAPH & STATUS MILESTONE PROGRESSION */}
+          <ClientStatusTimelineChart
+            cases={cases}
+            onSelectAgreement={(c) => setAgreementCase(c)}
+          />
+
+          {/* ROW 3: TWO EQUAL DONUT CHARTS */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
+            <StageDonutChart
+              title="My Sites Completion & Stage Mix"
+              subtitle="Click any segment to filter your site list"
+              badgeText="Live Progress"
+              centerValue={`${metrics.approved}/${metrics.total}`}
+              centerLabel="Sites Done"
+              segments={[
+                {
+                  label: "Done (Approved)",
+                  value: metrics.approved,
+                  color: "#121214",
+                  onClick: () => setStageFilter("APPROVED"),
+                },
+                {
+                  label: "In Discussion",
+                  value: metrics.inDiscussion,
+                  color: "#FF5800",
+                  onClick: () => setStageFilter("IN_DISCUSSION"),
+                },
+                {
+                  label: "Pending Review",
+                  value: metrics.pending,
+                  color: "#FFAC80",
+                  onClick: () => setStageFilter("PENDING"),
+                },
+                {
+                  label: "Rejected",
+                  value: metrics.rejected,
+                  color: "#424242",
+                  onClick: () => setStageFilter("REJECTED"),
+                },
+              ]}
+            />
+
+            <StageDonutChart
+              title="Portfolio Rent vs Savings Ratio"
+              subtitle="Monthly & annual cost impact"
+              badgeText="Financial View"
+              centerValue={`₹${Math.round(metrics.monthlySaved / 1000)}k`}
+              centerLabel="Saved / mo"
+              segments={[
+                {
+                  label: "Monthly Savings Secured",
+                  value: Math.max(1, metrics.monthlySaved),
+                  displayValue: `₹${metrics.monthlySaved.toLocaleString("en-IN")}`,
+                  color: "#FF5800",
+                },
+                {
+                  label: "Current Monthly Obligation",
+                  value: Math.max(1, metrics.afterNegotiatedRent),
+                  displayValue: `₹${metrics.afterNegotiatedRent.toLocaleString("en-IN")}`,
+                  color: "#FFAC80",
+                },
+                {
+                  label: "Target Monthly Obligation",
+                  value: Math.max(1, metrics.targetPortfolioRent),
+                  displayValue: `₹${metrics.targetPortfolioRent.toLocaleString("en-IN")}`,
+                  color: "#121214",
+                },
+              ]}
+            />
+          </div>
+
+          {/* Stage & Auto-Track Filter Chips */}
+          <div className="rounded-2xl bg-white border border-[#D1D5DB] p-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ["ALL", "All Sites"],
+                  ["PENDING", "Pending / Review"],
+                  ["IN_DISCUSSION", "In Discussion"],
+                  ["APPROVED", "Approved"],
+                  ["REJECTED", "Rejected"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => setStageFilter(key)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                    stageFilter === key
+                      ? "bg-[#18181B] text-white border-[#18181B]"
+                      : "bg-[#F3F4F6] text-[#52525B] border-transparent hover:text-[#18181B]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  ["ALL", "All Tracks", "bg-[#121214] text-white border-[#121214]"],
+                  [
+                    "RENT_NEGOTIATION",
+                    "Rent Negotiation",
+                    "bg-[#FF5800] text-white border-[#FF5800]",
+                  ],
+                  [
+                    "LEASE_RENEWAL",
+                    "Lease Renewal",
+                    "bg-[#2563EB] text-white border-[#2563EB]",
+                  ],
+                ] as const
+              ).map(([tKey, tLabel, activeClasses]) => (
+                <button
+                  key={tKey}
+                  onClick={() => setTrackFilter(tKey)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                    trackFilter === tKey
+                      ? activeClasses
+                      : tKey === "LEASE_RENEWAL"
+                      ? "bg-[#EFF6FF] text-[#1D4ED8] border-[#93C5FD] hover:bg-[#DBEAFE]"
+                      : tKey === "RENT_NEGOTIATION"
+                      ? "bg-[#FFF3ED] text-[#C2410C] border-[#FFAC80] hover:bg-[#FFE6D9]"
+                      : "bg-white text-[#424242] border-[#E5E7EB] hover:border-[#121214]"
+                  }`}
+                >
+                  {tLabel}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Site Cards List */}
@@ -486,21 +588,39 @@ export function ClientPortalView({
                     ? 35
                     : 15;
                 const isExpanded = expandedId === c.id;
+                const trackTheme = getCaseTrackTheme(c.caseTrack);
                 return (
                   <div
                     key={c.id}
-                    className="rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-4"
+                    className={`rounded-2xl bg-white border border-[#E5E7EB] ${trackTheme.borderClass} p-5 space-y-4`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-[#F15A24] bg-[#FFF3EE] px-2 py-0.5 rounded-md">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className="font-mono text-xs font-bold px-2 py-0.5 rounded-md"
+                            style={{
+                              backgroundColor: trackTheme.softHex,
+                              color: trackTheme.hex,
+                            }}
+                          >
                             {c.propertyCode}
                           </span>
                           <StatusBadge stage={c.stage} />
+                          <CaseTrackBadge
+                            track={c.caseTrack}
+                            daysToExpiry={c.daysToExpiry}
+                          />
+                          <AgreementStatusBadge status={c.agreementStatus} />
                           <span className="text-[11px] font-medium text-[#52525B]">
                             {c.premisesType}
                             {c.carpetAreaSqFt ? ` • ${c.carpetAreaSqFt} sq.ft.` : ""}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] font-semibold text-[#424242] mt-1.5">
+                          Process Path:{" "}
+                          <span style={{ color: trackTheme.hex }}>
+                            {trackTheme.flowHint}
                           </span>
                         </div>
                         <h3 className="text-base font-bold text-[#18181B] mt-2">
@@ -586,6 +706,45 @@ export function ClientPortalView({
                         </span>
                       </div>
                     </div>
+
+                    {c.agreementStatus === "APPROVED_SENT" && (
+                      <div className="rounded-xl bg-[#18181B] text-white p-3.5 flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                            <FileCheck2 className="w-3.5 h-3.5" />
+                            <span>
+                              Executed &amp; Approved{" "}
+                              {c.agreementType === "LEASE_RENEWAL_AGREEMENT"
+                                ? "Lease Renewal Agreement"
+                                : "Rent Reduction Addendum"}
+                            </span>
+                          </div>
+                          <div className="text-xs font-semibold text-white/85 truncate">
+                            {c.agreementTitle} • Effective{" "}
+                            {c.agreementEffectiveDate || "Immediate"}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setAgreementCase(c)}
+                            className="rounded-lg bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 text-[11px] font-bold"
+                          >
+                            View Agreement
+                          </button>
+                          <a
+                            href={`/api/cases/${c.id}/agreement/pdf`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white px-3 py-1.5 text-[11px] font-bold inline-flex items-center gap-1"
+                            title="Blank top margin reserved for printing on your Company Letterhead"
+                          >
+                            <FileText className="w-3 h-3" />
+                            Official PDF (Letterhead Ready)
+                          </a>
+                        </div>
+                      </div>
+                    )}
 
                     {c.description && (
                       <div className="text-xs text-[#52525B] bg-[#F3F4F6] rounded-xl px-3 py-2">
@@ -1028,6 +1187,17 @@ export function ClientPortalView({
             </button>
           </div>
         </form>
+      )}
+
+      {agreementCase && (
+        <AgreementDraftModal
+          siteCase={agreementCase}
+          role="CLIENT"
+          onClose={() => setAgreementCase(null)}
+          onSaved={async () => {
+            await onRefresh();
+          }}
+        />
       )}
     </div>
   );

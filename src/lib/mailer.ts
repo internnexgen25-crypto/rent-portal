@@ -21,9 +21,15 @@ interface EmailDetailRow {
   highlight?: boolean;
 }
 
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+}
+
 interface BuildEmailInput {
   badgeText: string;
-  badgeTone: "orange" | "green" | "red" | "dark";
+  badgeTone: "orange" | "blue" | "green" | "red" | "dark";
   headline: string;
   recipientName: string;
   intro: string;
@@ -69,11 +75,13 @@ export function buildRentalEmailHtml(input: BuildEmailInput): {
   const badgeBg =
     input.badgeTone === "green"
       ? "#059669"
+      : input.badgeTone === "blue"
+      ? "#2563EB"
       : input.badgeTone === "red"
       ? "#DC2626"
       : input.badgeTone === "dark"
-      ? "#27272A"
-      : "#F15A24";
+      ? "#121214"
+      : "#FF5800";
 
   const rowsHtml = input.rows
     .map(
@@ -167,6 +175,7 @@ export async function sendPortalEmail(params: {
   recipientEmail: string;
   subject: string;
   template: BuildEmailInput;
+  attachments?: EmailAttachment[];
   strict?: boolean;
 }): Promise<boolean> {
   if (!isSmtpConfigured()) {
@@ -188,6 +197,15 @@ export async function sendPortalEmail(params: {
     subject: params.subject,
     text,
     html,
+    ...(params.attachments?.length
+      ? {
+          attachments: params.attachments.map((att) => ({
+            filename: att.filename,
+            content: att.content,
+            contentType: att.contentType || "application/pdf",
+          })),
+        }
+      : {}),
   });
   return true;
 }

@@ -74,6 +74,23 @@ model NegotiationCase {
   approvedPercent     Float?   // % Rent Reduction / Approved
   description         String?  // Justification / Negotiation Notes
   leaseTermMonths     Int      @default(24)
+  leaseEndDate        String   @default("")
+  caseTrack           String   @default("RENT_NEGOTIATION") // RENT_NEGOTIATION | LEASE_RENEWAL
+  agreementStatus     String   @default("NONE") // NONE | PENDING_ADMIN | APPROVED_SENT
+  agreementType       String   @default("") // RENT_REDUCTION_ADDENDUM | LEASE_RENEWAL_AGREEMENT
+  agreementTitle      String   @default("")
+  agreementEffectiveDate String @default("")
+  agreementRenewalMonths Int?
+  agreementNoticeDays Int?
+  agreementLockInMonths Int?
+  agreementSecurityDepositNote String @default("")
+  agreementGstMode    String   @default("FCM") // FCM | RCM
+  agreementSpecialClauses String @default("")
+  agreementBody       String   @default("")
+  agreementDraftedBy  String   @default("")
+  agreementDraftedAt  DateTime?
+  agreementApprovedBy String   @default("")
+  agreementApprovedAt DateTime?
   assignedVendorId    String?  // Assigned VENDOR login (hidden from CLIENT)
   assignedNegotiator  String   @default("Unassigned")
   vendorAccessStatus  String   @default("LOCKED") // LOCKED | ACTIVE | PAUSED

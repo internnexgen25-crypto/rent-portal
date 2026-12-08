@@ -74,6 +74,23 @@ model NegotiationCase {
   approvedPercent     Float?
   description         String?
   leaseTermMonths     Int      @default(24)
+  leaseEndDate        String   @default("")
+  caseTrack           String   @default("RENT_NEGOTIATION")
+  agreementStatus     String   @default("NONE")
+  agreementType       String   @default("")
+  agreementTitle      String   @default("")
+  agreementEffectiveDate String @default("")
+  agreementRenewalMonths Int?
+  agreementNoticeDays Int?
+  agreementLockInMonths Int?
+  agreementSecurityDepositNote String @default("")
+  agreementGstMode    String   @default("FCM")
+  agreementSpecialClauses String @default("")
+  agreementBody       String   @default("")
+  agreementDraftedBy  String   @default("")
+  agreementDraftedAt  DateTime?
+  agreementApprovedBy String @default("")
+  agreementApprovedAt DateTime?
   assignedVendorId    String?
   assignedNegotiator  String   @default("Unassigned")
   vendorAccessStatus  String   @default("LOCKED")

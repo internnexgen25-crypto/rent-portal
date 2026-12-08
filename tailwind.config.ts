@@ -10,14 +10,14 @@ const config: Config = {
     extend: {
       colors: {
         drox: {
-          orange: "#F15A24",
-          "orange-hover": "#DC4B17",
-          ink: "#18181B",
-          plum: "#27272A",
-          graphite: "#52525B",
-          cloud: "#F3F4F6",
-          snow: "#F8F9FB",
-          peach: "#FFD8C7",
+          orange: "#FF5800",
+          "orange-hover": "#E04E00",
+          ink: "#121214",
+          plum: "#1B1319",
+          graphite: "#424242",
+          cloud: "#F4F5F7",
+          snow: "#F8F9FA",
+          peach: "#FFAC80",
         },
       },
       fontFamily: {

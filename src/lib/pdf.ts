@@ -329,3 +329,294 @@ export async function generateBillPdf(
 
   return doc.save();
 }
+
+function wrapTextLines(text: string, maxChars: number): string[] {
+  const result: string[] = [];
+  for (const rawParagraph of text.split(/\r?\n/)) {
+    const trimmed = sanitizePdfText(rawParagraph);
+    if (!trimmed.trim()) {
+      result.push("");
+      continue;
+    }
+    const words = trimmed.split(/\s+/);
+    let current = "";
+    for (const w of words) {
+      if ((current + " " + w).trim().length > maxChars) {
+        if (current) result.push(current);
+        current = w;
+      } else {
+        current = current ? `${current} ${w}` : w;
+      }
+    }
+    if (current) result.push(current);
+  }
+  return result;
+}
+
+export async function generateLegalAgreementPdf(
+  c: NegotiationCase,
+  opts: { clientLetterheadSpace?: boolean } = {}
+): Promise<Uint8Array> {
+  const clientLetterheadSpace = opts.clientLetterheadSpace !== false;
+  const doc = await PDFDocument.create();
+  let page = doc.addPage([595.28, 841.89]);
+  const { width, height } = page.getSize();
+  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+
+  const resolvedType =
+    c.agreementType ||
+    (c.caseTrack === "LEASE_RENEWAL"
+      ? "LEASE_RENEWAL_AGREEMENT"
+      : "RENT_REDUCTION_ADDENDUM");
+
+  const docHeading =
+    resolvedType === "LEASE_RENEWAL_AGREEMENT"
+      ? "COMMERCIAL LEASE RENEWAL AGREEMENT & ADDENDUM"
+      : resolvedType === "LEAVE_AND_LICENSE_AGREEMENT"
+      ? "COMMERCIAL LEAVE & LICENSE AGREEMENT"
+      : resolvedType === "SUPPLEMENTAL_LEASE_AMENDMENT"
+      ? "SUPPLEMENTAL LEASE & RENT AMENDMENT DEED"
+      : "COMMERCIAL RENT REDUCTION ADDENDUM DEED";
+
+  let y: number;
+
+  if (clientLetterheadSpace) {
+    // Reserve ~148pt (~52mm) clean blank top space for Client Physical / Digital Letterhead
+    y = height - 152;
+    page.drawText(docHeading, {
+      x: 46,
+      y,
+      size: 12.5,
+      font: fontBold,
+      color: INK,
+    });
+    y -= 6;
+    page.drawLine({
+      start: { x: 46, y },
+      end: { x: width - 46, y },
+      thickness: 1,
+      color: INK,
+    });
+    y -= 14;
+    page.drawText(
+      sanitizePdfText(
+        `Ref: ${c.propertyCode} | Track: ${
+          c.caseTrack === "LEASE_RENEWAL" ? "Lease Renewal" : "Rent Negotiation"
+        } | Governing Law: Transfer of Property Act, 1882 / Registration Act, 1908`
+      ),
+      {
+        x: 46,
+        y,
+        size: 8,
+        font: fontRegular,
+        color: GRAPHITE,
+      }
+    );
+    y -= 20;
+  } else {
+    // Internal portal draft header
+    page.drawRectangle({
+      x: 0,
+      y: height - 90,
+      width,
+      height: 90,
+      color: INK,
+    });
+    page.drawRectangle({
+      x: 0,
+      y: height - 96,
+      width,
+      height: 6,
+      color: ORANGE,
+    });
+
+    page.drawText("RENTAL PORTAL — INTERNAL LEGAL DRAFT", {
+      x: 42,
+      y: height - 38,
+      size: 15,
+      font: fontBold,
+      color: ORANGE,
+    });
+    page.drawText(docHeading, {
+      x: 42,
+      y: height - 60,
+      size: 10.5,
+      font: fontBold,
+      color: rgb(1, 1, 1),
+    });
+    page.drawText(
+      sanitizePdfText(
+        `Status: ${c.agreementStatus.replace(/_/g, " ")} | Site: ${c.propertyCode}`
+      ),
+      {
+        x: 42,
+        y: height - 76,
+        size: 8.5,
+        font: fontRegular,
+        color: PEACH,
+      }
+    );
+
+    y = height - 122;
+  }
+
+  const ensureSpace = (needed = 24) => {
+    if (y < needed + 54) {
+      page = doc.addPage([595.28, 841.89]);
+      y = clientLetterheadSpace ? height - 72 : height - 56;
+    }
+  };
+
+  // Formal Commercial Schedule Summary Box
+  const agreed = c.agreedRent ?? c.targetRent;
+  const savedMo = Math.max(0, c.currentRent - agreed);
+  page.drawRectangle({
+    x: 46,
+    y: y - 54,
+    width: width - 92,
+    height: 62,
+    color: CLOUD,
+  });
+  page.drawText(
+    sanitizePdfText(
+      `Premises: ${c.clientName} | Address: ${c.propertyAddress}${c.city ? `, ${c.city}` : ""}`
+    ).slice(0, 84),
+    { x: 54, y: y - 10, size: 9, font: fontBold, color: INK }
+  );
+  page.drawText(
+    sanitizePdfText(
+      `Prior Rent: ${formatINR(c.currentRent)}/mo -> Revised Rent: ${formatINR(agreed)}/mo (Reduction: ${formatINR(savedMo)}/mo | ${c.approvedPercent ?? 0}%)`
+    ),
+    { x: 54, y: y - 28, size: 9, font: fontBold, color: clientLetterheadSpace ? INK : ORANGE }
+  );
+  page.drawText(
+    sanitizePdfText(
+      `Effective: ${c.agreementEffectiveDate || "-"} | Tenure: ${c.agreementRenewalMonths || c.leaseTermMonths} mos | Notice: ${c.agreementNoticeDays ?? 30}d | GST: ${c.agreementGstMode || "FCM"} | TDS: Sec. 194-I`
+    ),
+    { x: 54, y: y - 44, size: 8, font: fontRegular, color: GRAPHITE }
+  );
+  y -= 78;
+
+  const bodyText =
+    c.agreementBody ||
+    `Legal Instrument for ${c.propertyCode} (${c.clientName}) modifying monthly rent from ${formatINR(c.currentRent)} to ${formatINR(agreed)}.`;
+
+  const lines = wrapTextLines(bodyText, 90);
+  for (const line of lines) {
+    ensureSpace(18);
+    if (!line) {
+      y -= 8;
+      continue;
+    }
+    const isSectionHeading = /^\d+\.\s+[A-Z]/.test(line);
+    page.drawText(line, {
+      x: 46,
+      y,
+      size: isSectionHeading ? 10 : 8.9,
+      font: isSectionHeading ? fontBold : fontRegular,
+      color: isSectionHeading && !clientLetterheadSpace ? ORANGE : INK,
+    });
+    y -= isSectionHeading ? 16 : 13.5;
+  }
+
+  // Formal Indian Legal Execution & Two-Witness Block
+  ensureSpace(165);
+  y -= 14;
+  page.drawLine({
+    start: { x: 46, y },
+    end: { x: width - 46, y },
+    thickness: 1,
+    color: INK,
+  });
+  y -= 16;
+  page.drawText(
+    "IN WITNESS WHEREOF, the Parties hereto have executed this Instrument on the date and place written above:",
+    { x: 46, y, size: 8.5, font: fontBold, color: INK }
+  );
+  y -= 20;
+
+  const isLicense = resolvedType === "LEAVE_AND_LICENSE_AGREEMENT";
+  page.drawText(isLicense ? "FOR LICENSOR (LANDLORD):" : "FOR LESSOR (LANDLORD):", {
+    x: 46,
+    y,
+    size: 9,
+    font: fontBold,
+    color: GRAPHITE,
+  });
+  page.drawText(
+    isLicense ? "FOR LICENSEE (AUTHORIZED SIGNATORY):" : "FOR LESSEE (AUTHORIZED SIGNATORY):",
+    {
+      x: 312,
+      y,
+      size: 9,
+      font: fontBold,
+      color: GRAPHITE,
+    }
+  );
+  y -= 32;
+  page.drawLine({
+    start: { x: 46, y: y + 10 },
+    end: { x: 230, y: y + 10 },
+    thickness: 0.7,
+    color: GRAPHITE,
+  });
+  page.drawLine({
+    start: { x: 312, y: y + 10 },
+    end: { x: 525, y: y + 10 },
+    thickness: 0.7,
+    color: GRAPHITE,
+  });
+
+  page.drawText(sanitizePdfText(c.landlordName || "Owner / Authorized Signatory"), {
+    x: 46,
+    y,
+    size: 9.2,
+    font: fontBold,
+    color: INK,
+  });
+  page.drawText(
+    sanitizePdfText(
+      c.clientAccount?.authorizedPerson ||
+        c.clientAccount?.name ||
+        "Authorized Corporate Signatory"
+    ),
+    { x: 312, y, size: 9.2, font: fontBold, color: INK }
+  );
+  y -= 26;
+
+  page.drawText("WITNESS 1:", { x: 46, y, size: 8.5, font: fontBold, color: GRAPHITE });
+  page.drawText("WITNESS 2:", { x: 312, y, size: 8.5, font: fontBold, color: GRAPHITE });
+  y -= 16;
+  page.drawText("Name & Sign: ________________________", {
+    x: 46,
+    y,
+    size: 8.2,
+    font: fontRegular,
+    color: GRAPHITE,
+  });
+  page.drawText("Name & Sign: ________________________", {
+    x: 312,
+    y,
+    size: 8.2,
+    font: fontRegular,
+    color: GRAPHITE,
+  });
+  y -= 14;
+  page.drawText("Address: _____________________________", {
+    x: 46,
+    y,
+    size: 8.2,
+    font: fontRegular,
+    color: GRAPHITE,
+  });
+  page.drawText("Address: _____________________________", {
+    x: 312,
+    y,
+    size: 8.2,
+    font: fontRegular,
+    color: GRAPHITE,
+  });
+
+  return doc.save();
+}

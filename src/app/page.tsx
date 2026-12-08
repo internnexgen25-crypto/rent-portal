@@ -20,6 +20,7 @@ import {
   ArrowRight,
   SlidersHorizontal,
   Activity,
+  FileCheck2,
 } from "lucide-react";
 import { RentalPortalLogo } from "@/components/DroxcareLogo";
 import { LoginScreen } from "@/components/LoginScreen";
@@ -180,6 +181,8 @@ export default function HomePage() {
     data?.cases.reduce((acc, c) => acc + (c.callLogs?.length || 0), 0) ?? 0;
   const totalAudits =
     data?.cases.reduce((acc, c) => acc + (c.auditTrail?.length || 0), 0) ?? 0;
+  const pendingAgreements =
+    data?.cases.filter((c) => c.agreementStatus === "PENDING_ADMIN").length ?? 0;
 
   const monthlySaved =
     data?.cases.reduce((acc, c) => {
@@ -191,48 +194,73 @@ export default function HomePage() {
     data?.bills.reduce((acc, b) => acc + b.totalBillAmount, 0) ?? 0;
 
   const navBtnClass = (active: boolean) =>
-    `w-full rounded-xl flex items-center justify-between px-3.5 py-2.5 text-xs font-bold transition ${
+    `w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold transition border-l-[3px] rounded-r-lg ${
       active
-        ? "bg-[#FFF3EE] text-[#F15A24]"
-        : "text-[#52525B] hover:bg-[#F3F4F6] hover:text-[#18181B]"
+        ? "bg-[#FFF3EC] text-[#FF5800] border-[#FF5800]"
+        : "text-[#424242] border-transparent hover:bg-[#F8F9FA] hover:text-[#121214]"
     }`;
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-white border-r border-[#E5E7EB] text-[#18181B]">
-      <div className="h-20 px-5 flex items-center justify-between border-b border-[#F3F4F6]">
+    <div className="flex flex-col h-full bg-white border-r border-[#E5E7EB] text-[#121214]">
+      <div className="h-16 px-5 flex items-center justify-between border-b border-[#F4F5F7]">
         <RentalPortalLogo variant="light" size="sm" />
         <button
           onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-1.5 rounded-lg text-[#52525B] hover:text-[#18181B] hover:bg-[#F3F4F6]"
+          className="lg:hidden p-1.5 rounded-lg text-[#424242] hover:text-[#121214] hover:bg-[#F4F5F7]"
         >
           <X className="w-5 h-5" />
         </button>
       </div>
 
+      {/* Primary Action Button right under Logo (Reference Layout) */}
       <div className="p-4">
-        <div className="rounded-2xl bg-[#18181B] p-4 text-white">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#FFD8C7]">
-            {user.role === "VENDOR"
-              ? "My Invoices"
-              : user.role === "ACCOUNTS"
-              ? "Total Invoiced"
-              : "Monthly Rent Saved"}
+        {user.role === "ADMIN" && (
+          <button
+            onClick={() => {
+              setAdminViewBills(false);
+              setAdminView("cases");
+              setAddModalSignal((n) => n + 1);
+              setMobileMenuOpen(false);
+            }}
+            className="w-full rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white py-2.5 px-4 text-xs font-bold tracking-wide inline-flex items-center justify-center gap-2 shadow-sm transition"
+          >
+            <Plus className="w-4 h-4" />
+            ADD NEW STORE
+          </button>
+        )}
+        {user.role === "CLIENT" && (
+          <button
+            onClick={() => {
+              setClientTab("submit");
+              setMobileMenuOpen(false);
+            }}
+            className="w-full rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white py-2.5 px-4 text-xs font-bold tracking-wide inline-flex items-center justify-center gap-2 shadow-sm transition"
+          >
+            <Plus className="w-4 h-4" />
+            NEW REDUCTION REQUEST
+          </button>
+        )}
+        {user.role === "VENDOR" && (
+          <button
+            onClick={() => {
+              setVendorTab("sites");
+              setVendorPage("call-sheet");
+              setMobileMenuOpen(false);
+            }}
+            className="w-full rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white py-2.5 px-4 text-xs font-bold tracking-wide inline-flex items-center justify-center gap-2 shadow-sm transition"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            UPLOAD CALL SHEET
+          </button>
+        )}
+        {user.role === "ACCOUNTS" && (
+          <div className="w-full rounded-lg bg-[#121214] text-white py-2.5 px-4 text-xs font-bold tracking-wide text-center">
+            FINANCE &amp; INVOICES
           </div>
-          <div className="text-2xl font-extrabold tracking-tight text-white tabular-nums mt-1">
-            ₹
-            {(user.role === "ADMIN" || user.role === "CLIENT"
-              ? monthlySaved
-              : totalBilled
-            ).toLocaleString("en-IN")}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[10px] font-bold">
-            <span className="text-white/80">{user.role} PORTAL</span>
-            <span className="w-2 h-2 rounded-full bg-[#F15A24]" />
-          </div>
-        </div>
+        )}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 space-y-1">
+      <div className="flex-1 overflow-y-auto pr-3 space-y-1">
         {user.role === "ADMIN" && (
           <>
             <button
@@ -255,6 +283,27 @@ export default function HomePage() {
               </span>
               <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
                 {data?.cases.length ?? 0}
+              </span>
+            </button>
+
+            <button
+              onClick={() => selectAdminSection("agreements")}
+              className={navBtnClass(!adminViewBills && adminView === "agreements")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <FileCheck2 className="w-4 h-4" />
+                Agreements
+              </span>
+              <span
+                className={`rounded-full font-mono text-[10px] px-2 py-0.5 font-bold ${
+                  pendingAgreements > 0
+                    ? "bg-[#F15A24] text-white"
+                    : "bg-[#F3F4F6] text-[#18181B]"
+                }`}
+              >
+                {pendingAgreements > 0
+                  ? `${pendingAgreements} Pending`
+                  : data?.cases.filter((c) => c.stage === "APPROVED").length ?? 0}
               </span>
             </button>
 
@@ -461,57 +510,37 @@ export default function HomePage() {
         )}
       </div>
 
-      <div className="p-4 space-y-2.5 border-t border-[#F3F4F6]">
-        {user.role === "ADMIN" && (
-          <button
-            onClick={() => selectAdminSection("excel")}
-            className="w-full text-left rounded-2xl bg-[#F15A24] hover:bg-[#DC4B17] p-4 text-white transition group"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-[11px] font-semibold text-white/85">
-                  Bulk Site Import
-                </div>
-                <div className="text-sm font-bold mt-0.5 inline-flex items-center gap-1.5">
-                  Upload Excel Sheet
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                </div>
-              </div>
-              <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
-                <FileSpreadsheet className="w-4 h-4 text-white" />
-              </div>
-            </div>
-          </button>
-        )}
-
-        {user.role === "CLIENT" && (
-          <button
-            onClick={() => {
-              setClientTab("submit");
-              setMobileMenuOpen(false);
-            }}
-            className="w-full text-left rounded-2xl bg-[#F15A24] hover:bg-[#DC4B17] p-4 text-white transition group"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-[11px] font-semibold text-white/85">
-                  Need Lower Rent?
-                </div>
-                <div className="text-sm font-bold mt-0.5 inline-flex items-center gap-1.5">
-                  Submit Rent Request
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                </div>
-              </div>
-              <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
-                <Plus className="w-4 h-4 text-white" />
-              </div>
-            </div>
-          </button>
-        )}
+      <div className="p-4 space-y-2.5 border-t border-[#F4F5F7]">
+        <div className="rounded-xl bg-[#121214] p-3.5 text-white">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
+            {user.role === "VENDOR"
+              ? "My Invoices"
+              : user.role === "ACCOUNTS"
+              ? "Total Invoiced"
+              : "Monthly Savings"}
+          </div>
+          <div className="text-lg font-extrabold tracking-tight text-white tabular-nums mt-0.5">
+            ₹
+            {(user.role === "ADMIN" || user.role === "CLIENT"
+              ? monthlySaved
+              : totalBilled
+            ).toLocaleString("en-IN")}
+          </div>
+          {user.role === "ADMIN" && (
+            <button
+              type="button"
+              onClick={() => selectAdminSection("excel")}
+              className="mt-2 w-full rounded-lg bg-white/10 hover:bg-[#FF5800] text-white py-1.5 px-2.5 text-[11px] font-bold inline-flex items-center justify-between transition"
+            >
+              <span>Excel Import</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+          )}
+        </div>
 
         <button
           onClick={handleLogout}
-          className="w-full py-2 px-3 rounded-xl text-[#52525B] hover:text-[#18181B] hover:bg-[#F3F4F6] text-xs font-bold inline-flex items-center gap-2.5 transition"
+          className="w-full py-2 px-3 rounded-lg text-[#424242] hover:text-[#121214] hover:bg-[#F4F5F7] text-xs font-bold inline-flex items-center gap-2.5 transition"
         >
           <LogOut className="w-4 h-4" />
           Log Out
@@ -521,14 +550,14 @@ export default function HomePage() {
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F5F6F8] text-[#18181B]">
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen z-20">
+    <div className="min-h-screen flex bg-[#F4F5F7] text-[#121214]">
+      <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen z-20">
         {sidebarContent}
       </aside>
 
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="w-64 h-full shadow-xl">{sidebarContent}</div>
+          <div className="w-60 h-full shadow-xl">{sidebarContent}</div>
           <div
             className="flex-1 bg-black/25"
             onClick={() => setMobileMenuOpen(false)}
@@ -537,108 +566,62 @@ export default function HomePage() {
       )}
 
       <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-8">
-        <header className="sticky top-0 z-30 h-20 px-4 sm:px-8 flex items-center justify-between gap-4 bg-white border-b border-[#E5E7EB]">
+        <header className="sticky top-0 z-30 h-16 px-4 sm:px-7 flex items-center justify-between gap-4 bg-white border-b border-[#E5E7EB]">
           <div className="flex items-center gap-3 flex-1 max-w-2xl">
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-[#18181B] hover:bg-[#F3F4F6]"
+              className="lg:hidden p-2 rounded-lg text-[#121214] hover:bg-[#F4F5F7]"
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
 
             {user.role === "ADMIN" ? (
-              <>
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={globalSearch}
-                    onChange={(e) => {
-                      setGlobalSearch(e.target.value);
-                      setAdminViewBills(false);
-                      setAdminView("cases");
-                    }}
-                    placeholder="Search Site ID, Store Name, Client, Landlord, City..."
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent focus:border-[#F15A24] focus:bg-white text-xs font-medium text-[#18181B] placeholder-gray-400 focus:outline-none transition"
-                  />
-                </div>
-
-                <div className="hidden sm:flex items-center gap-2 rounded-xl bg-[#F3F4F6] px-3 py-2">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#F15A24]" />
-                  <select
-                    value={stageFilter}
-                    onChange={(e) => {
-                      setStageFilter(e.target.value);
-                      setAdminViewBills(false);
-                      setAdminView("cases");
-                    }}
-                    className="bg-transparent text-xs font-bold text-[#18181B] focus:outline-none"
-                  >
-                    <option value="ALL">Filter: All 5 Stages</option>
-                    <option value="NOT_ASSIGNED">Not Assigned</option>
-                    <option value="ASSIGNED">Assigned</option>
-                    <option value="IN_DISCUSSION">In Discussion</option>
-                    <option value="REJECTED">Rejected</option>
-                    <option value="APPROVED">Approved</option>
-                  </select>
-                </div>
-              </>
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-[#424242]/60 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={globalSearch}
+                  onChange={(e) => {
+                    setGlobalSearch(e.target.value);
+                    setAdminViewBills(false);
+                    setAdminView("cases");
+                  }}
+                  placeholder="Search store code, client, landlord, city..."
+                  className="w-full pl-9 pr-4 py-2 rounded-lg bg-[#F8F9FA] border border-[#E5E7EB] focus:border-[#FF5800] focus:bg-white text-xs font-medium text-[#121214] placeholder-[#424242]/60 focus:outline-none transition"
+                />
+              </div>
             ) : (
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-widest text-[#F15A24]">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-[#FF5800]">
                   {user.role} PORTAL
                 </div>
-                <div className="text-base font-bold text-[#18181B]">
-                  Welcome back, {user.name}!
+                <div className="text-sm font-bold text-[#121214]">
+                  Welcome back, {user.name}
                 </div>
               </div>
             )}
           </div>
 
           <div className="flex items-center gap-2.5">
-            {user.role === "ADMIN" && (
-              <button
-                onClick={() => {
-                  setAdminViewBills(false);
-                  setAdminView("cases");
-                  setAddModalSignal((n) => n + 1);
-                }}
-                className="rounded-xl bg-[#F15A24] hover:bg-[#DC4B17] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Add Site</span>
-              </button>
-            )}
-
-            {user.role === "CLIENT" && (
-              <button
-                onClick={() => setClientTab("submit")}
-                className="rounded-xl bg-[#F15A24] hover:bg-[#DC4B17] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">New Reduction Request</span>
-              </button>
-            )}
-
             {user.role === "VENDOR" && vendorTab === "sites" && (
               <button
                 onClick={() => setMobileFramePreview((v) => !v)}
-                className={`hidden xl:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                className={`hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
                   mobileFramePreview
-                    ? "bg-[#F15A24] text-white border-[#F15A24]"
-                    : "bg-white border-[#E5E7EB] text-[#18181B]"
+                    ? "bg-[#FF5800] text-white border-[#FF5800]"
+                    : "bg-white border-[#E5E7EB] text-[#121214]"
                 }`}
               >
                 <MonitorSmartphone className="w-3.5 h-3.5" />
-                {mobileFramePreview ? "Phone View ON" : "Phone View"}
+                {mobileFramePreview ? "Phone ON" : "Phone"}
               </button>
             )}
 
             <button
               onClick={loadData}
-              title="Refresh"
-              className="p-2.5 rounded-xl bg-[#F3F4F6] text-[#52525B] hover:text-[#18181B] transition"
+              title="Refresh Workspace"
+              className="p-2 rounded-lg bg-[#F8F9FA] border border-[#E5E7EB] text-[#424242] hover:text-[#121214] transition"
             >
               <RefreshCw
                 className={`w-4 h-4 ${loading ? "animate-spin" : ""}`}
@@ -647,20 +630,31 @@ export default function HomePage() {
 
             <button
               onClick={() => {
-                if (user.role === "ADMIN") selectAdminSection("audit");
+                if (user.role === "ADMIN") selectAdminSection("agreements");
                 else void loadData();
               }}
-              title="Activity"
-              className="hidden sm:inline-flex p-2.5 rounded-xl bg-[#F3F4F6] text-[#52525B] hover:text-[#18181B] transition"
+              title="Notifications / Agreements"
+              className="hidden sm:inline-flex relative p-2 rounded-lg bg-[#F8F9FA] border border-[#E5E7EB] text-[#424242] hover:text-[#121214] transition"
             >
               <Bell className="w-4 h-4" />
+              {pendingAgreements > 0 && user.role === "ADMIN" && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#FF5800] text-white text-[9px] font-bold flex items-center justify-center">
+                  {pendingAgreements}
+                </span>
+              )}
             </button>
 
-            <div
-              className="w-9 h-9 rounded-full bg-[#18181B] text-white flex items-center justify-center text-xs font-bold"
-              title={`${user.name} (${user.email})`}
-            >
-              {user.name.slice(0, 2).toUpperCase()}
+            {/* User Profile Pill (Matching Reference Header) */}
+            <div className="flex items-center gap-2.5 pl-2 border-l border-[#E5E7EB]">
+              <div className="w-8 h-8 rounded-full bg-[#FF5800] text-white flex items-center justify-center text-xs font-bold shrink-0">
+                {user.name.slice(0, 2).toUpperCase()}
+              </div>
+              <div className="hidden md:block leading-tight">
+                <div className="text-xs font-bold text-[#121214]">
+                  {user.name}
+                </div>
+                <div className="text-[10px] text-[#424242]">{user.email}</div>
+              </div>
             </div>
           </div>
         </header>
