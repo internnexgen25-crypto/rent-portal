@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { NegotiationCase, PublicUser } from "@/types/portal";
 import { StatusBadge } from "./StatusBadge";
+import { BeforeAfterRentChart, StageDonutChart } from "./PortalCharts";
 
 export type ClientTab = "requests" | "submit";
 
@@ -104,12 +105,31 @@ export function ClientPortalView({
     const rejected = cases.filter((c) => c.stage === "REJECTED").length;
 
     const totalCurrentRent = cases.reduce((s, c) => s + c.currentRent, 0);
+    const targetPortfolioRent = cases.reduce((s, c) => s + c.targetRent, 0);
+    const afterNegotiatedRent = cases.reduce(
+      (s, c) => s + (c.stage === "APPROVED" && c.agreedRent ? c.agreedRent : c.currentRent),
+      0
+    );
     const monthlySaved = cases
       .filter((c) => c.stage === "APPROVED" && c.agreedRent)
       .reduce(
         (s, c) => s + Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent)),
         0
       );
+    const completionPct = total > 0 ? Math.round((approved / total) * 100) : 0;
+
+    const rentComparisonItems = [...cases]
+      .sort((a, b) => (a.stage === "APPROVED" ? -1 : 1) - (b.stage === "APPROVED" ? -1 : 1))
+      .slice(0, 6)
+      .map((c) => ({
+        id: c.id,
+        code: c.propertyCode,
+        label: c.clientName,
+        beforeRent: c.currentRent,
+        afterRent:
+          c.agreedRent ?? (c.stage === "APPROVED" ? c.currentRent : c.targetRent),
+        isApproved: c.stage === "APPROVED",
+      }));
 
     return {
       total,
@@ -117,9 +137,13 @@ export function ClientPortalView({
       inDiscussion,
       approved,
       rejected,
+      completionPct,
       totalCurrentRent,
+      targetPortfolioRent,
+      afterNegotiatedRent,
       monthlySaved,
       annualSaved: monthlySaved * 12,
+      rentComparisonItems,
     };
   }, [cases]);
 
@@ -283,65 +307,124 @@ export function ClientPortalView({
         <div className="space-y-5">
           {/* Top KPI Summary Cards (Matte Orange Hero + Matte White Cards) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl bg-[#F15A24] text-white p-5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-white/85">
-                Submitted Sites
+            <div className="rounded-2xl bg-[#F15A24] text-white p-5 flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-white/85">
+                  Sites Done Summary
+                </span>
+                <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold">
+                  {metrics.completionPct}% Done
+                </span>
               </div>
-              <div className="text-3xl font-extrabold mt-2 tabular-nums">
-                {metrics.total}
-              </div>
-              <div className="text-xs text-white/90 mt-1">
-                {metrics.pending} Pending • {metrics.inDiscussion} In Discussion
+              <div className="mt-2">
+                <div className="text-3xl font-extrabold tabular-nums">
+                  {metrics.approved}{" "}
+                  <span className="text-base font-semibold text-white/85">
+                    / {metrics.total} Done
+                  </span>
+                </div>
+                <div className="text-xs text-white/90 mt-1">
+                  {metrics.inDiscussion} In Discussion • {metrics.pending} Pending
+                </div>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5">
+            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[#52525B]">
-                Existing Monthly Rent
+                Before Negotiated Rent
               </div>
-              <div className="text-2xl font-extrabold text-[#18181B] mt-2 tabular-nums">
-                ₹{metrics.totalCurrentRent.toLocaleString("en-IN")}
-              </div>
-              <div className="text-xs text-[#52525B] mt-1">
-                Total monthly portfolio submitted
+              <div className="mt-2">
+                <div className="text-2xl font-extrabold text-[#18181B] tabular-nums">
+                  ₹{metrics.totalCurrentRent.toLocaleString("en-IN")}
+                  <span className="text-xs font-medium text-[#52525B] ml-1">/mo</span>
+                </div>
+                <div className="text-xs text-[#52525B] mt-1">
+                  Existing monthly portfolio submitted
+                </div>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5">
+            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[#52525B] flex items-center justify-between">
-                <span>Monthly Savings Secured</span>
+                <span>Total Savings Secured</span>
                 <TrendingDown className="w-4 h-4 text-[#F15A24]" />
               </div>
-              <div className="text-2xl font-extrabold text-emerald-700 mt-2 tabular-nums">
-                ₹{metrics.monthlySaved.toLocaleString("en-IN")}
-              </div>
-              <div className="text-xs text-[#52525B] mt-1">
-                ₹{metrics.annualSaved.toLocaleString("en-IN")}/yr annual savings
+              <div className="mt-2">
+                <div className="text-2xl font-extrabold text-emerald-700 tabular-nums">
+                  ₹{metrics.monthlySaved.toLocaleString("en-IN")}
+                  <span className="text-xs font-medium text-[#52525B] ml-1">/mo</span>
+                </div>
+                <div className="text-xs text-[#52525B] mt-1">
+                  ₹{metrics.annualSaved.toLocaleString("en-IN")}/yr annual savings
+                </div>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#52525B]">
-                Negotiation Outcomes
+            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#52525B]">
+                  After Negotiated Rent
+                </span>
+                <span className="rounded-full bg-[#F3F4F6] text-[#18181B] px-2 py-0.5 text-[10px] font-bold">
+                  {metrics.rejected} Rejected
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 mt-2.5">
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-center">
-                  <div className="text-lg font-extrabold text-emerald-700">
-                    {metrics.approved}
-                  </div>
-                  <div className="text-[10px] font-semibold text-emerald-800">
-                    Approved
-                  </div>
+              <div className="mt-2">
+                <div className="text-2xl font-extrabold text-[#18181B] tabular-nums">
+                  ₹{metrics.afterNegotiatedRent.toLocaleString("en-IN")}
+                  <span className="text-xs font-medium text-[#52525B] ml-1">/mo</span>
                 </div>
-                <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-center">
-                  <div className="text-lg font-extrabold text-red-700">
-                    {metrics.rejected}
-                  </div>
-                  <div className="text-[10px] font-semibold text-red-800">
-                    Rejected
-                  </div>
+                <div className="text-xs text-[#52525B] mt-1">
+                  Target portfolio: ₹{metrics.targetPortfolioRent.toLocaleString("en-IN")}/mo
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Client Visual Charts Row */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <div className="xl:col-span-5">
+              <StageDonutChart
+                title="My Sites Completion & Stage Chart"
+                subtitle="Click any segment to filter your site list"
+                centerValue={`${metrics.approved}/${metrics.total}`}
+                centerLabel="Sites Done"
+                segments={[
+                  {
+                    label: "Done (Approved)",
+                    value: metrics.approved,
+                    color: "#059669",
+                    onClick: () => setStageFilter("APPROVED"),
+                  },
+                  {
+                    label: "In Discussion",
+                    value: metrics.inDiscussion,
+                    color: "#F15A24",
+                    onClick: () => setStageFilter("IN_DISCUSSION"),
+                  },
+                  {
+                    label: "Pending Review",
+                    value: metrics.pending,
+                    color: "#9CA3AF",
+                    onClick: () => setStageFilter("PENDING"),
+                  },
+                  {
+                    label: "Rejected",
+                    value: metrics.rejected,
+                    color: "#DC2626",
+                    onClick: () => setStageFilter("REJECTED"),
+                  },
+                ]}
+              />
+            </div>
+
+            <div className="xl:col-span-7">
+              <BeforeAfterRentChart
+                title="Rent Before vs After / Target (My Sites)"
+                subtitle="Monthly rent savings & target breakdown per store"
+                items={metrics.rentComparisonItems}
+                emptyText="Submit your first commercial site to view rent savings charts."
+              />
             </div>
           </div>
 

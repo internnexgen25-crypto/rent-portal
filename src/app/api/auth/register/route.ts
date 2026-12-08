@@ -14,7 +14,6 @@ import { prisma } from "@/lib/prisma";
 import { ensureInitialUsers } from "@/lib/store";
 import { sendPortalEmail } from "@/lib/mailer";
 
-const CIN_REGEX = /^[UL]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/;
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
 const PIN_REGEX = /^\d{6}$/;
@@ -27,11 +26,6 @@ const RegisterSchema = z.object({
     .min(2, "Authorized signatory name is required."),
   email: z.string().trim().email("Valid company email is required."),
   phone: z.string().trim().min(8, "Valid contact phone number is required."),
-  cin: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(CIN_REGEX, "CIN must be a valid 21-character MCA Corporate ID."),
   gstin: z
     .string()
     .trim()
@@ -46,6 +40,8 @@ const RegisterSchema = z.object({
     .string()
     .trim()
     .min(5, "Registered office address is required."),
+  sameAsRegistered: z.boolean().optional(),
+  correspondingAddress: z.string().trim().optional(),
   city: z.string().trim().min(2, "City is required."),
   state: z.string().trim().min(2, "State is required."),
   pincode: z
@@ -76,6 +72,18 @@ export async function POST(req: NextRequest) {
   }
 
   const d = parsed.data;
+  const fullRegistered = `${d.registeredAddress}, ${d.city}, ${d.state} - ${d.pincode}`;
+  const resolvedCorresponding = d.sameAsRegistered
+    ? fullRegistered
+    : (d.correspondingAddress || "").trim();
+
+  if (!d.sameAsRegistered && resolvedCorresponding.length < 5) {
+    return NextResponse.json(
+      { error: "Corresponding address is required when different from registered address." },
+      { status: 400 }
+    );
+  }
+
   if (d.password !== d.confirmPassword) {
     return NextResponse.json(
       { error: "Password and Retype Password do not match." },
@@ -145,10 +153,10 @@ export async function POST(req: NextRequest) {
         email,
         phone: d.phone,
         role: "CLIENT",
-        cin: d.cin,
         gstin: d.gstin,
         pan: d.pan,
         registeredAddress: d.registeredAddress,
+        correspondingAddress: resolvedCorresponding,
         city: d.city,
         state: d.state,
         pincode: d.pincode,
@@ -168,12 +176,13 @@ export async function POST(req: NextRequest) {
       headline: "Your Corporate Client Account is Active",
       recipientName: created.authorizedPerson || created.name,
       intro:
-        "Your company email, CIN, GSTIN, and PAN details have been registered. You can now submit store/site rent reduction requests and receive automated email notifications.",
+        "Your company email, GSTIN, PAN, and office address details have been registered. You can now submit store/site rent reduction requests and receive automated email notifications.",
       rows: [
         { label: "Company Legal Name", value: created.name, highlight: true },
         { label: "Authorized Signatory", value: created.authorizedPerson },
-        { label: "CIN", value: created.cin },
         { label: "GSTIN / PAN", value: `${created.gstin} / ${created.pan}` },
+        { label: "Registered Address", value: fullRegistered },
+        { label: "Corresponding Address", value: resolvedCorresponding },
         { label: "Registered Email", value: created.email, highlight: true },
       ],
     },

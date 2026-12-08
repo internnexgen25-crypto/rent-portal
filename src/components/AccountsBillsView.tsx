@@ -11,12 +11,12 @@ import {
   Plus,
   TrendingUp,
 } from "lucide-react";
-import { TriangleCluster } from "./DroxcareLogo";
 import {
   AutoBill,
   InvoiceRateType,
   NegotiationCase,
 } from "@/types/portal";
+import { HorizontalMetricChart, StageDonutChart } from "./PortalCharts";
 
 interface AccountsBillsViewProps {
   bills: AutoBill[];
@@ -182,6 +182,8 @@ export function AccountsBillsView({
     }
   };
 
+  const autoSubmittedBills = bills.filter((b) => b.status === "AUTO_SUBMITTED");
+  const approvedBillsOnly = bills.filter((b) => b.status === "APPROVED");
   const pendingBills = bills.filter((b) => b.status !== "PAID");
   const paidBills = bills.filter((b) => b.status === "PAID");
   const totalPending = pendingBills.reduce(
@@ -196,6 +198,20 @@ export function AccountsBillsView({
       acc + Math.max(0, c.currentRent - (c.agreedRent ?? c.targetRent)),
     0
   );
+  const approvedPortfolioCases = cases.filter((c) => c.stage === "APPROVED");
+  const totalMonthlySavingsSecured = approvedPortfolioCases.reduce(
+    (acc, c) =>
+      acc + Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent)),
+    0
+  );
+  const totalBeforeRentApproved = approvedPortfolioCases.reduce(
+    (acc, c) => acc + c.currentRent,
+    0
+  );
+  const totalAfterRentApproved = approvedPortfolioCases.reduce(
+    (acc, c) => acc + (c.agreedRent ?? c.currentRent),
+    0
+  );
 
   return (
     <div className="space-y-6 animate-fade-up">
@@ -205,11 +221,9 @@ export function AccountsBillsView({
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="drox-contrast-card drox-tri-pattern-dark rounded-3xl p-5 text-white relative overflow-hidden flex flex-col justify-between">
-          <TriangleCluster tone="light" className="w-20 h-12 absolute -right-1 -bottom-1 opacity-75" />
+        <div className="rounded-2xl bg-[#18181B] border border-[#27272A] p-5 text-white flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-drox-peach">
-              <span className="inline-block w-0 h-0 border-y-[4px] border-y-transparent border-l-[6px] border-l-[#FF5800]" />
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#FFD8C7]">
               Total Billed
             </span>
             <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
@@ -226,10 +240,9 @@ export function AccountsBillsView({
           </div>
         </div>
 
-        <div className="drox-orange-card rounded-3xl p-5 text-white relative overflow-hidden flex flex-col justify-between">
-          <TriangleCluster tone="light" className="w-20 h-12 absolute right-0 bottom-0 opacity-75" />
+        <div className="rounded-2xl bg-[#F15A24] border border-[#D94D1A] p-5 text-white flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-white/90">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-white/90">
               <TrendingUp className="w-3.5 h-3.5" />
               Ready to Invoice
             </span>
@@ -242,35 +255,31 @@ export function AccountsBillsView({
               {approvedStoresWithoutInvoice.length} Stores
             </div>
             <p className="text-xs text-white/90 mt-1 font-semibold">
-              ₹{potentialMonthlySavings.toLocaleString("en-IN")}/mo rent savings
+              ₹{potentialMonthlySavings.toLocaleString("en-IN")}/mo unbilled savings
             </p>
           </div>
         </div>
 
-        <div className="drox-glass-surface rounded-3xl p-5 relative overflow-hidden flex flex-col justify-between">
-          <TriangleCluster tone="orange" className="w-16 h-10 absolute right-1 top-1 opacity-55" />
+        <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-drox-ink">
-              <span className="inline-block w-0 h-0 border-y-[4px] border-y-transparent border-l-[6px] border-l-[#FF5800]" />
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
               Pending Payout
             </span>
-            <Clock className="w-4 h-4 text-drox-orange" />
+            <Clock className="w-4 h-4 text-[#F15A24]" />
           </div>
           <div className="mt-4">
-            <div className="text-2xl font-extrabold text-drox-orange tabular-nums">
+            <div className="text-2xl font-extrabold text-[#F15A24] tabular-nums">
               ₹{totalPending.toLocaleString("en-IN")}
             </div>
-            <p className="text-xs text-drox-graphite mt-1 font-semibold">
+            <p className="text-xs text-[#52525B] mt-1 font-semibold">
               {pendingBills.length} awaiting disbursement
             </p>
           </div>
         </div>
 
-        <div className="drox-glass-surface rounded-3xl p-5 relative overflow-hidden flex flex-col justify-between">
-          <TriangleCluster tone="dark" className="w-16 h-10 absolute right-1 top-1 opacity-40" />
+        <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-drox-ink">
-              <span className="inline-block w-0 h-0 border-y-[4px] border-y-transparent border-l-[6px] border-l-[#121214]" />
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
               Disbursed / Paid
             </span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -279,22 +288,85 @@ export function AccountsBillsView({
             <div className="text-2xl font-extrabold text-emerald-700 tabular-nums">
               ₹{totalPaid.toLocaleString("en-IN")}
             </div>
-            <p className="text-xs text-drox-graphite mt-1 font-semibold">
-              {paidBills.length} settled invoices
+            <p className="text-xs text-[#52525B] mt-1 font-semibold">
+              {paidBills.length} settled • {approvedPortfolioCases.length} sites done
             </p>
           </div>
         </div>
       </div>
 
+      {/* Accounts Charts & Rent Savings Summary */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div className="xl:col-span-5">
+          <StageDonutChart
+            title="Invoice & Settlement Breakdown"
+            subtitle="Status across approved sites and invoices"
+            centerValue={`${paidBills.length}/${bills.length}`}
+            centerLabel="Paid Invoices"
+            segments={[
+              { label: "Paid / Settled", value: paidBills.length, color: "#059669" },
+              {
+                label: "Approved (Awaiting Pay)",
+                value: approvedBillsOnly.length,
+                color: "#18181B",
+              },
+              {
+                label: "Auto Submitted",
+                value: autoSubmittedBills.length,
+                color: "#F15A24",
+              },
+              {
+                label: "Unbilled Approved Sites",
+                value: approvedStoresWithoutInvoice.length,
+                color: "#9CA3AF",
+              },
+            ]}
+          />
+        </div>
+
+        <div className="xl:col-span-7">
+          <HorizontalMetricChart
+            title="Approved Portfolio Rent Savings & Commission Flow"
+            subtitle={`${approvedPortfolioCases.length} completed sites • Annualized savings ₹${(totalMonthlySavingsSecured * 12).toLocaleString("en-IN")}/yr`}
+            items={[
+              {
+                label: "Before Negotiated Rent (Done Sites)",
+                value: totalBeforeRentApproved,
+                formattedValue: `₹${totalBeforeRentApproved.toLocaleString("en-IN")}/mo`,
+                color: "#9CA3AF",
+              },
+              {
+                label: "After Negotiated Rent (Done Sites)",
+                value: totalAfterRentApproved,
+                formattedValue: `₹${totalAfterRentApproved.toLocaleString("en-IN")}/mo`,
+                color: "#059669",
+              },
+              {
+                label: "Monthly Rent Savings Secured",
+                value: totalMonthlySavingsSecured,
+                formattedValue: `₹${totalMonthlySavingsSecured.toLocaleString("en-IN")}/mo`,
+                color: "#F15A24",
+              },
+              {
+                label: "Total Commission Billed (incl. GST)",
+                value: totalAllBilled,
+                formattedValue: `₹${totalAllBilled.toLocaleString("en-IN")}`,
+                color: "#18181B",
+              },
+            ]}
+          />
+        </div>
+      </div>
+
       {/* Approved Stores Ready for Accounts Rate-Based Invoicing */}
       {!readOnly && approvedStoresWithoutInvoice.length > 0 && (
-        <div className="drox-glass-surface rounded-3xl p-5 space-y-3 border-2 border-drox-orange/40">
+        <div className="rounded-2xl bg-white border-2 border-[#F15A24]/40 p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-drox-orange">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#F15A24]">
                 Ready for Accounts Invoicing
               </span>
-              <h3 className="text-base font-extrabold text-drox-ink">
+              <h3 className="text-base font-extrabold text-[#18181B]">
                 Approved Stores Without Invoice ({approvedStoresWithoutInvoice.length})
               </h3>
             </div>
@@ -303,23 +375,23 @@ export function AccountsBillsView({
             {approvedStoresWithoutInvoice.map((c) => (
               <div
                 key={c.id}
-                className="rounded-2xl bg-white/80 border border-white p-4 flex items-center justify-between gap-3"
+                className="rounded-xl bg-[#FAFAFB] border border-[#E5E7EB] p-4 flex items-center justify-between gap-3"
               >
                 <div>
-                  <div className="font-mono text-xs font-bold text-drox-orange">
+                  <div className="font-mono text-xs font-bold text-[#F15A24]">
                     {c.propertyCode} • {c.approvedPercent ?? 0}% saved
                   </div>
-                  <div className="font-bold text-drox-ink text-sm">
+                  <div className="font-bold text-[#18181B] text-sm">
                     {c.clientName}
                   </div>
-                  <div className="text-xs text-drox-graphite">
-                    Existing ₹{c.currentRent.toLocaleString("en-IN")} → Approved
-                    ₹{(c.agreedRent ?? c.targetRent).toLocaleString("en-IN")}
+                  <div className="text-xs text-[#52525B]">
+                    Existing ₹{c.currentRent.toLocaleString("en-IN")} → Approved ₹
+                    {(c.agreedRent ?? c.targetRent).toLocaleString("en-IN")}
                   </div>
                 </div>
                 <button
                   onClick={() => openCreateModal(c)}
-                  className="rounded-xl bg-drox-orange hover:bg-drox-orange-hover text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 drox-orange-glow"
+                  className="rounded-xl bg-[#F15A24] hover:bg-[#DC4B17] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Make Invoice
@@ -333,7 +405,7 @@ export function AccountsBillsView({
       {/* Existing Invoices List */}
       <div className="space-y-3">
         {bills.length === 0 ? (
-          <div className="drox-glass-surface rounded-3xl p-10 text-center text-sm text-drox-graphite">
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] p-10 text-center text-sm text-[#52525B]">
             No invoices created yet. Once a store is Approved, Accounts can
             generate or customize invoices by rate here.
           </div>
@@ -341,14 +413,14 @@ export function AccountsBillsView({
           bills.map((b) => (
             <div
               key={b.id}
-              className="drox-glass-surface rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-drox-orange/40 transition"
+              className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-[#F15A24]/40 transition"
             >
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-lg font-mono text-xs font-bold bg-drox-ink text-drox-peach px-2.5 py-0.5">
+                  <span className="rounded-lg font-mono text-xs font-bold bg-[#18181B] text-[#FFD8C7] px-2.5 py-0.5">
                     {b.billNumber}
                   </span>
-                  <span className="font-mono text-xs font-bold text-drox-orange">
+                  <span className="font-mono text-xs font-bold text-[#F15A24]">
                     {b.propertyCode}
                   </span>
                   <span
@@ -356,19 +428,19 @@ export function AccountsBillsView({
                       b.status === "PAID"
                         ? "bg-emerald-100 text-emerald-700"
                         : b.status === "APPROVED"
-                        ? "bg-drox-ink text-white"
-                        : "bg-drox-orange text-white"
+                        ? "bg-[#18181B] text-white"
+                        : "bg-[#F15A24] text-white"
                     }`}
                   >
                     {b.status.replace("_", " ")}
                   </span>
                 </div>
 
-                <h3 className="text-lg font-extrabold text-drox-ink">
+                <h3 className="text-lg font-extrabold text-[#18181B]">
                   {b.clientName}
                 </h3>
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-drox-graphite">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#52525B]">
                   <span>Vendor: {b.negotiatorName}</span>
                   <span>
                     Rate:{" "}
@@ -388,14 +460,14 @@ export function AccountsBillsView({
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-t border-gray-200/70 lg:border-t-0 pt-3 lg:pt-0">
-                <div className="rounded-xl bg-white/75 px-4 py-2.5 text-left sm:text-right border border-white">
-                  <div className="text-[11px] text-drox-graphite">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-t border-[#E5E7EB] lg:border-t-0 pt-3 lg:pt-0">
+                <div className="rounded-xl bg-[#FAFAFB] px-4 py-2.5 text-left sm:text-right border border-[#E5E7EB]">
+                  <div className="text-[11px] text-[#52525B]">
                     Fee ₹{b.commissionAmount.toLocaleString("en-IN")} + Conv. ₹
                     {b.conveyanceFee} + GST ₹{b.gstAmount.toLocaleString("en-IN")}
                   </div>
-                  <div className="text-xl font-extrabold text-drox-ink tabular-nums flex items-center sm:justify-end gap-0.5">
-                    <IndianRupee className="w-4 h-4 text-drox-orange" />
+                  <div className="text-xl font-extrabold text-[#18181B] tabular-nums flex items-center sm:justify-end gap-0.5">
+                    <IndianRupee className="w-4 h-4 text-[#F15A24]" />
                     {b.totalBillAmount.toLocaleString("en-IN")}
                   </div>
                 </div>
@@ -405,17 +477,17 @@ export function AccountsBillsView({
                     href={`/api/bills/${b.id}/pdf`}
                     target="_blank"
                     rel="noreferrer"
-                    className="rounded-xl px-3 py-2 text-xs font-bold bg-white border border-gray-200 hover:border-drox-ink text-drox-ink inline-flex items-center gap-1.5"
+                    className="rounded-xl px-3 py-2 text-xs font-bold bg-[#F3F4F6] border border-[#E5E7EB] hover:border-[#18181B] text-[#18181B] inline-flex items-center gap-1.5"
                   >
-                    <FileText className="w-3.5 h-3.5 text-drox-orange" />
+                    <FileText className="w-3.5 h-3.5 text-[#F15A24]" />
                     Invoice PDF
                   </a>
                   {!readOnly && b.status !== "PAID" && (
                     <button
                       onClick={() => openEditRateModal(b)}
-                      className="rounded-xl bg-white border border-gray-200 hover:border-drox-orange text-drox-ink px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
+                      className="rounded-xl bg-white border border-[#E5E7EB] hover:border-[#F15A24] text-[#18181B] px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
                     >
-                      <Calculator className="w-3.5 h-3.5 text-drox-orange" />
+                      <Calculator className="w-3.5 h-3.5 text-[#F15A24]" />
                       Edit Rate
                     </button>
                   )}
@@ -423,7 +495,7 @@ export function AccountsBillsView({
                     <button
                       disabled={updatingId === b.id}
                       onClick={() => handleStatusChange(b.id, "APPROVED")}
-                      className="rounded-xl bg-drox-ink hover:bg-black text-white px-3.5 py-2 text-xs font-bold"
+                      className="rounded-xl bg-[#18181B] hover:bg-black text-white px-3.5 py-2 text-xs font-bold"
                     >
                       Approve
                     </button>
@@ -432,7 +504,7 @@ export function AccountsBillsView({
                     <button
                       disabled={updatingId === b.id}
                       onClick={() => handleStatusChange(b.id, "PAID")}
-                      className="rounded-xl bg-drox-orange hover:bg-drox-orange-hover text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1"
+                      className="rounded-xl bg-[#F15A24] hover:bg-[#DC4B17] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Mark Paid
@@ -447,9 +519,9 @@ export function AccountsBillsView({
 
       {/* RATE-BASED INVOICE MODAL */}
       {(creatingForCase || editingBill) && (
-        <div className="fixed inset-0 z-50 bg-drox-ink/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white/95 backdrop-blur-2xl text-drox-ink max-w-md w-full rounded-3xl shadow-2xl border border-white overflow-hidden animate-fade-up">
-            <div className="drox-orange-card text-white p-5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white text-[#18181B] max-w-md w-full rounded-2xl shadow-xl border border-[#E5E7EB] overflow-hidden">
+            <div className="bg-[#F15A24] text-white p-5 flex items-center justify-between">
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-widest text-white/85">
                   Accounts Rate Calculator

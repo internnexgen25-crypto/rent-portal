@@ -173,6 +173,7 @@ export function toPublicUser(u: {
   gstin?: string | null;
   pan?: string | null;
   registeredAddress?: string | null;
+  correspondingAddress?: string | null;
   city?: string | null;
   state?: string | null;
   pincode?: string | null;
@@ -193,6 +194,7 @@ export function toPublicUser(u: {
     gstin: u.gstin || undefined,
     pan: u.pan || undefined,
     registeredAddress: u.registeredAddress || undefined,
+    correspondingAddress: u.correspondingAddress || undefined,
     city: u.city || undefined,
     state: u.state || undefined,
     pincode: u.pincode || undefined,

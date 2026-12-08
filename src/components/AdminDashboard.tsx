@@ -27,6 +27,11 @@ import {
 } from "lucide-react";
 import { formatDuration } from "@/lib/phone";
 import {
+  BeforeAfterRentChart,
+  HorizontalMetricChart,
+  StageDonutChart,
+} from "./PortalCharts";
+import {
   NegotiationCase,
   AutoBill,
   PublicUser,
@@ -209,6 +214,12 @@ export function AdminDashboard({
       (c) => c.vendorAccessStatus === "ACTIVE"
     ).length;
     const totalCurrentRent = cases.reduce((acc, c) => acc + c.currentRent, 0);
+    const afterNegotiatedRent = cases.reduce(
+      (acc, c) =>
+        acc + (c.stage === "APPROVED" && c.agreedRent ? c.agreedRent : c.currentRent),
+      0
+    );
+    const targetPortfolioRent = cases.reduce((acc, c) => acc + c.targetRent, 0);
     const monthlySavings = approvedCases.reduce(
       (acc, c) =>
         acc + Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent)),
@@ -353,6 +364,26 @@ export function AdminDashboard({
       },
     ];
 
+    const rentComparisonItems = [...cases]
+      .sort((a, b) => {
+        const rank = (s: NegotiationStage) =>
+          s === "APPROVED" ? 0 : s === "IN_DISCUSSION" ? 1 : 2;
+        return rank(a.stage) - rank(b.stage);
+      })
+      .slice(0, 6)
+      .map((c) => ({
+        id: c.id,
+        code: c.propertyCode,
+        label: c.clientAccount?.name
+          ? `${c.clientAccount.name} • ${c.clientName}`
+          : c.clientName,
+        beforeRent: c.currentRent,
+        afterRent:
+          c.agreedRent ??
+          (c.stage === "APPROVED" ? c.currentRent : c.targetRent),
+        isApproved: c.stage === "APPROVED",
+      }));
+
     return {
       total,
       notAssigned,
@@ -362,6 +393,8 @@ export function AdminDashboard({
       approved,
       activeForVendor,
       totalCurrentRent,
+      afterNegotiatedRent,
+      targetPortfolioRent,
       monthlySavings,
       annualSavings,
       avgApprovedPct,
@@ -376,6 +409,7 @@ export function AdminDashboard({
       vendorSummaries,
       clientSummaries,
       capsuleBars,
+      rentComparisonItems,
     };
   }, [cases, vendors, clients, bills]);
 
@@ -800,7 +834,7 @@ export function AdminDashboard({
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-white/90">
                   <TrendingDown className="w-3.5 h-3.5" />
-                  Rent Savings
+                  Total Savings
                 </span>
                 <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold">
                   Avg {analytics.avgApprovedPct}%
@@ -814,7 +848,7 @@ export function AdminDashboard({
                   </span>
                 </div>
                 <div className="text-xs text-white/90 mt-1 font-medium">
-                  ₹{analytics.annualSavings.toLocaleString("en-IN")}/yr saved ({analytics.approved} Approved)
+                  ₹{analytics.annualSavings.toLocaleString("en-IN")}/yr saved ({analytics.approved}/{analytics.total} sites done)
                 </div>
               </div>
             </div>
@@ -822,7 +856,7 @@ export function AdminDashboard({
             <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#52525B]">
-                  Rent Portfolio
+                  Before Negotiated Rent
                 </span>
                 <span className="rounded-full bg-[#F3F4F6] text-[#18181B] px-2.5 py-0.5 text-[11px] font-bold">
                   {analytics.total} Sites
@@ -836,7 +870,7 @@ export function AdminDashboard({
                   </span>
                 </div>
                 <div className="text-xs text-[#52525B] mt-1 font-medium">
-                  {analytics.activeForVendor} Active • {analytics.notAssigned} Unassigned
+                  Original monthly rent before reduction
                 </div>
               </div>
             </div>
@@ -844,7 +878,29 @@ export function AdminDashboard({
             <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#52525B]">
-                  Clients & Billing
+                  After Negotiated Rent
+                </span>
+                <span className="rounded-full bg-emerald-50 text-emerald-700 px-2.5 py-0.5 text-[11px] font-bold">
+                  {analytics.approved} Approved
+                </span>
+              </div>
+              <div className="mt-4">
+                <div className="text-2xl font-extrabold text-emerald-700 tabular-nums">
+                  ₹{analytics.afterNegotiatedRent.toLocaleString("en-IN")}
+                  <span className="text-xs font-medium text-[#52525B] ml-1">
+                    /mo
+                  </span>
+                </div>
+                <div className="text-xs text-[#52525B] mt-1 font-medium">
+                  Target goal: ₹{analytics.targetPortfolioRent.toLocaleString("en-IN")}/mo
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#52525B]">
+                  Calls &amp; Billing
                 </span>
                 <IndianRupee className="w-4 h-4 text-[#F15A24]" />
               </div>
@@ -853,36 +909,114 @@ export function AdminDashboard({
                   ₹{analytics.totalBilled.toLocaleString("en-IN")}
                 </div>
                 <div className="text-xs text-[#52525B] mt-1 font-medium">
-                  {clients.length} Clients • {analytics.inDiscussion} Discuss •{" "}
-                  {bills.length} Invoices
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#52525B]">
-                  Vendor Calls
-                </span>
-                <PhoneCall className="w-4 h-4 text-[#F15A24]" />
-              </div>
-              <div className="mt-4">
-                <div className="text-2xl font-extrabold text-[#18181B] tabular-nums">
-                  {analytics.allCalls.length}
-                  <span className="text-xs font-medium text-[#52525B] ml-1.5">
-                    logged
-                  </span>
-                </div>
-                <div className="text-xs text-[#52525B] mt-1 font-medium">
-                  {analytics.receivedCalls} Attended • {analytics.notReceivedCalls} Missed •{" "}
-                  {formatDuration(analytics.totalTalkSec)}
+                  {bills.length} Invoices • {analytics.allCalls.length} Calls ({analytics.receivedCalls} Attended)
                 </div>
               </div>
             </div>
           </div>
 
-          {/* CLIENT ACCOUNTS & 5-STAGE PIPELINE */}
+          {/* EXECUTIVE PORTFOLIO SUMMARY CHARTS */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <div className="xl:col-span-5">
+              <StageDonutChart
+                title="Sites Progress & Stage Mix"
+                subtitle="Click any stage to filter stores directly"
+                centerValue={`${analytics.approved}/${analytics.total}`}
+                centerLabel="Sites Done"
+                segments={[
+                  {
+                    label: "Approved (Done)",
+                    value: analytics.approved,
+                    color: "#059669",
+                    onClick: () => {
+                      onChangeStageFilter("APPROVED");
+                      onChangeSubView("cases");
+                    },
+                  },
+                  {
+                    label: "In Discussion",
+                    value: analytics.inDiscussion,
+                    color: "#F15A24",
+                    onClick: () => {
+                      onChangeStageFilter("IN_DISCUSSION");
+                      onChangeSubView("cases");
+                    },
+                  },
+                  {
+                    label: "Assigned",
+                    value: analytics.assigned,
+                    color: "#FB923C",
+                    onClick: () => {
+                      onChangeStageFilter("ASSIGNED");
+                      onChangeSubView("cases");
+                    },
+                  },
+                  {
+                    label: "Not Assigned",
+                    value: analytics.notAssigned,
+                    color: "#9CA3AF",
+                    onClick: () => {
+                      onChangeStageFilter("NOT_ASSIGNED");
+                      onChangeSubView("cases");
+                    },
+                  },
+                  {
+                    label: "Rejected",
+                    value: analytics.rejected,
+                    color: "#DC2626",
+                    onClick: () => {
+                      onChangeStageFilter("REJECTED");
+                      onChangeSubView("cases");
+                    },
+                  },
+                ]}
+              />
+            </div>
+
+            <div className="xl:col-span-7">
+              <BeforeAfterRentChart
+                title="Before Negotiated Rent vs After / Target Rent"
+                subtitle="Site-level monthly rent savings comparison"
+                items={analytics.rentComparisonItems}
+              />
+            </div>
+          </div>
+
+          {/* CALL OPERATIONS & PIPELINE */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <div className="xl:col-span-5">
+              <HorizontalMetricChart
+                title="Vendor Call & Access Summary"
+                subtitle={`Total Talk Time: ${formatDuration(analytics.totalTalkSec)} across ${analytics.allCalls.length} calls`}
+                items={[
+                  {
+                    label: "Sites Unlocked (Active)",
+                    value: analytics.activeForVendor,
+                    formattedValue: `${analytics.activeForVendor} / ${analytics.total} sites`,
+                    color: "#F15A24",
+                  },
+                  {
+                    label: "Attended Calls",
+                    value: analytics.receivedCalls,
+                    formattedValue: `${analytics.receivedCalls} calls`,
+                    color: "#059669",
+                  },
+                  {
+                    label: "Not Attended / Missed",
+                    value: analytics.notReceivedCalls,
+                    formattedValue: `${analytics.notReceivedCalls} calls`,
+                    color: "#DC2626",
+                  },
+                  {
+                    label: "Incoming / Outgoing",
+                    value: analytics.incomingCalls + analytics.outgoingCalls,
+                    formattedValue: `${analytics.incomingCalls} In / ${analytics.outgoingCalls} Out`,
+                    color: "#52525B",
+                  },
+                ]}
+              />
+            </div>
+
             <div className="xl:col-span-7 rounded-2xl bg-white border border-[#E5E7EB] p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                 <div>

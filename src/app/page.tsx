@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { RentalPortalLogo } from "@/components/DroxcareLogo";
 import { LoginScreen } from "@/components/LoginScreen";
+import { ShutterOverlay, ShutterPhase } from "@/components/ShutterOverlay";
 import {
   AdminDashboard,
   AdminSubView,
@@ -59,6 +60,10 @@ export default function HomePage() {
   const [mobileFramePreview, setMobileFramePreview] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [adminViewBills, setAdminViewBills] = useState(false);
+  const [shutterPhase, setShutterPhase] = useState<ShutterPhase>("idle");
+  const [shutterText, setShutterText] = useState(
+    "Securing Session & Opening Portal..."
+  );
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -112,6 +117,30 @@ export default function HomePage() {
     await loadData();
   };
 
+  const handleAuthenticateWithShutter = async (
+    authTask: () => Promise<PublicUser>
+  ) => {
+    setShutterText("Signing in to Rental Portal...");
+    setShutterPhase("closing");
+    await new Promise((r) => setTimeout(r, 180));
+    setShutterPhase("loading");
+
+    try {
+      const loggedIn = await authTask();
+      setShutterText("Verified! Opening your workspace...");
+      await handleLoginSuccess(loggedIn);
+      await new Promise((r) => setTimeout(r, 180));
+      setShutterPhase("opening");
+      await new Promise((r) => setTimeout(r, 260));
+      setShutterPhase("idle");
+    } catch (err) {
+      setShutterPhase("opening");
+      await new Promise((r) => setTimeout(r, 240));
+      setShutterPhase("idle");
+      throw err;
+    }
+  };
+
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     setUser(null);
@@ -121,14 +150,24 @@ export default function HomePage() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen bg-[#F5F6F8] flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-[#F15A24] border-t-transparent rounded-full animate-spin" />
-      </div>
+      <>
+        <div className="min-h-screen bg-[#F5F6F8] flex items-center justify-center">
+          <div className="w-8 h-8 border-4 border-[#F15A24] border-t-transparent rounded-full animate-spin" />
+        </div>
+        <ShutterOverlay phase={shutterPhase} statusText={shutterText} />
+      </>
     );
   }
 
   if (!user) {
-    return <LoginScreen onSuccess={handleLoginSuccess} />;
+    return (
+      <>
+        <LoginScreen
+          onAuthenticateWithShutter={handleAuthenticateWithShutter}
+        />
+        <ShutterOverlay phase={shutterPhase} statusText={shutterText} />
+      </>
+    );
   }
 
   const selectAdminSection = (section: AdminSubView) => {
@@ -845,6 +884,7 @@ export default function HomePage() {
           </>
         )}
       </nav>
+      <ShutterOverlay phase={shutterPhase} statusText={shutterText} />
     </div>
   );
 }

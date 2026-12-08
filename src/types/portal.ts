@@ -32,6 +32,7 @@ export interface UserAccount {
   gstin?: string;
   pan?: string;
   registeredAddress?: string;
+  correspondingAddress?: string;
   city?: string;
   state?: string;
   pincode?: string;
@@ -53,6 +54,7 @@ export interface ClientSummary {
   gstin?: string;
   pan?: string;
   registeredAddress?: string;
+  correspondingAddress?: string;
   city?: string;
   state?: string;
   pincode?: string;

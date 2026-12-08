@@ -32,6 +32,11 @@ import {
 } from "@/types/portal";
 import { formatDuration } from "@/lib/phone";
 import { StatusBadge, VendorAccessBadge } from "./StatusBadge";
+import {
+  BeforeAfterRentChart,
+  HorizontalMetricChart,
+  StageDonutChart,
+} from "./PortalCharts";
 
 export type VendorPage = "overview" | "stores" | "call-sheet" | "history";
 
@@ -189,6 +194,26 @@ export function FieldNegotiatorView({
           )
         : 0;
 
+    const afterNegotiatedRent = cases.reduce(
+      (sum, c) =>
+        sum + (c.stage === "APPROVED" && c.agreedRent ? c.agreedRent : c.currentRent),
+      0
+    );
+    const incomingCalls = allCalls.filter((l) => l.direction === "INCOMING").length;
+    const outgoingCalls = allCalls.filter((l) => l.direction === "OUTGOING").length;
+    const rentComparisonItems = [...cases]
+      .sort((a, b) => (a.stage === "APPROVED" ? -1 : 1) - (b.stage === "APPROVED" ? -1 : 1))
+      .slice(0, 6)
+      .map((c) => ({
+        id: c.id,
+        code: c.propertyCode,
+        label: c.clientName,
+        beforeRent: c.currentRent,
+        afterRent:
+          c.agreedRent ?? (c.stage === "APPROVED" ? c.currentRent : c.targetRent),
+        isApproved: c.stage === "APPROVED",
+      }));
+
     return {
       activeCount,
       lockedCount,
@@ -197,12 +222,16 @@ export function FieldNegotiatorView({
       approvedCount: approvedCases.length,
       rejectedCount,
       totalPortfolioRent,
+      afterNegotiatedRent,
       monthlySaved,
       annualSaved: monthlySaved * 12,
       allCalls,
       attendedCalls,
       missedCalls,
+      incomingCalls,
+      outgoingCalls,
       totalTalkSec,
+      rentComparisonItems,
       allAudits,
       avgApprovedPct,
     };
@@ -669,7 +698,7 @@ export function FieldNegotiatorView({
             <div className="rounded-2xl bg-[#18181B] text-white p-5 flex flex-col justify-between">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#FFD8C7]">
-                  My Portfolio
+                  Before Negotiated Rent
                 </span>
                 <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
                   {metrics.activeCount} Active • {metrics.lockedCount} Locked
@@ -683,7 +712,7 @@ export function FieldNegotiatorView({
                   </span>
                 </div>
                 <div className="text-xs text-white/80 mt-1">
-                  {cases.length} Assigned Stores • {user.name}
+                  After approved: ₹{metrics.afterNegotiatedRent.toLocaleString("en-IN")}/mo • {cases.length} Stores
                 </div>
               </div>
             </div>
@@ -792,6 +821,63 @@ export function FieldNegotiatorView({
               </div>
             </div>
           </div>
+
+          {/* Vendor Visual Charts & Summary Row */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <div className="xl:col-span-5">
+              <StageDonutChart
+                title="Assigned Sites Progress"
+                subtitle="Completion mix across your assigned portfolio"
+                centerValue={`${metrics.approvedCount}/${cases.length}`}
+                centerLabel="Sites Done"
+                segments={[
+                  { label: "Approved", value: metrics.approvedCount, color: "#059669" },
+                  { label: "In Discussion", value: metrics.discussionCount, color: "#F15A24" },
+                  { label: "Assigned", value: metrics.assignedCount, color: "#FB923C" },
+                  { label: "Rejected", value: metrics.rejectedCount, color: "#DC2626" },
+                ]}
+              />
+            </div>
+
+            <div className="xl:col-span-7">
+              <BeforeAfterRentChart
+                title="Before Rent vs Negotiated / Target Rent"
+                subtitle="Per-store monthly reduction achieved"
+                items={metrics.rentComparisonItems}
+              />
+            </div>
+          </div>
+
+          <HorizontalMetricChart
+            title="Call & Activity Breakdown"
+            subtitle={`Total talk duration: ${formatDuration(metrics.totalTalkSec)}`}
+            items={[
+              {
+                label: "Active Unlocked Stores",
+                value: metrics.activeCount,
+                formattedValue: `${metrics.activeCount} / ${cases.length} unlocked`,
+                color: "#F15A24",
+              },
+              {
+                label: "Attended Landlord Calls",
+                value: metrics.attendedCalls,
+                formattedValue: `${metrics.attendedCalls} calls`,
+                color: "#059669",
+              },
+              {
+                label: "Not Attended / Missed Calls",
+                value: metrics.missedCalls,
+                formattedValue: `${metrics.missedCalls} calls`,
+                color: "#DC2626",
+              },
+              {
+                label: "Outgoing / Incoming Split",
+                value: metrics.outgoingCalls + metrics.incomingCalls,
+                formattedValue: `${metrics.outgoingCalls} Out / ${metrics.incomingCalls} In`,
+                color: "#52525B",
+              },
+            ]}
+          />
 
           {/* Quick Actions Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
