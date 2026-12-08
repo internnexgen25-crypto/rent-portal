@@ -11,6 +11,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { NegotiationCase } from "@/types/portal";
+import { extractLeaseDatesFromNotes } from "@/lib/leaseClassifier";
 
 export interface DonutSegment {
   label: string;
@@ -687,6 +688,31 @@ function shortDate(iso?: string): string {
   return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
 }
 
+function fullLeaseDate(iso?: string): string {
+  if (!iso) return "";
+  const trimmed = iso.trim();
+  if (!trimmed) return "";
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) return trimmed;
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function getLeaseDateRangeLabel(c: NegotiationCase): string {
+  const fromNotes = extractLeaseDatesFromNotes(c.notes);
+  const startRaw = fromNotes.start || c.liveDate;
+  const endRaw = c.leaseEndDate || fromNotes.end;
+  const startStr = fullLeaseDate(startRaw);
+  const endStr = fullLeaseDate(endRaw);
+  if (startStr && endStr) return `Lease: ${startStr} → ${endStr}`;
+  if (startStr) return `Lease Start: ${startStr}`;
+  if (endStr) return `Lease End: ${endStr}`;
+  return `${c.leaseTermMonths || 24} mo lease`;
+}
+
 export function ClientStatusTimelineChart({
   cases,
   onSelectAgreement,
@@ -782,8 +808,7 @@ export function ClientStatusTimelineChart({
                 : "border-l-[#FF5800]";
               const activeStep = getMilestoneIndex(c);
               const isRejected = c.stage === "REJECTED";
-              const latestTs =
-                c.auditTrail?.[0]?.timestamp || c.updatedAt || c.createdAt;
+              const leaseRange = getLeaseDateRangeLabel(c);
 
               return (
                 <div
@@ -808,10 +833,14 @@ export function ClientStatusTimelineChart({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0 text-[10px] font-semibold text-[#424242]">
-                      <span className="inline-flex items-center gap-1">
+                      <span
+                        className="inline-flex items-center gap-1"
+                        title={`Last portal update: ${shortDate(
+                          c.auditTrail?.[0]?.timestamp || c.updatedAt || c.createdAt
+                        )}`}
+                      >
                         <Calendar className="w-3 h-3" />
-                        {shortDate(c.createdAt)} →{" "}
-                        {shortDate(latestTs) || "Live"}
+                        {leaseRange}
                       </span>
                       {c.agreementStatus === "APPROVED_SENT" &&
                         onSelectAgreement && (
