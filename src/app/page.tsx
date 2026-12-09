@@ -35,12 +35,7 @@ import {
 } from "@/components/FieldNegotiatorView";
 import { AccountsBillsView } from "@/components/AccountsBillsView";
 import { ClientPortalView, ClientTab } from "@/components/ClientPortalView";
-import {
-  AutoBill,
-  NegotiationCase,
-  PortalTrackRecord,
-  PublicUser,
-} from "@/types/portal";
+import { AutoBill, NegotiationCase, PublicUser } from "@/types/portal";
 
 interface PortalPayload {
   user: PublicUser;
@@ -48,14 +43,13 @@ interface PortalPayload {
   bills: AutoBill[];
   vendors: PublicUser[];
   users: PublicUser[];
-  portalTrackRecord?: PortalTrackRecord;
 }
 
 export default function HomePage() {
   const [user, setUser] = useState<PublicUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [adminView, setAdminView] = useState<AdminSubView>("overview");
-  const [clientTab, setClientTab] = useState<ClientTab>("requests");
+  const [clientTab, setClientTab] = useState<ClientTab>("overview");
   const [vendorTab, setVendorTab] = useState<"sites" | "bills">("sites");
   const [vendorPage, setVendorPage] = useState<VendorPage>("overview");
   const [globalSearch, setGlobalSearch] = useState("");
@@ -118,7 +112,7 @@ export default function HomePage() {
     setUser(loggedIn);
     setAdminView("overview");
     setAdminViewBills(false);
-    setClientTab("requests");
+    setClientTab("overview");
     setVendorTab("sites");
     setVendorPage("overview");
     await loadData();
@@ -384,17 +378,72 @@ export default function HomePage() {
           <>
             <button
               onClick={() => {
-                setClientTab("requests");
+                setClientTab("overview");
                 setMobileMenuOpen(false);
               }}
-              className={navBtnClass(clientTab === "requests")}
+              className={navBtnClass(clientTab === "overview")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <LayoutDashboard className="w-4 h-4" />
+                Overview &amp; Charts
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setClientTab("sites");
+                setMobileMenuOpen(false);
+              }}
+              className={navBtnClass(clientTab === "sites")}
             >
               <span className="inline-flex items-center gap-3">
                 <Building2 className="w-4 h-4" />
-                My Sites &amp; Progress
+                My Sites
               </span>
               <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
                 {data?.cases.length ?? 0}
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setClientTab("timeline");
+                setMobileMenuOpen(false);
+              }}
+              className={navBtnClass(clientTab === "timeline")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <Activity className="w-4 h-4" />
+                Timeline &amp; Status
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setClientTab("agreements");
+                setMobileMenuOpen(false);
+              }}
+              className={navBtnClass(clientTab === "agreements")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <FileCheck2 className="w-4 h-4" />
+                Agreements
+              </span>
+              <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
+                {data?.cases.filter((c) => c.agreementStatus === "APPROVED_SENT").length ?? 0}
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setClientTab("excel");
+                setMobileMenuOpen(false);
+              }}
+              className={navBtnClass(clientTab === "excel")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <FileSpreadsheet className="w-4 h-4" />
+                Upload Excel
               </span>
             </button>
 
@@ -407,7 +456,7 @@ export default function HomePage() {
             >
               <span className="inline-flex items-center gap-3">
                 <Plus className="w-4 h-4" />
-                New Reduction Request
+                New Request
               </span>
             </button>
           </>
@@ -539,6 +588,19 @@ export default function HomePage() {
               className="mt-2 w-full rounded-lg bg-white/10 hover:bg-[#FF5800] text-white py-1.5 px-2.5 text-[11px] font-bold inline-flex items-center justify-between transition"
             >
               <span>Excel Import</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+          )}
+          {user.role === "CLIENT" && (
+            <button
+              type="button"
+              onClick={() => {
+                setClientTab("excel");
+                setMobileMenuOpen(false);
+              }}
+              className="mt-2 w-full rounded-lg bg-white/10 hover:bg-[#FF5800] text-white py-1.5 px-2.5 text-[11px] font-bold inline-flex items-center justify-between transition"
+            >
+              <span>Upload Excel</span>
               <ArrowRight className="w-3 h-3" />
             </button>
           )}
@@ -727,7 +789,6 @@ export default function HomePage() {
               tab={clientTab}
               onChangeTab={setClientTab}
               cases={data.cases}
-              portalTrackRecord={data.portalTrackRecord}
               onRefresh={loadData}
             />
           ) : user.role === "VENDOR" ? (
@@ -806,29 +867,51 @@ export default function HomePage() {
         ) : user.role === "CLIENT" ? (
           <>
             <button
-              onClick={() => setClientTab("requests")}
+              onClick={() => setClientTab("overview")}
               className={`flex flex-col items-center gap-1 text-[10px] font-bold ${
-                clientTab === "requests" ? "text-[#F15A24]" : "text-[#52525B]"
+                clientTab === "overview" ? "text-[#FF5800]" : "text-[#424242]"
+              }`}
+            >
+              <LayoutDashboard className="w-4 h-4" />
+              Overview
+            </button>
+            <button
+              onClick={() => setClientTab("sites")}
+              className={`flex flex-col items-center gap-1 text-[10px] font-bold ${
+                clientTab === "sites" ? "text-[#FF5800]" : "text-[#424242]"
               }`}
             >
               <Building2 className="w-4 h-4" />
-              My Sites ({data?.cases.length ?? 0})
+              Sites ({data?.cases.length ?? 0})
+            </button>
+            <button
+              onClick={() => setClientTab("timeline")}
+              className={`flex flex-col items-center gap-1 text-[10px] font-bold ${
+                clientTab === "timeline" ? "text-[#FF5800]" : "text-[#424242]"
+              }`}
+            >
+              <Activity className="w-4 h-4" />
+              Timeline
+            </button>
+            <button
+              onClick={() => setClientTab("agreements")}
+              className={`flex flex-col items-center gap-1 text-[10px] font-bold ${
+                clientTab === "agreements" ? "text-[#FF5800]" : "text-[#424242]"
+              }`}
+            >
+              <FileCheck2 className="w-4 h-4" />
+              Deeds
             </button>
             <button
               onClick={() => setClientTab("submit")}
               className={`flex flex-col items-center gap-1 text-[10px] font-bold ${
-                clientTab === "submit" ? "text-[#F15A24]" : "text-[#52525B]"
+                clientTab === "submit" || clientTab === "excel"
+                  ? "text-[#FF5800]"
+                  : "text-[#424242]"
               }`}
             >
               <Plus className="w-4 h-4" />
-              New Request
-            </button>
-            <button
-              onClick={handleLogout}
-              className="flex flex-col items-center gap-1 text-[10px] font-bold text-[#52525B]"
-            >
-              <LogOut className="w-4 h-4" />
-              Logout
+              Add
             </button>
           </>
         ) : (

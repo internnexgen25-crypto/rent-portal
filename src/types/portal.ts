@@ -180,27 +180,6 @@ export interface NegotiationCase {
   auditTrail: AuditEntry[];
 }
 
-export interface BenchmarkCaseSample {
-  id: string;
-  region: string;
-  category: string;
-  track: CaseTrack;
-  beforeRent: number;
-  afterRent: number;
-  monthlySaved: number;
-  reductionPct: number;
-}
-
-export interface PortalTrackRecord {
-  totalSitesManaged: number;
-  totalApprovedDeals: number;
-  totalMonthlySaved: number;
-  totalAnnualSaved: number;
-  avgReductionPct: number;
-  bestReductionPct: number;
-  recentBenchmarks: BenchmarkCaseSample[];
-}
-
 export interface PortalDatabase {
   users: UserAccount[];
   cases: NegotiationCase[];

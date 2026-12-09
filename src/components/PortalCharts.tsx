@@ -469,10 +469,14 @@ export function SavingsTrendAreaChart({
         </svg>
 
         {/* Peak Callout Pill */}
-        <div className="flex items-center justify-between text-[10px] font-mono text-[#424242] border-t border-[#E5E7EB] pt-2">
-          <div className="flex items-center gap-3 overflow-hidden">
+        <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#424242] border-t border-[#E5E7EB] pt-2">
+          <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar">
             {safePoints.map((p, i) => (
-              <span key={i} className="truncate">
+              <span
+                key={i}
+                className="shrink-0"
+                title={`${p.label}: ${p.formatted}`}
+              >
                 {p.label}
               </span>
             ))}
