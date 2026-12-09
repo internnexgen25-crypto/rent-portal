@@ -56,12 +56,71 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // CLIENT: Only their own submitted sites; ZERO vendor identity, calls, or vendor invoices
+  // CLIENT: Only their own submitted sites + anonymized platform track record (ZERO client/vendor/landlord PII)
   if (user.role === "CLIENT") {
-    const myCases = await prisma.negotiationCase.findMany({
-      where: { clientUserId: user.id },
-      include: CASE_INCLUDE,
-      orderBy: { createdAt: "desc" },
+    const [myCases, allStatsCases] = await Promise.all([
+      prisma.negotiationCase.findMany({
+        where: { clientUserId: user.id },
+        include: CASE_INCLUDE,
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.negotiationCase.findMany({
+        select: {
+          id: true,
+          city: true,
+          state: true,
+          area: true,
+          premisesType: true,
+          caseTrack: true,
+          stage: true,
+          currentRent: true,
+          agreedRent: true,
+          approvedPercent: true,
+        },
+        orderBy: { updatedAt: "desc" },
+      }),
+    ]);
+
+    const approvedDeals = allStatsCases.filter(
+      (c) => c.stage === "APPROVED" && c.agreedRent && c.agreedRent < c.currentRent
+    );
+    const totalMonthlySaved = approvedDeals.reduce(
+      (sum, c) => sum + Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent)),
+      0
+    );
+    const pcts = approvedDeals.map((c) => {
+      if (typeof c.approvedPercent === "number" && c.approvedPercent > 0) {
+        return c.approvedPercent;
+      }
+      const saved = Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent));
+      return c.currentRent > 0 ? Number(((saved / c.currentRent) * 100).toFixed(1)) : 0;
+    });
+    const avgReductionPct =
+      pcts.length > 0
+        ? Number((pcts.reduce((a, b) => a + b, 0) / pcts.length).toFixed(1))
+        : 0;
+    const bestReductionPct = pcts.length > 0 ? Math.max(...pcts) : 0;
+
+    const recentBenchmarks = approvedDeals.slice(0, 6).map((c, idx) => {
+      const agreed = c.agreedRent ?? c.currentRent;
+      const saved = Math.max(0, c.currentRent - agreed);
+      const regionParts = [c.city || c.area, c.state].filter(Boolean);
+      return {
+        id: `bench-${idx + 1}`,
+        region: regionParts.join(", ") || "Commercial Zone",
+        category: c.premisesType || "Commercial Retail",
+        track: (c.caseTrack === "LEASE_RENEWAL"
+          ? "LEASE_RENEWAL"
+          : "RENT_NEGOTIATION") as "RENT_NEGOTIATION" | "LEASE_RENEWAL",
+        beforeRent: c.currentRent,
+        afterRent: agreed,
+        monthlySaved: saved,
+        reductionPct:
+          c.approvedPercent ??
+          (c.currentRent > 0
+            ? Number(((saved / c.currentRent) * 100).toFixed(1))
+            : 0),
+      };
     });
 
     return NextResponse.json({
@@ -70,6 +129,15 @@ export async function GET() {
       bills: [],
       vendors: [],
       users: [],
+      portalTrackRecord: {
+        totalSitesManaged: allStatsCases.length,
+        totalApprovedDeals: approvedDeals.length,
+        totalMonthlySaved,
+        totalAnnualSaved: totalMonthlySaved * 12,
+        avgReductionPct,
+        bestReductionPct,
+        recentBenchmarks,
+      },
     });
   }
 

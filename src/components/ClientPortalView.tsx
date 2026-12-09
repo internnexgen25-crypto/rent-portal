@@ -16,7 +16,11 @@ import {
   TrendingDown,
   Upload,
 } from "lucide-react";
-import { NegotiationCase, PublicUser } from "@/types/portal";
+import {
+  NegotiationCase,
+  PortalTrackRecord,
+  PublicUser,
+} from "@/types/portal";
 import {
   downloadSampleSitesExcel,
   ParsedExcelSiteRow,
@@ -45,6 +49,7 @@ interface ClientPortalViewProps {
   tab: ClientTab;
   onChangeTab: (tab: ClientTab) => void;
   cases: NegotiationCase[];
+  portalTrackRecord?: PortalTrackRecord;
   onRefresh: () => Promise<void>;
 }
 
@@ -83,6 +88,7 @@ export function ClientPortalView({
   tab,
   onChangeTab,
   cases,
+  portalTrackRecord,
   onRefresh,
 }: ClientPortalViewProps) {
   const excelInputRef = useRef<HTMLInputElement>(null);
@@ -354,105 +360,430 @@ export function ClientPortalView({
       {/* ==================== TAB 1: CLIENT REQUESTS & DASHBOARD ==================== */}
       {tab === "requests" && (
         <div className="space-y-4">
+          {/* PORTAL VERIFIED PAST TRACK RECORD & SAVINGS HERO */}
+          {portalTrackRecord && portalTrackRecord.totalSitesManaged > 0 && (
+            <div
+              className={`rounded-2xl overflow-hidden border ${
+                cases.length === 0
+                  ? "bg-[#121214] text-white border-[#121214] shadow-lg"
+                  : "bg-white text-[#121214] border-[#E5E7EB]"
+              }`}
+            >
+              <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                <div className="space-y-1.5 max-w-xl">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FF5800] text-white px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider">
+                    <TrendingDown className="w-3 h-3" />
+                    Rental Portal Verified Past Track Record
+                  </div>
+                  <h2
+                    className={`text-lg sm:text-xl font-extrabold tracking-tight ${
+                      cases.length === 0 ? "text-white" : "text-[#121214]"
+                    }`}
+                  >
+                    {cases.length === 0
+                      ? `Real Rent Reductions Delivered Before You Start`
+                      : `Platform Benchmark: Avg ${portalTrackRecord.avgReductionPct}% Rent Reduction Achieved`}
+                  </h2>
+                  <p
+                    className={`text-xs leading-relaxed ${
+                      cases.length === 0 ? "text-white/75" : "text-[#424242]"
+                    }`}
+                  >
+                    {cases.length === 0
+                      ? "Anonymized performance across closed commercial negotiations and lease renewals on Rental Portal. Submit a store or upload your Excel list to start saving."
+                      : `Your portfolio runs alongside ${portalTrackRecord.totalSitesManaged} managed commercial stores across India with full statutory addendum & renewal support.`}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
+                  <div
+                    className={`rounded-xl p-3 ${
+                      cases.length === 0
+                        ? "bg-white/10 border border-white/10"
+                        : "bg-[#FFF3ED] border border-[#FFAC80]"
+                    }`}
+                  >
+                    <div
+                      className={`text-[10px] font-bold uppercase ${
+                        cases.length === 0 ? "text-[#FFAC80]" : "text-[#C2410C]"
+                      }`}
+                    >
+                      Annual Savings
+                    </div>
+                    <div
+                      className={`text-base sm:text-lg font-extrabold tabular-nums mt-0.5 ${
+                        cases.length === 0 ? "text-white" : "text-[#121214]"
+                      }`}
+                    >
+                      ₹{portalTrackRecord.totalAnnualSaved.toLocaleString("en-IN")}
+                    </div>
+                    <div
+                      className={`text-[10px] ${
+                        cases.length === 0 ? "text-white/70" : "text-[#424242]"
+                      }`}
+                    >
+                      ₹{portalTrackRecord.totalMonthlySaved.toLocaleString("en-IN")}/mo saved
+                    </div>
+                  </div>
+
+                  <div
+                    className={`rounded-xl p-3 ${
+                      cases.length === 0
+                        ? "bg-white/10 border border-white/10"
+                        : "bg-[#F8F9FA] border border-[#E5E7EB]"
+                    }`}
+                  >
+                    <div
+                      className={`text-[10px] font-bold uppercase ${
+                        cases.length === 0 ? "text-[#FFAC80]" : "text-[#424242]"
+                      }`}
+                    >
+                      Avg Reduction
+                    </div>
+                    <div
+                      className={`text-base sm:text-lg font-extrabold tabular-nums mt-0.5 ${
+                        cases.length === 0 ? "text-white" : "text-[#FF5800]"
+                      }`}
+                    >
+                      {portalTrackRecord.avgReductionPct}%
+                    </div>
+                    <div
+                      className={`text-[10px] ${
+                        cases.length === 0 ? "text-white/70" : "text-[#424242]"
+                      }`}
+                    >
+                      Peak {portalTrackRecord.bestReductionPct}% cut
+                    </div>
+                  </div>
+
+                  <div
+                    className={`rounded-xl p-3 ${
+                      cases.length === 0
+                        ? "bg-white/10 border border-white/10"
+                        : "bg-[#F8F9FA] border border-[#E5E7EB]"
+                    }`}
+                  >
+                    <div
+                      className={`text-[10px] font-bold uppercase ${
+                        cases.length === 0 ? "text-[#FFAC80]" : "text-[#424242]"
+                      }`}
+                    >
+                      Deals Closed
+                    </div>
+                    <div
+                      className={`text-base sm:text-lg font-extrabold tabular-nums mt-0.5 ${
+                        cases.length === 0 ? "text-white" : "text-[#121214]"
+                      }`}
+                    >
+                      {portalTrackRecord.totalApprovedDeals}
+                    </div>
+                    <div
+                      className={`text-[10px] ${
+                        cases.length === 0 ? "text-white/70" : "text-[#424242]"
+                      }`}
+                    >
+                      of {portalTrackRecord.totalSitesManaged} active sites
+                    </div>
+                  </div>
+
+                  {cases.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubmitMode("excel");
+                        onChangeTab("submit");
+                      }}
+                      className="rounded-xl p-3 bg-[#FF5800] hover:bg-[#E04E00] text-white text-left flex flex-col justify-between transition"
+                    >
+                      <span className="text-[10px] font-bold uppercase text-white/85">
+                        Get Started
+                      </span>
+                      <span className="text-xs font-extrabold leading-tight">
+                        Upload Excel or Add Site →
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="rounded-xl p-3 bg-[#F8F9FA] border border-[#E5E7EB]">
+                      <div className="text-[10px] font-bold uppercase text-[#424242]">
+                        Best Cut Seen
+                      </div>
+                      <div className="text-base sm:text-lg font-extrabold text-[#121214] tabular-nums mt-0.5">
+                        {portalTrackRecord.bestReductionPct}%
+                      </div>
+                      <div className="text-[10px] text-[#424242]">
+                        Addendum &amp; Deed ready
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* ROW 1: 3 MINI-RING WHITE CARDS + 1 SIGNAL ORANGE CTA CARD */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-            <MiniRingKpiCard
-              metric={`${metrics.approved}/${metrics.total}`}
-              title="Sites Done"
-              subtitle={`${metrics.completionPct}% complete`}
-              ringValue={`${metrics.completionPct}%`}
-              ringPercent={metrics.completionPct}
-              ringColor="#FF5800"
-              ringTrackColor="#FFAC80"
-              legends={[
-                { label: `IN DISCUSSION (${metrics.inDiscussion})`, color: "#FF5800" },
-                { label: `PENDING (${metrics.pending})`, color: "#121214" },
-              ]}
-              onAddClick={() => onChangeTab("submit")}
-            />
+          {cases.length === 0 && portalTrackRecord && portalTrackRecord.totalSitesManaged > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+              <MiniRingKpiCard
+                metric={`${portalTrackRecord.totalApprovedDeals}/${portalTrackRecord.totalSitesManaged}`}
+                title="Past Deals"
+                subtitle={`${Math.round(
+                  (portalTrackRecord.totalApprovedDeals /
+                    Math.max(1, portalTrackRecord.totalSitesManaged)) *
+                    100
+                )}% approved`}
+                ringValue={`${portalTrackRecord.totalApprovedDeals}`}
+                ringPercent={Math.round(
+                  (portalTrackRecord.totalApprovedDeals /
+                    Math.max(1, portalTrackRecord.totalSitesManaged)) *
+                    100
+                )}
+                ringColor="#FF5800"
+                ringTrackColor="#FFAC80"
+                legends={[
+                  { label: `APPROVED (${portalTrackRecord.totalApprovedDeals})`, color: "#FF5800" },
+                  {
+                    label: `MANAGED (${portalTrackRecord.totalSitesManaged})`,
+                    color: "#121214",
+                  },
+                ]}
+                onAddClick={() => onChangeTab("submit")}
+              />
 
-            <MiniRingKpiCard
-              metric={`₹${Math.round(metrics.totalCurrentRent / 1000).toLocaleString("en-IN")}k`}
-              title="Before Rent"
-              subtitle="/mo submitted"
-              ringValue={String(metrics.total)}
-              ringPercent={
-                metrics.totalCurrentRent > 0
-                  ? Math.round(
-                      ((metrics.totalCurrentRent - metrics.monthlySaved) /
-                        metrics.totalCurrentRent) *
-                        100
-                    )
-                  : 100
-              }
-              ringColor="#121214"
-              ringTrackColor="#FFAC80"
-              legends={[
-                {
-                  label: `BEFORE (₹${metrics.totalCurrentRent.toLocaleString("en-IN")})`,
-                  color: "#121214",
-                },
-                {
-                  label: `TARGET (₹${metrics.targetPortfolioRent.toLocaleString("en-IN")})`,
-                  color: "#FFAC80",
-                },
-              ]}
-            />
+              <MiniRingKpiCard
+                metric={`${portalTrackRecord.avgReductionPct}%`}
+                title="Avg Cut"
+                subtitle={`Up to ${portalTrackRecord.bestReductionPct}% peak`}
+                ringValue={`${Math.round(portalTrackRecord.avgReductionPct)}%`}
+                ringPercent={Math.min(100, Math.round(portalTrackRecord.avgReductionPct * 3))}
+                ringColor="#121214"
+                ringTrackColor="#FFAC80"
+                legends={[
+                  {
+                    label: `AVG CUT (${portalTrackRecord.avgReductionPct}%)`,
+                    color: "#121214",
+                  },
+                  {
+                    label: `PEAK CUT (${portalTrackRecord.bestReductionPct}%)`,
+                    color: "#FF5800",
+                  },
+                ]}
+              />
 
-            <MiniRingKpiCard
-              metric={`₹${metrics.monthlySaved.toLocaleString("en-IN")}`}
-              title="Saved / mo"
-              subtitle={`₹${metrics.annualSaved.toLocaleString("en-IN")}/yr`}
-              ringValue={`${metrics.approved}`}
-              ringPercent={100}
-              segments={[
-                { value: metrics.approved, color: "#FF5800" },
-                { value: metrics.inDiscussion, color: "#FFAC80" },
-                { value: Math.max(1, metrics.pending), color: "#121214" },
-              ]}
-              legends={[
-                { label: `APPROVED (${metrics.approved})`, color: "#FF5800" },
-                { label: `IN DISCUSSION (${metrics.inDiscussion})`, color: "#FFAC80" },
-              ]}
-            />
+              <MiniRingKpiCard
+                metric={`₹${portalTrackRecord.totalMonthlySaved.toLocaleString("en-IN")}`}
+                title="Past Saved / mo"
+                subtitle={`₹${portalTrackRecord.totalAnnualSaved.toLocaleString("en-IN")}/yr`}
+                ringValue={`${portalTrackRecord.recentBenchmarks.length}`}
+                ringPercent={100}
+                segments={[
+                  { value: portalTrackRecord.totalApprovedDeals, color: "#FF5800" },
+                  {
+                    value: Math.max(
+                      1,
+                      portalTrackRecord.totalSitesManaged -
+                        portalTrackRecord.totalApprovedDeals
+                    ),
+                    color: "#121214",
+                  },
+                ]}
+                legends={[
+                  { label: "RENT REDUCTIONS", color: "#FF5800" },
+                  { label: "ACTIVE PIPELINE", color: "#121214" },
+                ]}
+              />
 
-            <SignalActionKpiCard
-              eyebrow="Submit a new store or check executed agreements & addendums."
-              amount={`₹${metrics.afterNegotiatedRent.toLocaleString("en-IN")}`}
-              unit="/mo net"
-              ctaLabel="New Site"
-              onClick={() => onChangeTab("submit")}
-              tone="orange"
-            />
-          </div>
+              <SignalActionKpiCard
+                eyebrow="Your portfolio starts at 0 sites. Upload Excel or add your first store."
+                amount="0"
+                unit="My Sites"
+                ctaLabel="Add Store"
+                onClick={() => onChangeTab("submit")}
+                tone="orange"
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+              <MiniRingKpiCard
+                metric={`${metrics.approved}/${metrics.total}`}
+                title="Sites Done"
+                subtitle={`${metrics.completionPct}% complete`}
+                ringValue={`${metrics.completionPct}%`}
+                ringPercent={metrics.completionPct}
+                ringColor="#FF5800"
+                ringTrackColor="#FFAC80"
+                legends={[
+                  { label: `IN DISCUSSION (${metrics.inDiscussion})`, color: "#FF5800" },
+                  { label: `PENDING (${metrics.pending})`, color: "#121214" },
+                ]}
+                onAddClick={() => onChangeTab("submit")}
+              />
+
+              <MiniRingKpiCard
+                metric={`₹${Math.round(metrics.totalCurrentRent / 1000).toLocaleString("en-IN")}k`}
+                title="Before Rent"
+                subtitle="/mo submitted"
+                ringValue={String(metrics.total)}
+                ringPercent={
+                  metrics.totalCurrentRent > 0
+                    ? Math.round(
+                        ((metrics.totalCurrentRent - metrics.monthlySaved) /
+                          metrics.totalCurrentRent) *
+                          100
+                      )
+                    : 100
+                }
+                ringColor="#121214"
+                ringTrackColor="#FFAC80"
+                legends={[
+                  {
+                    label: `BEFORE (₹${metrics.totalCurrentRent.toLocaleString("en-IN")})`,
+                    color: "#121214",
+                  },
+                  {
+                    label: `TARGET (₹${metrics.targetPortfolioRent.toLocaleString("en-IN")})`,
+                    color: "#FFAC80",
+                  },
+                ]}
+              />
+
+              <MiniRingKpiCard
+                metric={`₹${metrics.monthlySaved.toLocaleString("en-IN")}`}
+                title="Saved / mo"
+                subtitle={`₹${metrics.annualSaved.toLocaleString("en-IN")}/yr`}
+                ringValue={`${metrics.approved}`}
+                ringPercent={100}
+                segments={[
+                  { value: metrics.approved, color: "#FF5800" },
+                  { value: metrics.inDiscussion, color: "#FFAC80" },
+                  { value: Math.max(1, metrics.pending), color: "#121214" },
+                ]}
+                legends={[
+                  { label: `APPROVED (${metrics.approved})`, color: "#FF5800" },
+                  { label: `IN DISCUSSION (${metrics.inDiscussion})`, color: "#FFAC80" },
+                ]}
+              />
+
+              <SignalActionKpiCard
+                eyebrow="Submit a new store or check executed agreements & addendums."
+                amount={`₹${metrics.afterNegotiatedRent.toLocaleString("en-IN")}`}
+                unit="/mo net"
+                ctaLabel="New Site"
+                onClick={() => onChangeTab("submit")}
+                tone="orange"
+              />
+            </div>
+          )}
 
           {/* ROW 2: VERTICAL RENT COMPARISON COLUMNS + SAVINGS TRAJECTORY */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-            <div className="xl:col-span-7">
-              <VerticalRentColumnChart
-                title="Before Rent vs After / Target Rent (My Sites)"
-                badgeText={`${cases.length} Submitted Sites`}
-                items={metrics.rentComparisonItems}
-                emptyText="Submit your first commercial site to view rent savings columns."
-              />
-            </div>
+          {(() => {
+            const useBenchmarks =
+              cases.length === 0 &&
+              (portalTrackRecord?.recentBenchmarks?.length ?? 0) > 0;
+            const benchItems = (portalTrackRecord?.recentBenchmarks || []).map(
+              (b, idx) => ({
+                id: b.id,
+                code: b.region.split(",")[0]?.trim() || `SITE-${idx + 1}`,
+                label: `${b.region} (${b.category})`,
+                beforeRent: b.beforeRent,
+                afterRent: b.afterRent,
+                isApproved: true,
+              })
+            );
+            const benchPoints = (portalTrackRecord?.recentBenchmarks || []).map(
+              (b) => ({
+                label: b.region.split(",")[0]?.trim().slice(0, 8) || "Site",
+                value: b.monthlySaved,
+                formatted: `₹${b.monthlySaved.toLocaleString("en-IN")}/mo (${b.reductionPct}%)`,
+              })
+            );
+            const myPoints = cases.slice(0, 6).map((c) => {
+              const eff = c.agreedRent ?? c.targetRent;
+              const saved = Math.max(0, c.currentRent - eff);
+              return {
+                label: c.propertyCode.slice(-5),
+                value: saved,
+                formatted: `₹${saved.toLocaleString("en-IN")}`,
+              };
+            });
 
-            <div className="xl:col-span-5">
-              <SavingsTrendAreaChart
-                title="Potential & Secured Savings Curve"
-                badgeText={`${metrics.approved}/${metrics.total} Done`}
-                points={cases.slice(0, 6).map((c) => {
-                  const eff = c.agreedRent ?? c.targetRent;
-                  const saved = Math.max(0, c.currentRent - eff);
-                  return {
-                    label: c.propertyCode.slice(-5),
-                    value: saved,
-                    formatted: `₹${saved.toLocaleString("en-IN")}`,
-                  };
+            return (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+                <div className="xl:col-span-7">
+                  <VerticalRentColumnChart
+                    title={
+                      useBenchmarks
+                        ? "Verified Past Deal Benchmarks (Before vs Approved Rent)"
+                        : "Before Rent vs After / Target Rent (My Sites)"
+                    }
+                    badgeText={
+                      useBenchmarks
+                        ? `${benchItems.length} Past Deals (Anonymized)`
+                        : `${cases.length} Submitted Sites`
+                    }
+                    items={useBenchmarks ? benchItems : metrics.rentComparisonItems}
+                    emptyText="Submit your first commercial site to view rent savings columns."
+                  />
+                </div>
+
+                <div className="xl:col-span-5">
+                  <SavingsTrendAreaChart
+                    title={
+                      useBenchmarks
+                        ? "Past Approved Monthly Savings Curve"
+                        : "Potential & Secured Savings Curve"
+                    }
+                    badgeText={
+                      useBenchmarks
+                        ? `Avg ${portalTrackRecord?.avgReductionPct ?? 0}% Cut`
+                        : `${metrics.approved}/${metrics.total} Done`
+                    }
+                    points={useBenchmarks ? benchPoints : myPoints}
+                  />
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Anonymized Past Deals Strip when new client has 0 submitted sites */}
+          {cases.length === 0 &&
+            (portalTrackRecord?.recentBenchmarks?.length ?? 0) > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {portalTrackRecord!.recentBenchmarks.slice(0, 3).map((b) => {
+                  const tTheme = getCaseTrackTheme(b.track);
+                  return (
+                    <div
+                      key={b.id}
+                      className={`rounded-xl bg-white border border-[#E5E7EB] ${tTheme.borderClass} p-4 flex items-center justify-between gap-3`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#FF5800]">
+                            Past Benchmark
+                          </span>
+                          <CaseTrackBadge track={b.track} />
+                        </div>
+                        <div className="text-sm font-extrabold text-[#121214] truncate mt-1">
+                          {b.region}
+                        </div>
+                        <div className="text-[11px] text-[#424242]">
+                          {b.category} • Prior ₹
+                          {b.beforeRent.toLocaleString("en-IN")} → ₹
+                          {b.afterRent.toLocaleString("en-IN")}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-extrabold text-emerald-700 tabular-nums">
+                          -{b.reductionPct}%
+                        </div>
+                        <div className="text-[10.5px] font-bold text-[#121214] tabular-nums">
+                          ₹{b.monthlySaved.toLocaleString("en-IN")}/mo
+                        </div>
+                      </div>
+                    </div>
+                  );
                 })}
-              />
-            </div>
-          </div>
+              </div>
+            )}
 
           {/* ROW 2B: LIVE CLIENT TIME GRAPH & STATUS MILESTONE PROGRESSION */}
           <ClientStatusTimelineChart
@@ -463,65 +794,129 @@ export function ClientPortalView({
           {/* ROW 3: TWO EQUAL DONUT CHARTS */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
             <StageDonutChart
-              title="My Sites Completion & Stage Mix"
-              subtitle="Click any segment to filter your site list"
-              badgeText="Live Progress"
-              centerValue={`${metrics.approved}/${metrics.total}`}
-              centerLabel="Sites Done"
-              segments={[
-                {
-                  label: "Done (Approved)",
-                  value: metrics.approved,
-                  color: "#121214",
-                  onClick: () => setStageFilter("APPROVED"),
-                },
-                {
-                  label: "In Discussion",
-                  value: metrics.inDiscussion,
-                  color: "#FF5800",
-                  onClick: () => setStageFilter("IN_DISCUSSION"),
-                },
-                {
-                  label: "Pending Review",
-                  value: metrics.pending,
-                  color: "#FFAC80",
-                  onClick: () => setStageFilter("PENDING"),
-                },
-                {
-                  label: "Rejected",
-                  value: metrics.rejected,
-                  color: "#424242",
-                  onClick: () => setStageFilter("REJECTED"),
-                },
-              ]}
+              title={
+                cases.length === 0 && portalTrackRecord
+                  ? "Portal Deal Track Record (All Managed Sites)"
+                  : "My Sites Completion & Stage Mix"
+              }
+              subtitle={
+                cases.length === 0 && portalTrackRecord
+                  ? "Live deal outcomes across Rental Portal"
+                  : "Click any segment to filter your site list"
+              }
+              badgeText={cases.length === 0 ? "Verified History" : "Live Progress"}
+              centerValue={
+                cases.length === 0 && portalTrackRecord
+                  ? `${portalTrackRecord.totalApprovedDeals}/${portalTrackRecord.totalSitesManaged}`
+                  : `${metrics.approved}/${metrics.total}`
+              }
+              centerLabel={cases.length === 0 ? "Deals Approved" : "Sites Done"}
+              segments={
+                cases.length === 0 && portalTrackRecord
+                  ? [
+                      {
+                        label: "Deals Approved",
+                        value: portalTrackRecord.totalApprovedDeals,
+                        color: "#FF5800",
+                      },
+                      {
+                        label: "Active / In Progress",
+                        value: Math.max(
+                          0,
+                          portalTrackRecord.totalSitesManaged -
+                            portalTrackRecord.totalApprovedDeals
+                        ),
+                        color: "#121214",
+                      },
+                    ]
+                  : [
+                      {
+                        label: "Done (Approved)",
+                        value: metrics.approved,
+                        color: "#121214",
+                        onClick: () => setStageFilter("APPROVED"),
+                      },
+                      {
+                        label: "In Discussion",
+                        value: metrics.inDiscussion,
+                        color: "#FF5800",
+                        onClick: () => setStageFilter("IN_DISCUSSION"),
+                      },
+                      {
+                        label: "Pending Review",
+                        value: metrics.pending,
+                        color: "#FFAC80",
+                        onClick: () => setStageFilter("PENDING"),
+                      },
+                      {
+                        label: "Rejected",
+                        value: metrics.rejected,
+                        color: "#424242",
+                        onClick: () => setStageFilter("REJECTED"),
+                      },
+                    ]
+              }
             />
 
             <StageDonutChart
-              title="Portfolio Rent vs Savings Ratio"
+              title={
+                cases.length === 0 && portalTrackRecord
+                  ? "Past Benchmark Savings Impact"
+                  : "Portfolio Rent vs Savings Ratio"
+              }
               subtitle="Monthly & annual cost impact"
               badgeText="Financial View"
-              centerValue={`₹${Math.round(metrics.monthlySaved / 1000)}k`}
+              centerValue={
+                cases.length === 0 && portalTrackRecord
+                  ? `₹${Math.round(portalTrackRecord.totalMonthlySaved / 1000)}k`
+                  : `₹${Math.round(metrics.monthlySaved / 1000)}k`
+              }
               centerLabel="Saved / mo"
-              segments={[
-                {
-                  label: "Monthly Savings Secured",
-                  value: Math.max(1, metrics.monthlySaved),
-                  displayValue: `₹${metrics.monthlySaved.toLocaleString("en-IN")}`,
-                  color: "#FF5800",
-                },
-                {
-                  label: "Current Monthly Obligation",
-                  value: Math.max(1, metrics.afterNegotiatedRent),
-                  displayValue: `₹${metrics.afterNegotiatedRent.toLocaleString("en-IN")}`,
-                  color: "#FFAC80",
-                },
-                {
-                  label: "Target Monthly Obligation",
-                  value: Math.max(1, metrics.targetPortfolioRent),
-                  displayValue: `₹${metrics.targetPortfolioRent.toLocaleString("en-IN")}`,
-                  color: "#121214",
-                },
-              ]}
+              segments={
+                cases.length === 0 && portalTrackRecord
+                  ? [
+                      {
+                        label: "Verified Monthly Savings",
+                        value: Math.max(1, portalTrackRecord.totalMonthlySaved),
+                        displayValue: `₹${portalTrackRecord.totalMonthlySaved.toLocaleString("en-IN")}`,
+                        color: "#FF5800",
+                      },
+                      {
+                        label: "Benchmark Revised Rent",
+                        value: Math.max(
+                          1,
+                          portalTrackRecord.recentBenchmarks.reduce(
+                            (s, b) => s + b.afterRent,
+                            0
+                          )
+                        ),
+                        displayValue: `₹${portalTrackRecord.recentBenchmarks
+                          .reduce((s, b) => s + b.afterRent, 0)
+                          .toLocaleString("en-IN")}`,
+                        color: "#121214",
+                      },
+                    ]
+                  : [
+                      {
+                        label: "Monthly Savings Secured",
+                        value: Math.max(1, metrics.monthlySaved),
+                        displayValue: `₹${metrics.monthlySaved.toLocaleString("en-IN")}`,
+                        color: "#FF5800",
+                      },
+                      {
+                        label: "Current Monthly Obligation",
+                        value: Math.max(1, metrics.afterNegotiatedRent),
+                        displayValue: `₹${metrics.afterNegotiatedRent.toLocaleString("en-IN")}`,
+                        color: "#FFAC80",
+                      },
+                      {
+                        label: "Target Monthly Obligation",
+                        value: Math.max(1, metrics.targetPortfolioRent),
+                        displayValue: `₹${metrics.targetPortfolioRent.toLocaleString("en-IN")}`,
+                        color: "#121214",
+                      },
+                    ]
+              }
             />
           </div>
 

@@ -35,7 +35,12 @@ import {
 } from "@/components/FieldNegotiatorView";
 import { AccountsBillsView } from "@/components/AccountsBillsView";
 import { ClientPortalView, ClientTab } from "@/components/ClientPortalView";
-import { AutoBill, NegotiationCase, PublicUser } from "@/types/portal";
+import {
+  AutoBill,
+  NegotiationCase,
+  PortalTrackRecord,
+  PublicUser,
+} from "@/types/portal";
 
 interface PortalPayload {
   user: PublicUser;
@@ -43,6 +48,7 @@ interface PortalPayload {
   bills: AutoBill[];
   vendors: PublicUser[];
   users: PublicUser[];
+  portalTrackRecord?: PortalTrackRecord;
 }
 
 export default function HomePage() {
@@ -721,6 +727,7 @@ export default function HomePage() {
               tab={clientTab}
               onChangeTab={setClientTab}
               cases={data.cases}
+              portalTrackRecord={data.portalTrackRecord}
               onRefresh={loadData}
             />
           ) : user.role === "VENDOR" ? (
