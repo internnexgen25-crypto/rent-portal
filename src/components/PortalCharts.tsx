@@ -7,11 +7,18 @@ import {
   CheckCircle2,
   Clock,
   FileCheck2,
+  Flame,
   Plus,
   XCircle,
 } from "lucide-react";
 import { NegotiationCase } from "@/types/portal";
 import { extractLeaseDatesFromNotes } from "@/lib/leaseClassifier";
+import {
+  CaseSlaStatus,
+  HeatTier,
+  MonthlyCohortPoint,
+  VendorSummaryRow,
+} from "@/lib/sla";
 
 export interface DonutSegment {
   label: string;
@@ -1005,6 +1012,372 @@ export function ClientStatusTimelineChart({
               })}
             </div>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Monthly Total Sites vs Completed Sites Chart (Highlights This Month) */
+export function MonthlySitesCompletionChart({
+  title = "This Month & Monthly Total vs Completed Sites",
+  cohorts,
+}: {
+  title?: string;
+  cohorts: MonthlyCohortPoint[];
+}) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const current = cohorts[cohorts.length - 1] || {
+    label: "This Month",
+    totalSites: 0,
+    completedSites: 0,
+    inProgressSites: 0,
+  };
+  const maxCount = Math.max(2, ...cohorts.map((c) => c.totalSites));
+  const curPct =
+    current.totalSites > 0
+      ? Math.round((current.completedSites / current.totalSites) * 100)
+      : 0;
+
+  return (
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
+          <p className="text-[11px] text-[#424242] mt-0.5">
+            This Month:{" "}
+            <strong className="text-[#121214]">
+              {current.totalSites} Total
+            </strong>{" "}
+            •{" "}
+            <strong className="text-[#FF5800]">
+              {current.completedSites} Completed ({curPct}%)
+            </strong>
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3 text-[11px] font-semibold text-[#424242]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#121214]" />
+            Total Sites
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#FF5800]" />
+            Completed
+          </span>
+        </div>
+      </div>
+
+      <div className="relative flex-1 min-h-[180px] flex items-end justify-around gap-3 pt-6 pb-2 border-b border-[#E5E7EB]">
+        {cohorts.map((m, idx) => {
+          const totalH =
+            m.totalSites > 0
+              ? Math.max(12, Math.round((m.totalSites / maxCount) * 135))
+              : 4;
+          const doneH =
+            m.completedSites > 0
+              ? Math.max(10, Math.round((m.completedSites / maxCount) * 135))
+              : 4;
+          return (
+            <div
+              key={m.monthKey}
+              onMouseEnter={() => setHoveredIdx(idx)}
+              onMouseLeave={() => setHoveredIdx(null)}
+              className={`relative flex-1 max-w-[74px] flex flex-col items-center gap-1.5 rounded-xl p-1.5 transition ${
+                m.isCurrentMonth ? "bg-[#FFF3ED]/70 ring-1 ring-[#FFAC80]" : ""
+              }`}
+            >
+              {hoveredIdx === idx && (
+                <div className="absolute -top-2 z-20 -translate-y-full rounded-lg bg-[#121214] text-white px-2.5 py-1.5 text-[10px] shadow-lg whitespace-nowrap pointer-events-none">
+                  <div className="font-bold text-[#FFAC80]">{m.label}</div>
+                  <div>Total Sites: {m.totalSites}</div>
+                  <div>Completed: {m.completedSites}</div>
+                  <div>In Progress: {m.inProgressSites}</div>
+                </div>
+              )}
+
+              <div className="h-[138px] flex items-end justify-center gap-1.5 w-full">
+                <div
+                  style={{ height: `${totalH}px` }}
+                  className="w-3 sm:w-4 rounded-t-md bg-[#121214] transition-all duration-300"
+                />
+                <div
+                  style={{ height: `${doneH}px` }}
+                  className="w-3 sm:w-4 rounded-t-md bg-[#FF5800] transition-all duration-300"
+                />
+              </div>
+              <span className="text-[10px] font-mono font-bold text-[#121214] truncate">
+                {m.label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* Per-Vendor Assigned vs In Progress vs Completed Grouped Columns */
+export function VendorWorkloadChart({
+  title = "Per-Vendor Workload & Completion",
+  vendorRows,
+}: {
+  title?: string;
+  vendorRows: VendorSummaryRow[];
+}) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const display = vendorRows.slice(0, 6);
+  const maxVal = Math.max(2, ...display.map((v) => v.totalAssigned));
+
+  return (
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
+        <div className="flex items-center gap-3 text-[11px] font-semibold text-[#424242]">
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#121214]" />
+            Assigned
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#FFAC80]" />
+            In Progress
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#FF5800]" />
+            Completed
+          </span>
+        </div>
+      </div>
+
+      {display.length === 0 ? (
+        <div className="min-h-[175px] rounded-xl bg-[#F8F9FA] border border-dashed border-[#E5E7EB] flex items-center justify-center text-xs text-[#424242]">
+          Assign vendors to compare store load &amp; completions.
+        </div>
+      ) : (
+        <div className="relative flex-1 min-h-[180px] flex items-end justify-around gap-3 pt-6 pb-2 border-b border-[#E5E7EB]">
+          {display.map((v, idx) => {
+            const assignedH = Math.max(
+              8,
+              Math.round((v.totalAssigned / maxVal) * 135)
+            );
+            const progH =
+              v.inProgress > 0
+                ? Math.max(8, Math.round((v.inProgress / maxVal) * 135))
+                : 4;
+            const doneH =
+              v.completed > 0
+                ? Math.max(8, Math.round((v.completed / maxVal) * 135))
+                : 4;
+            return (
+              <div
+                key={v.vendorId}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                onMouseLeave={() => setHoveredIdx(null)}
+                className="relative flex-1 max-w-[88px] flex flex-col items-center gap-1.5"
+              >
+                {hoveredIdx === idx && (
+                  <div className="absolute -top-2 z-20 -translate-y-full rounded-lg bg-[#121214] text-white px-2.5 py-1.5 text-[10px] shadow-lg whitespace-nowrap pointer-events-none">
+                    <div className="font-bold text-[#FFAC80]">
+                      {v.vendorName}
+                    </div>
+                    <div>Assigned: {v.totalAssigned}</div>
+                    <div>In Progress: {v.inProgress}</div>
+                    <div>Completed: {v.completed}</div>
+                    <div>Monthly Saved: ₹{v.monthlySaved.toLocaleString("en-IN")}</div>
+                  </div>
+                )}
+
+                <div className="h-[138px] flex items-end justify-center gap-1 w-full">
+                  <div
+                    style={{ height: `${assignedH}px` }}
+                    className="w-2.5 sm:w-3 rounded-t-md bg-[#121214]"
+                  />
+                  <div
+                    style={{ height: `${progH}px` }}
+                    className="w-2.5 sm:w-3 rounded-t-md bg-[#FFAC80]"
+                  />
+                  <div
+                    style={{ height: `${doneH}px` }}
+                    className="w-2.5 sm:w-3 rounded-t-md bg-[#FF5800]"
+                  />
+                </div>
+                <span className="text-[10px] font-bold text-[#121214] truncate max-w-full">
+                  {v.vendorName.split(" ")[0]}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Admin SLA Heat Map Matrix (48h -> In Discussion | 7-8d -> Approve/Reject) */
+const HEAT_STYLE_MAP: Record<
+  HeatTier,
+  { card: string; badge: string; dot: string; label: string }
+> = {
+  CRITICAL: {
+    card: "bg-red-50/90 border-red-300 hover:border-red-500",
+    badge: "bg-red-600 text-white",
+    dot: "bg-red-600",
+    label: "Critical Breach",
+  },
+  HOT: {
+    card: "bg-[#FFF3ED] border-[#FF5800]/60 hover:border-[#FF5800]",
+    badge: "bg-[#FF5800] text-white",
+    dot: "bg-[#FF5800]",
+    label: "Hot / Due Window",
+  },
+  WARM: {
+    card: "bg-amber-50/85 border-amber-300 hover:border-amber-500",
+    badge: "bg-amber-500 text-white",
+    dot: "bg-amber-500",
+    label: "Warm (Watch)",
+  },
+  COOL: {
+    card: "bg-emerald-50/80 border-emerald-200 hover:border-emerald-400",
+    badge: "bg-emerald-600 text-white",
+    dot: "bg-emerald-600",
+    label: "Cool (On Track)",
+  },
+  CLOSED: {
+    card: "bg-[#F8F9FA] border-[#E5E7EB] hover:border-[#121214]",
+    badge: "bg-[#121214] text-white",
+    dot: "bg-[#121214]",
+    label: "Closed",
+  },
+};
+
+export function AdminSlaHeatmap({
+  slaItems,
+  onInspectSite,
+}: {
+  slaItems: CaseSlaStatus[];
+  onInspectSite?: (caseId: string) => void;
+}) {
+  const [tierFilter, setTierFilter] = useState<"ALL" | HeatTier>("ALL");
+
+  const sorted = [...slaItems].sort((a, b) => b.heatScore - a.heatScore);
+  const filtered =
+    tierFilter === "ALL"
+      ? sorted
+      : sorted.filter((s) => s.heatTier === tierFilter);
+
+  const counts = {
+    CRITICAL: slaItems.filter((s) => s.heatTier === "CRITICAL").length,
+    HOT: slaItems.filter((s) => s.heatTier === "HOT").length,
+    WARM: slaItems.filter((s) => s.heatTier === "WARM").length,
+    COOL: slaItems.filter((s) => s.heatTier === "COOL").length,
+    CLOSED: slaItems.filter((s) => s.heatTier === "CLOSED").length,
+  };
+
+  return (
+    <div className="rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 space-y-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#FF5800]">
+            <Flame className="w-3.5 h-3.5" />
+            Live Vendor SLA Heat Map
+          </div>
+          <h3 className="text-sm font-extrabold text-[#121214] mt-0.5">
+            48h Move-to-Discussion &amp; 7–8 Day Closure Heat Monitor
+          </h3>
+          <p className="text-[11px] text-[#424242]">
+            Vendors must mark sites In Discussion within 48 hrs of assignment,
+            and close (Approved / Rejected) within 7–8 days.
+          </p>
+        </div>
+
+        {/* Heat Tier Filter Chips */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+          <button
+            type="button"
+            onClick={() => setTierFilter("ALL")}
+            className={`px-2.5 py-1 rounded-lg border transition ${
+              tierFilter === "ALL"
+                ? "bg-[#121214] text-white border-[#121214]"
+                : "bg-[#F8F9FA] text-[#424242] border-[#E5E7EB]"
+            }`}
+          >
+            All ({slaItems.length})
+          </button>
+          {(["CRITICAL", "HOT", "WARM", "COOL", "CLOSED"] as const).map(
+            (tier) => {
+              const cfg = HEAT_STYLE_MAP[tier];
+              return (
+                <button
+                  key={tier}
+                  type="button"
+                  onClick={() => setTierFilter(tier)}
+                  className={`px-2.5 py-1 rounded-lg border inline-flex items-center gap-1.5 transition ${
+                    tierFilter === tier
+                      ? `${cfg.badge} border-transparent`
+                      : "bg-white text-[#424242] border-[#E5E7EB] hover:border-[#121214]"
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${cfg.dot}`} />
+                  {cfg.label} ({counts[tier]})
+                </button>
+              );
+            }
+          )}
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="rounded-xl bg-[#F8F9FA] border border-dashed border-[#E5E7EB] p-6 text-center text-xs text-[#424242]">
+          No sites in this heat tier.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          {filtered.map((item) => {
+            const st = HEAT_STYLE_MAP[item.heatTier];
+            return (
+              <button
+                key={item.caseId}
+                type="button"
+                onClick={() => onInspectSite?.(item.caseId)}
+                className={`text-left rounded-xl border p-3.5 transition space-y-2 ${st.card}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] font-extrabold text-[#121214]">
+                    {item.propertyCode}
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[9.5px] font-extrabold uppercase ${st.badge}`}
+                  >
+                    {item.heatLabel}
+                  </span>
+                </div>
+
+                <div className="text-xs font-bold text-[#121214] truncate">
+                  {item.clientName}
+                </div>
+
+                <div className="flex items-center justify-between text-[10.5px] text-[#424242]">
+                  <span className="truncate font-semibold">
+                    {item.assignedNegotiator}
+                  </span>
+                  <span className="font-mono font-bold text-[#121214] shrink-0">
+                    {item.stage.replace(/_/g, " ")}
+                  </span>
+                </div>
+
+                <div className="pt-1.5 border-t border-black/10 flex items-center justify-between text-[10px] font-mono">
+                  <span className="text-[#424242]">{item.slaWindowLabel}</span>
+                  <span
+                    className={`font-extrabold ${
+                      item.isBreached ? "text-red-700" : "text-[#121214]"
+                    }`}
+                  >
+                    {item.remainingLabel}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

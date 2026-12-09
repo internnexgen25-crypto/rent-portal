@@ -42,11 +42,13 @@ import {
 } from "./StatusBadge";
 import {
   MiniRingKpiCard,
+  MonthlySitesCompletionChart,
   SavingsTrendAreaChart,
   SignalActionKpiCard,
   StageDonutChart,
   VerticalRentColumnChart,
 } from "./PortalCharts";
+import { buildMonthlyCohorts, evaluateCaseSla } from "@/lib/sla";
 import { AgreementDraftModal } from "./AgreementDraftModal";
 
 export type VendorPage = "overview" | "stores" | "call-sheet" | "history";
@@ -215,7 +217,7 @@ export function FieldNegotiatorView({
     const outgoingCalls = allCalls.filter((l) => l.direction === "OUTGOING").length;
     const rentComparisonItems = [...cases]
       .sort((a, b) => (a.stage === "APPROVED" ? -1 : 1) - (b.stage === "APPROVED" ? -1 : 1))
-      .slice(0, 6)
+      .slice(0, 12)
       .map((c) => ({
         id: c.id,
         code: c.propertyCode,
@@ -226,11 +228,26 @@ export function FieldNegotiatorView({
         isApproved: c.stage === "APPROVED",
       }));
 
+    const nowMs = Date.now();
+    const slaItems = cases.map((c) => evaluateCaseSla(c, nowMs));
+    const monthlyCohorts = buildMonthlyCohorts(cases, nowMs);
+    const currentCohort = monthlyCohorts[monthlyCohorts.length - 1] || {
+      totalSites: 0,
+      completedSites: 0,
+      inProgressSites: 0,
+    };
+    const inProgressCount = assignedCount + discussionCount;
+    const criticalSlaCount = slaItems.filter((s) => s.heatTier === "CRITICAL").length;
+    const hotSlaCount = slaItems.filter((s) => s.heatTier === "HOT").length;
+    const warmSlaCount = slaItems.filter((s) => s.heatTier === "WARM").length;
+    const coolSlaCount = slaItems.filter((s) => s.heatTier === "COOL").length;
+
     return {
       activeCount,
       lockedCount,
       assignedCount,
       discussionCount,
+      inProgressCount,
       approvedCount: approvedCases.length,
       rejectedCount,
       totalPortfolioRent,
@@ -246,6 +263,14 @@ export function FieldNegotiatorView({
       rentComparisonItems,
       allAudits,
       avgApprovedPct,
+      slaItems,
+      monthlyCohorts,
+      thisMonthTotal: currentCohort.totalSites,
+      thisMonthCompleted: currentCohort.completedSites,
+      criticalSlaCount,
+      hotSlaCount,
+      warmSlaCount,
+      coolSlaCount,
     };
   }, [cases]);
 
@@ -706,11 +731,12 @@ export function FieldNegotiatorView({
       {/* ==================== PAGE 1: VENDOR OVERVIEW ==================== */}
       {page === "overview" && (
         <div className="space-y-5">
-          {/* Row 1: 3 Mini Ring Cards + 1 Signal Action Card */}
+          {/* Row 1: Assigned, Completed & In Progress, This Month Sites, Monthly Savings CTA */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
             <MiniRingKpiCard
               metric={`${cases.length}`}
               title="Assigned Sites"
+              subtitle={`${metrics.inProgressCount} In Progress • ${metrics.approvedCount} Completed`}
               ringValue={`${metrics.activeCount}`}
               ringPercent={
                 cases.length > 0
@@ -720,35 +746,39 @@ export function FieldNegotiatorView({
               ringColor="#FF5800"
               ringTrackColor="#FFAC80"
               legends={[
-                { label: `UNLOCKED (${metrics.activeCount})`, color: "#FF5800" },
-                { label: `LOCKED (${metrics.lockedCount})`, color: "#FFAC80" },
+                { label: `IN PROGRESS (${metrics.inProgressCount})`, color: "#FF5800" },
+                { label: `COMPLETED (${metrics.approvedCount})`, color: "#121214" },
               ]}
               onAddClick={() => onChangePage("stores")}
             />
 
             <MiniRingKpiCard
-              metric={`${metrics.approvedCount}`}
-              title="Approved"
-              subtitle={`Avg ${metrics.avgApprovedPct}%`}
-              ringValue={`${metrics.approvedCount}`}
+              metric={`${metrics.thisMonthCompleted}/${metrics.thisMonthTotal}`}
+              title="This Month Done"
+              subtitle={`Total ${metrics.approvedCount} Completed • Avg ${metrics.avgApprovedPct}% cut`}
+              ringValue={
+                metrics.thisMonthTotal > 0
+                  ? `${Math.round((metrics.thisMonthCompleted / metrics.thisMonthTotal) * 100)}%`
+                  : "0%"
+              }
               ringPercent={
-                cases.length > 0
-                  ? Math.round((metrics.approvedCount / cases.length) * 100)
+                metrics.thisMonthTotal > 0
+                  ? Math.round((metrics.thisMonthCompleted / metrics.thisMonthTotal) * 100)
                   : 0
               }
               ringColor="#121214"
-              ringTrackColor="#E5E7EB"
+              ringTrackColor="#FFAC80"
               legends={[
-                { label: `APPROVED (${metrics.approvedCount})`, color: "#121214" },
-                { label: `IN DISCUSSION (${metrics.discussionCount})`, color: "#FF5800" },
+                { label: `COMPLETED (${metrics.thisMonthCompleted})`, color: "#FF5800" },
+                { label: `THIS MONTH TOTAL (${metrics.thisMonthTotal})`, color: "#121214" },
               ]}
               onAddClick={() => onChangePage("stores")}
             />
 
             <MiniRingKpiCard
               metric={`${metrics.allCalls.length}`}
-              title="Calls"
-              subtitle={formatDuration(metrics.totalTalkSec)}
+              title="Calls & SLA"
+              subtitle={`${metrics.criticalSlaCount + metrics.hotSlaCount} SLA Priority • ${formatDuration(metrics.totalTalkSec)}`}
               ringValue={`${metrics.attendedCalls}`}
               ringPercent={
                 metrics.allCalls.length > 0
@@ -763,7 +793,7 @@ export function FieldNegotiatorView({
               legends={[
                 { label: `ATTENDED (${metrics.attendedCalls})`, color: "#FF5800" },
                 { label: `MISSED (${metrics.missedCalls})`, color: "#121214" },
-                { label: `OUTGOING (${metrics.outgoingCalls})`, color: "#FFAC80" },
+                { label: `SLA BREACH/HOT (${metrics.criticalSlaCount + metrics.hotSlaCount})`, color: "#DC2626" },
               ]}
               onAddClick={() => onChangePage("call-sheet")}
             />
@@ -778,12 +808,39 @@ export function FieldNegotiatorView({
             />
           </div>
 
+          {/* Vendor SLA Deadlines Bar (48h Discussion & 7-8d Closure) */}
+          <div className="rounded-xl bg-[#121214] text-white p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
+                Vendor Negotiation SLA Rules
+              </div>
+              <div className="text-xs font-semibold text-white/90">
+                1) Move newly assigned sites to <strong className="text-[#FF5800]">In Discussion within 48 hrs</strong> • 2) Close deals (<strong className="text-emerald-400">Approved / Rejected</strong>) within <strong className="text-[#FFAC80]">7–8 days</strong>.
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold shrink-0">
+              {metrics.criticalSlaCount > 0 && (
+                <span className="rounded-full bg-red-600 text-white px-3 py-1">
+                  {metrics.criticalSlaCount} Overdue
+                </span>
+              )}
+              {metrics.hotSlaCount > 0 && (
+                <span className="rounded-full bg-[#FF5800] text-white px-3 py-1">
+                  {metrics.hotSlaCount} Due Now
+                </span>
+              )}
+              <span className="rounded-full bg-white/10 text-white px-3 py-1">
+                {metrics.coolSlaCount} On Track
+              </span>
+            </div>
+          </div>
+
           {/* Row 2: Vertical Before vs After Rent Columns (7) + Reduction Trend (5) */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
             <div className="xl:col-span-7">
               <VerticalRentColumnChart
                 title="Before vs Negotiated Rent"
-                badgeText={`${cases.length} Stores Tracked`}
+                badgeText={`${cases.length} Assigned Stores`}
                 items={metrics.rentComparisonItems}
                 emptyText="Assign or unlock stores to compare before vs negotiated rents."
               />
@@ -805,35 +862,45 @@ export function FieldNegotiatorView({
             </div>
           </div>
 
-          {/* Row 3: Two Equal Donut Cards */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-            <StageDonutChart
-              title="Assigned Sites Progress"
-              subtitle="Completion mix across your assigned portfolio"
-              badgeText={`${cases.length} Total`}
-              centerValue={`${metrics.approvedCount}/${cases.length}`}
-              centerLabel="Sites Done"
-              segments={[
-                { label: "Approved", value: metrics.approvedCount, color: "#FF5800" },
-                { label: "In Discussion", value: metrics.discussionCount, color: "#FFAC80" },
-                { label: "Assigned", value: metrics.assignedCount, color: "#121214" },
-                { label: "Rejected", value: metrics.rejectedCount, color: "#9CA3AF" },
-              ]}
-            />
+          {/* Row 3: 3-Chart Row (Monthly Total vs Completed + Progress Donut + SLA & Calls Donut) */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <div className="xl:col-span-5">
+              <MonthlySitesCompletionChart
+                title="This Month Total vs Completed Sites"
+                cohorts={metrics.monthlyCohorts}
+              />
+            </div>
 
-            <StageDonutChart
-              title="Call & Activity Mix"
-              subtitle={`Total talk duration: ${formatDuration(metrics.totalTalkSec)}`}
-              badgeText={`${metrics.allCalls.length} Logs`}
-              centerValue={`${metrics.attendedCalls}`}
-              centerLabel="Attended"
-              segments={[
-                { label: "Attended Calls", value: metrics.attendedCalls, color: "#FF5800" },
-                { label: "Missed Calls", value: metrics.missedCalls, color: "#121214" },
-                { label: "Outgoing Calls", value: metrics.outgoingCalls, color: "#FFAC80" },
-                { label: "Incoming Calls", value: metrics.incomingCalls, color: "#424242" },
-              ]}
-            />
+            <div className="xl:col-span-3">
+              <StageDonutChart
+                title="Assigned Breakdown"
+                badgeText={`${cases.length} Sites`}
+                centerValue={`${metrics.approvedCount}/${cases.length}`}
+                centerLabel="Completed"
+                segments={[
+                  { label: "Completed", value: metrics.approvedCount, color: "#FF5800" },
+                  { label: "In Progress", value: metrics.discussionCount, color: "#FFAC80" },
+                  { label: "Pending 48h", value: metrics.assignedCount, color: "#121214" },
+                  { label: "Rejected", value: metrics.rejectedCount, color: "#9CA3AF" },
+                ]}
+              />
+            </div>
+
+            <div className="xl:col-span-4">
+              <StageDonutChart
+                title="SLA & Call Health"
+                subtitle={`Talk time: ${formatDuration(metrics.totalTalkSec)}`}
+                badgeText={`${metrics.allCalls.length} Calls`}
+                centerValue={`${metrics.criticalSlaCount + metrics.hotSlaCount}`}
+                centerLabel="SLA Action"
+                segments={[
+                  { label: "Cool / On Track", value: metrics.coolSlaCount, color: "#059669" },
+                  { label: "Warm / Hot Due", value: metrics.warmSlaCount + metrics.hotSlaCount, color: "#FF5800" },
+                  { label: "Overdue (>48h / >8d)", value: metrics.criticalSlaCount, color: "#DC2626" },
+                  { label: "Attended Calls", value: metrics.attendedCalls, color: "#121214" },
+                ]}
+              />
+            </div>
           </div>
 
           {/* Quick Actions Cards */}
@@ -1054,9 +1121,24 @@ export function FieldNegotiatorView({
                       </div>
                       <div className="mt-2.5 flex items-center justify-between pt-2 border-t border-[#F3F4F6]">
                         <VendorAccessBadge status={c.vendorAccessStatus} />
-                        <span className="text-[11px] font-mono text-gray-500">
-                          {c.callLogs.length} calls
-                        </span>
+                        {(() => {
+                          const sla = evaluateCaseSla(c);
+                          return (
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                sla.heatTier === "CRITICAL"
+                                  ? "bg-red-100 text-red-700"
+                                  : sla.heatTier === "HOT"
+                                  ? "bg-[#FFF3ED] text-[#FF5800]"
+                                  : sla.heatTier === "WARM"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-[#F4F5F7] text-[#424242]"
+                              }`}
+                            >
+                              {sla.remainingLabel}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </button>
                   );

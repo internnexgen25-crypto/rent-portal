@@ -30,12 +30,20 @@ import {
 } from "lucide-react";
 import { formatDuration } from "@/lib/phone";
 import {
+  AdminSlaHeatmap,
   MiniRingKpiCard,
+  MonthlySitesCompletionChart,
   SavingsTrendAreaChart,
   SignalActionKpiCard,
   StageDonutChart,
+  VendorWorkloadChart,
   VerticalRentColumnChart,
 } from "./PortalCharts";
+import {
+  buildMonthlyCohorts,
+  buildVendorSummaries,
+  evaluateCaseSla,
+} from "@/lib/sla";
 import {
   NegotiationCase,
   AutoBill,
@@ -432,6 +440,14 @@ export function AdminDashboard({
       rentComparisonItems,
     };
   }, [cases, vendors, clients, bills]);
+
+  const slaAnalytics = useMemo(() => {
+    const nowMs = Date.now();
+    const vendorRows = buildVendorSummaries(cases, vendors, nowMs);
+    const monthlyCohorts = buildMonthlyCohorts(cases, nowMs);
+    const slaItems = cases.map((c) => evaluateCaseSla(c, nowMs));
+    return { vendorRows, monthlyCohorts, slaItems };
+  }, [cases, vendors]);
 
   const filteredCases = useMemo(() => {
     return cases.filter((c) => {
@@ -966,6 +982,99 @@ export function AdminDashboard({
             />
           </div>
 
+          {/* VENDOR ACCOUNTABILITY SCORECARD (EVERY VENDOR: ASSIGNED, COMPLETED, IN PROGRESS & HEAT) */}
+          <div className="rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#121214]">
+                  Vendor Performance &amp; SLA Queue Breakdown
+                </h2>
+                <p className="text-[11px] text-[#424242]">
+                  Assigned, Completed, In Progress, This Month output &amp; 48h/7–8d SLA heat per vendor
+                </p>
+              </div>
+              <span className="rounded-lg bg-[#FFF3ED] border border-[#FFAC80] text-[#C2410C] px-2.5 py-1 text-[10.5px] font-bold">
+                SLA: 48h → Discussion | 7–8d → Close
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {slaAnalytics.vendorRows.map((v) => {
+                const activePending = v.inProgress + v.pendingAssignAction;
+                return (
+                  <div
+                    key={v.vendorId}
+                    className="rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-[#121214] text-[#FFAC80] flex items-center justify-center text-[11px] font-extrabold shrink-0">
+                          {v.vendorName.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-[#121214] truncate">
+                            {v.vendorName}
+                          </div>
+                          <div className="text-[10px] text-[#424242] truncate">
+                            This Month: {v.thisMonthCompleted}/{v.thisMonthTotal} done
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-mono text-xs font-extrabold text-[#FF5800] shrink-0">
+                        ₹{v.monthlySaved.toLocaleString("en-IN")}/mo
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1.5 text-center">
+                      <div className="rounded-lg bg-white border border-[#E5E7EB] p-1.5">
+                        <div className="text-sm font-extrabold text-[#121214] tabular-nums">
+                          {v.totalAssigned}
+                        </div>
+                        <div className="text-[9px] font-bold text-[#424242]">
+                          Assigned
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-[#FFF3ED] border border-[#FFAC80]/60 p-1.5">
+                        <div className="text-sm font-extrabold text-[#FF5800] tabular-nums">
+                          {activePending}
+                        </div>
+                        <div className="text-[9px] font-bold text-[#C2410C]">
+                          In Progress
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-1.5">
+                        <div className="text-sm font-extrabold text-emerald-700 tabular-nums">
+                          {v.completed}
+                        </div>
+                        <div className="text-[9px] font-bold text-emerald-700">
+                          Completed
+                        </div>
+                      </div>
+                      <div
+                        className={`rounded-lg border p-1.5 ${
+                          v.criticalCount > 0
+                            ? "bg-red-50 border-red-200 text-red-700"
+                            : v.warmOrHotCount > 0
+                            ? "bg-amber-50 border-amber-200 text-amber-800"
+                            : "bg-white border-[#E5E7EB] text-[#121214]"
+                        }`}
+                      >
+                        <div className="text-sm font-extrabold tabular-nums">
+                          {v.criticalCount > 0
+                            ? `${v.criticalCount} Hot`
+                            : v.warmOrHotCount > 0
+                            ? `${v.warmOrHotCount} Warm`
+                            : "OK"}
+                        </div>
+                        <div className="text-[9px] font-bold">SLA Heat</div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* ROW 2: VERTICAL COLUMN CHART (LEFT) + SMOOTH AREA TREND CHART (RIGHT) */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
             <div className="xl:col-span-7">
@@ -980,7 +1089,7 @@ export function AdminDashboard({
               <SavingsTrendAreaChart
                 title="Savings & Site Target Trajectory"
                 badgeText={`${analytics.approved}/${analytics.total} Done`}
-                points={cases.slice(0, 6).map((c) => {
+                points={cases.slice(0, 12).map((c) => {
                   const effRent = c.agreedRent ?? c.targetRent;
                   const diff = Math.max(0, c.currentRent - effRent);
                   return {
@@ -989,6 +1098,23 @@ export function AdminDashboard({
                     formatted: `₹${diff.toLocaleString("en-IN")}`,
                   };
                 })}
+              />
+            </div>
+          </div>
+
+          {/* ROW 2B: PER-VENDOR WORKLOAD CHART + THIS MONTH TOTAL VS COMPLETED SITES */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+            <div className="xl:col-span-6">
+              <VendorWorkloadChart
+                title="Vendor-Wise Assigned vs In Progress vs Completed"
+                vendorRows={slaAnalytics.vendorRows}
+              />
+            </div>
+
+            <div className="xl:col-span-6">
+              <MonthlySitesCompletionChart
+                title="This Month & Monthly Total vs Completed Sites"
+                cohorts={slaAnalytics.monthlyCohorts}
               />
             </div>
           </div>
@@ -1076,6 +1202,15 @@ export function AdminDashboard({
               ]}
             />
           </div>
+
+          {/* ROW 3B: ADMIN LIVE SLA HEATMAP (48H DISCUSSION & 7-8D CLOSURE) */}
+          <AdminSlaHeatmap
+            slaItems={slaAnalytics.slaItems}
+            onInspectSite={(caseId) => {
+              const target = cases.find((c) => c.id === caseId);
+              if (target) openInspect(target);
+            }}
+          />
 
           {/* ROW 4: TWO EQUAL COMPACT TABLES (CLIENT ACCOUNTS & SITES / PENDING AGREEMENTS) */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
