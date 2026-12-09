@@ -156,7 +156,7 @@ export function ClientPortalView({
 
     const rentComparisonItems = [...cases]
       .sort((a, b) => (a.stage === "APPROVED" ? -1 : 1) - (b.stage === "APPROVED" ? -1 : 1))
-      .slice(0, 6)
+      .slice(0, 12)
       .map((c) => ({
         id: c.id,
         code: c.propertyCode,
@@ -593,7 +593,7 @@ export function ClientPortalView({
               />
 
               <SignalActionKpiCard
-                eyebrow="Your portfolio starts at 0 sites. Upload Excel or add your first store."
+                eyebrow={`Signed in as ${user.email} (0 sites). Upload Excel or add your first store.`}
                 amount="0"
                 unit="My Sites"
                 ctaLabel="Add Store"
@@ -696,7 +696,7 @@ export function ClientPortalView({
                 formatted: `₹${b.monthlySaved.toLocaleString("en-IN")}/mo (${b.reductionPct}%)`,
               })
             );
-            const myPoints = cases.slice(0, 6).map((c) => {
+            const myPoints = cases.slice(0, 12).map((c) => {
               const eff = c.agreedRent ?? c.targetRent;
               const saved = Math.max(0, c.currentRent - eff);
               return {
@@ -925,11 +925,11 @@ export function ClientPortalView({
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  ["ALL", "All Sites"],
-                  ["PENDING", "Pending / Review"],
-                  ["IN_DISCUSSION", "In Discussion"],
-                  ["APPROVED", "Approved"],
-                  ["REJECTED", "Rejected"],
+                  ["ALL", `All Sites (${cases.length})`],
+                  ["PENDING", `Pending / Review (${metrics.pending})`],
+                  ["IN_DISCUSSION", `In Discussion (${metrics.inDiscussion})`],
+                  ["APPROVED", `Approved (${metrics.approved})`],
+                  ["REJECTED", `Rejected (${metrics.rejected})`],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -949,15 +949,15 @@ export function ClientPortalView({
             <div className="flex items-center gap-1.5">
               {(
                 [
-                  ["ALL", "All Tracks", "bg-[#121214] text-white border-[#121214]"],
+                  ["ALL", `All Tracks (${cases.length})`, "bg-[#121214] text-white border-[#121214]"],
                   [
                     "RENT_NEGOTIATION",
-                    "Rent Negotiation",
+                    `Rent Negotiation (${cases.filter((c) => c.caseTrack === "RENT_NEGOTIATION").length})`,
                     "bg-[#FF5800] text-white border-[#FF5800]",
                   ],
                   [
                     "LEASE_RENEWAL",
-                    "Lease Renewal",
+                    `Lease Renewal (${cases.filter((c) => c.caseTrack === "LEASE_RENEWAL").length})`,
                     "bg-[#2563EB] text-white border-[#2563EB]",
                   ],
                 ] as const
@@ -980,6 +980,25 @@ export function ClientPortalView({
               ))}
             </div>
           </div>
+
+          {(stageFilter !== "ALL" || trackFilter !== "ALL") && (
+            <div className="rounded-xl bg-[#FFF3ED] border border-[#FFAC80] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#121214]">
+                Showing <strong>{filteredCases.length}</strong> of{" "}
+                <strong>{cases.length}</strong> total sites (filter active).
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setStageFilter("ALL");
+                  setTrackFilter("ALL");
+                }}
+                className="rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white px-3 py-1 text-[11px] font-bold"
+              >
+                Show All {cases.length} Sites
+              </button>
+            </div>
+          )}
 
           {/* Site Cards List */}
           {filteredCases.length === 0 ? (

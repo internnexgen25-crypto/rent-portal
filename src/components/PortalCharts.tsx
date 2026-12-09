@@ -232,7 +232,7 @@ export function VerticalRentColumnChart({
   emptyText?: string;
 }) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const display = items.slice(0, 8);
+  const display = items.slice(0, 12);
   const maxVal = Math.max(
     10000,
     ...display.map((d) => Math.max(d.beforeRent, d.afterRent))
@@ -797,8 +797,8 @@ export function ClientStatusTimelineChart({
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
           {/* Left 7 Cols: Per-Store 5-Step Time Progression Bars */}
-          <div className="xl:col-span-7 space-y-2.5">
-            {cases.slice(0, 6).map((c) => {
+          <div className="xl:col-span-7 space-y-2.5 max-h-[430px] overflow-y-auto pr-1">
+            {cases.map((c) => {
               const isRenewal = c.caseTrack === "LEASE_RENEWAL";
               const accentHex = isRenewal ? "#2563EB" : "#FF5800";
               const softBg = isRenewal ? "bg-[#EFF6FF]" : "bg-[#FFF3ED]";
