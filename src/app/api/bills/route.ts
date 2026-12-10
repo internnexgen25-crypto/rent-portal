@@ -47,6 +47,12 @@ export async function POST(req: NextRequest) {
   if (!target) {
     return NextResponse.json({ error: "Store not found." }, { status: 404 });
   }
+  if (target.stage !== "APPROVED") {
+    return NextResponse.json(
+      { error: "Invoices can only be generated once a store reaches Approved stage." },
+      { status: 400 }
+    );
+  }
   if (target.bill) {
     return NextResponse.json(
       { error: "An invoice already exists for this store. Edit its rate instead." },

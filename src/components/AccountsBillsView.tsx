@@ -221,6 +221,34 @@ export function AccountsBillsView({
 
   return (
     <div className="space-y-4 animate-fade-up">
+      {/* ONE-SIGHT ACCOUNTS SUMMARY STRIP */}
+      <div className="rounded-2xl bg-gradient-to-r from-[#121214] via-[#1B1319] to-[#121214] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+        <div className="space-y-0.5">
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#FFAC80]">
+            One-Sight Settlement &amp; GST Billing Command
+          </div>
+          <div className="text-xs sm:text-sm font-bold text-white">
+            {approvedPortfolioCases.length} Approved Stores (₹
+            {totalMonthlySavingsSecured.toLocaleString("en-IN")}/mo saved) •{" "}
+            <span className="text-emerald-400">
+              {bills.length} Billed (₹{totalAllBilled.toLocaleString("en-IN")} incl. GST)
+            </span>{" "}
+            •{" "}
+            <span className="text-[#FFAC80]">
+              {approvedStoresWithoutInvoice.length} Unbilled Ready
+            </span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+          <span className="rounded-lg bg-white/10 px-2.5 py-1">
+            Paid: ₹{totalPaid.toLocaleString("en-IN")}
+          </span>
+          <span className="rounded-lg bg-[#FF5800] px-2.5 py-1">
+            Pending: ₹{totalPending.toLocaleString("en-IN")}
+          </span>
+        </div>
+      </div>
+
       {billError && (
         <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-bold text-red-700">
           {billError}
@@ -301,10 +329,11 @@ export function AccountsBillsView({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
         <div className="xl:col-span-5">
           <StageDonutChart
-            title="Invoice & Settlement Breakdown"
-            badgeText={`${bills.length} Bills`}
-            centerValue={`${paidBills.length}/${bills.length}`}
-            centerLabel="Paid Invoices"
+            title="Approved Store Billing Funnel"
+            subtitle={`1:1 coverage across ${approvedPortfolioCases.length} approved store(s)`}
+            badgeText={`${bills.length} Invoices`}
+            centerValue={`${paidBills.length}/${approvedPortfolioCases.length}`}
+            centerLabel="Settled Stores"
             segments={[
               { label: "Paid / Settled", value: paidBills.length, color: "#121214" },
               { label: "Approved (Awaiting Pay)", value: approvedBillsOnly.length, color: "#FF5800" },

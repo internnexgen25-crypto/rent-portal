@@ -820,14 +820,38 @@ export function FieldNegotiatorView({
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold shrink-0">
               {metrics.criticalSlaCount > 0 && (
-                <span className="rounded-full bg-red-600 text-white px-3 py-1">
-                  {metrics.criticalSlaCount} Overdue
-                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const firstUrgent = metrics.slaItems.find(
+                      (s) => s.heatTier === "CRITICAL"
+                    );
+                    if (firstUrgent) {
+                      setSelectedId(firstUrgent.caseId);
+                    }
+                    onChangePage("stores");
+                  }}
+                  className="rounded-full bg-red-600 hover:bg-red-700 text-white px-3 py-1 transition"
+                >
+                  {metrics.criticalSlaCount} Overdue — Open Queue →
+                </button>
               )}
               {metrics.hotSlaCount > 0 && (
-                <span className="rounded-full bg-[#FF5800] text-white px-3 py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const firstHot = metrics.slaItems.find(
+                      (s) => s.heatTier === "HOT"
+                    );
+                    if (firstHot) {
+                      setSelectedId(firstHot.caseId);
+                    }
+                    onChangePage("stores");
+                  }}
+                  className="rounded-full bg-[#FF5800] hover:bg-[#E04E00] text-white px-3 py-1 transition"
+                >
                   {metrics.hotSlaCount} Due Now
-                </span>
+                </button>
               )}
               <span className="rounded-full bg-white/10 text-white px-3 py-1">
                 {metrics.coolSlaCount} On Track
@@ -1241,6 +1265,9 @@ export function FieldNegotiatorView({
                       <span className="inline-flex items-center gap-1 font-mono">
                         <Calendar className="w-3.5 h-3.5 text-[#F15A24]" />
                         Live: {activeCase.liveDate || "—"}
+                        {activeCase.leaseEndDate
+                          ? ` → Ends: ${activeCase.leaseEndDate}`
+                          : ""}
                       </span>
                     </div>
                   </div>

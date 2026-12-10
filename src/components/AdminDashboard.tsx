@@ -27,15 +27,21 @@ import {
   FileCheck2,
   Send,
   Trash2,
+  AlertTriangle,
+  Sparkles,
 } from "lucide-react";
+import { parseSiteExcelBuffer } from "@/lib/siteExcel";
 import { formatDuration } from "@/lib/phone";
 import {
+  AdminDealPipelineFunnel,
   AdminSlaHeatmap,
+  HorizontalMetricChart,
   MiniRingKpiCard,
   MonthlySitesCompletionChart,
   SavingsTrendAreaChart,
   SignalActionKpiCard,
   StageDonutChart,
+  TrackComparisonCard,
   VendorWorkloadChart,
   VerticalRentColumnChart,
 } from "./PortalCharts";
@@ -89,17 +95,26 @@ interface AdminDashboardProps {
 interface ParsedExcelPreview {
   propertyCode: string;
   clientName: string;
+  premisesType?: string;
   clientCompany: string;
   clientEmail: string;
   landlordName: string;
+  landlordPan?: string;
+  landlordGstin?: string;
+  agreementRegNo?: string;
   area: string;
   propertyAddress: string;
   storePhone: string;
   landlordPhone: string;
   currentRent: number;
+  securityDeposit?: number;
   liveDate: string;
+  leaseEndDate?: string;
+  leaseTermMonths?: number;
   city: string;
   state: string;
+  pincode?: string;
+  wardZone?: string;
   carpetAreaSqFt?: number;
   notes?: string;
   targetRent: number;
@@ -240,6 +255,9 @@ export function AdminDashboard({
     const rejected = cases.filter((c) => c.stage === "REJECTED").length;
     const approvedCases = cases.filter((c) => c.stage === "APPROVED");
     const approved = approvedCases.length;
+    const lockedCount = cases.filter(
+      (c) => c.vendorAccessStatus !== "ACTIVE" && c.stage !== "APPROVED" && c.stage !== "REJECTED"
+    ).length;
     const activeForVendor = cases.filter(
       (c) => c.vendorAccessStatus === "ACTIVE"
     ).length;
@@ -249,25 +267,93 @@ export function AdminDashboard({
         acc + (c.stage === "APPROVED" && c.agreedRent ? c.agreedRent : c.currentRent),
       0
     );
+    const approvedBeforeRent = approvedCases.reduce(
+      (acc, c) => acc + c.currentRent,
+      0
+    );
+    const approvedRevisedRent = approvedCases.reduce(
+      (acc, c) => acc + (c.agreedRent ?? c.currentRent),
+      0
+    );
+    const pendingPoolRent = cases
+      .filter((c) => c.stage !== "APPROVED")
+      .reduce((acc, c) => acc + c.currentRent, 0);
     const targetPortfolioRent = cases.reduce((acc, c) => acc + c.targetRent, 0);
     const monthlySavings = approvedCases.reduce(
       (acc, c) =>
         acc + Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent)),
       0
     );
+    const projectedPipelineMonthly = cases
+      .filter(
+        (c) =>
+          c.stage === "NOT_ASSIGNED" ||
+          c.stage === "ASSIGNED" ||
+          c.stage === "IN_DISCUSSION"
+      )
+      .reduce((acc, c) => {
+        const refRent =
+          c.agreedRent && c.agreedRent < c.currentRent ? c.agreedRent : c.targetRent;
+        return acc + Math.max(0, c.currentRent - refRent);
+      }, 0);
     const annualSavings = monthlySavings * 12;
+    const weightedPortfolioReductionPct =
+      totalCurrentRent > 0
+        ? Number(((monthlySavings / totalCurrentRent) * 100).toFixed(1))
+        : 0;
     const avgApprovedPct =
       approved > 0
         ? Number(
             (
-              approvedCases.reduce(
-                (acc, c) => acc + (c.approvedPercent ?? 0),
-                0
-              ) / approved
+              approvedCases.reduce((acc, c) => {
+                const pctVal =
+                  c.approvedPercent ??
+                  (c.currentRent > 0 && c.agreedRent
+                    ? ((c.currentRent - c.agreedRent) / c.currentRent) * 100
+                    : 0);
+                return acc + pctVal;
+              }, 0) / approved
             ).toFixed(1)
           )
         : 0;
     const totalBilled = bills.reduce((acc, b) => acc + b.totalBillAmount, 0);
+    const pendingAgreementsCount = cases.filter(
+      (c) => c.agreementStatus === "PENDING_ADMIN"
+    ).length;
+    const approvedAwaitingDraftCount = cases.filter(
+      (c) => c.stage === "APPROVED" && c.agreementStatus === "NONE"
+    ).length;
+    const unbilledApprovedCount = cases.filter(
+      (c) => c.stage === "APPROVED" && !c.billId
+    ).length;
+
+    const negCases = cases.filter((c) => c.caseTrack === "RENT_NEGOTIATION");
+    const renCases = cases.filter((c) => c.caseTrack === "LEASE_RENEWAL");
+    const summarizeTrack = (list: NegotiationCase[]) => ({
+      count: list.length,
+      approved: list.filter((c) => c.stage === "APPROVED").length,
+      beforeRent: list.reduce((s, c) => s + c.currentRent, 0),
+      savedMonthly: list
+        .filter((c) => c.stage === "APPROVED")
+        .reduce(
+          (s, c) => s + Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent)),
+          0
+        ),
+    });
+    const negTrackStats = summarizeTrack(negCases);
+    const renTrackStats = summarizeTrack(renCases);
+
+    const stateMap = new Map<string, { state: string; beforeRent: number; count: number }>();
+    for (const c of cases) {
+      const label = c.state?.trim() || c.city?.trim() || c.area?.trim() || "Other";
+      const cur = stateMap.get(label) || { state: label, beforeRent: 0, count: 0 };
+      cur.beforeRent += c.currentRent;
+      cur.count += 1;
+      stateMap.set(label, cur);
+    }
+    const statePortfolioTop = Array.from(stateMap.values())
+      .sort((a, b) => b.beforeRent - a.beforeRent)
+      .slice(0, 5);
 
     const allCalls = cases.flatMap((c) =>
       (c.callLogs || []).map((log) => ({
@@ -414,6 +500,25 @@ export function AdminDashboard({
         isApproved: c.stage === "APPROVED",
       }));
 
+    const priorityAgreementCases = [...cases]
+      .sort((a, b) => {
+        const rank = (c: NegotiationCase) =>
+          c.agreementStatus === "PENDING_ADMIN"
+            ? 0
+            : c.stage === "APPROVED" && c.agreementStatus === "NONE"
+            ? 1
+            : c.stage === "APPROVED"
+            ? 2
+            : 3;
+        return rank(a) - rank(b);
+      })
+      .slice(0, 5);
+
+    const callConnectRatePct =
+      allCalls.length > 0
+        ? Math.round((receivedCalls / allCalls.length) * 100)
+        : 0;
+
     return {
       total,
       notAssigned,
@@ -421,14 +526,28 @@ export function AdminDashboard({
       inDiscussion,
       rejected,
       approved,
+      lockedCount,
       activeForVendor,
       totalCurrentRent,
       afterNegotiatedRent,
+      approvedBeforeRent,
+      approvedRevisedRent,
+      pendingPoolRent,
       targetPortfolioRent,
       monthlySavings,
+      projectedPipelineMonthly,
       annualSavings,
+      weightedPortfolioReductionPct,
       avgApprovedPct,
       totalBilled,
+      pendingAgreementsCount,
+      approvedAwaitingDraftCount,
+      unbilledApprovedCount,
+      negTrackStats,
+      renTrackStats,
+      statePortfolioTop,
+      priorityAgreementCases,
+      callConnectRatePct,
       allCalls,
       receivedCalls,
       notReceivedCalls,
@@ -556,116 +675,35 @@ export function AdminDashboard({
     setUploadFileName(file.name);
 
     const buffer = await file.arrayBuffer();
-    const XLSX = await import("xlsx");
-    const workbook = XLSX.read(buffer, { type: "array" });
-    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet);
-
-    const parsed: ParsedExcelPreview[] = rawRows.map((r, idx) => {
-      const existing =
-        Number(
-          pickField(r, [
-            "runningrental",
-            "existingrent",
-            "currentrent",
-            "rent",
-            "monthlyrent",
-          ]).replace(/[^\d.]/g, "")
-        ) || 50000;
-
-      const district = pickField(r, ["district", "city", "region"]);
-      const stateVal = pickField(r, ["state"]);
-      const combinedArea =
-        district && stateVal ? `${district}, ${stateVal}` : district || stateVal;
-      const shortAddr =
-        pickField(r, ["shortaddress", "area", "locality", "shortaddr"]) ||
-        combinedArea ||
-        "Short Address";
-      const fullAddr =
-        pickField(r, [
-          "fullcompleteaddress",
-          "fulladdress",
-          "completeaddress",
-          "propertyaddress",
-          "address",
-        ]) || (district && stateVal ? `District ${district}, ${stateVal}` : shortAddr);
-
-      const rawLive = pickRaw(r, [
-        "openingdate",
-        "livedate",
-        "livedatestorestart",
-        "storestart",
-        "storestartdate",
-        "startdate",
-      ]);
-
-      const storeCode =
-        pickField(r, ["storecode", "storeid", "propertycode", "code", "id"]) ||
-        `STR-${100 + idx + 1}`;
-      const carpetArea =
-        Number(
-          pickField(r, ["areasqft", "carpetareasqft", "sqft", "carpetarea"]).replace(
-            /[^\d]/g,
-            ""
-          )
-        ) || undefined;
-      const startDt = parseExcelDate(pickRaw(r, ["startdate"]));
-      const endDt = parseExcelDate(pickRaw(r, ["enddate"]));
-      const asm = pickField(r, ["asm"]);
-      const opsExec = pickField(r, ["opsexecasm", "opsexec"]);
-      const metaNotes = [
-        startDt && endDt ? `Lease: ${startDt} to ${endDt}` : "",
-        asm ? `ASM: ${asm}` : "",
-        opsExec ? `Ops Exec/ASM: ${opsExec}` : "",
-      ]
-        .filter(Boolean)
-        .join(" | ");
-
-      return {
-        propertyCode: storeCode,
-        clientName:
-          pickField(r, ["storename", "clientname", "name", "store"]) ||
-          (district ? `${district} (${storeCode})` : `Store #${idx + 1}`),
-        clientCompany:
-          pickField(r, ["client", "clientcompany", "company", "organization"]) ||
-          "",
-        clientEmail: pickField(r, ["clientemail", "companyemail"]) || "",
-        landlordName:
-          pickField(r, ["landlordname", "landlord", "ownername", "owner"]) ||
-          "",
-        area: shortAddr,
-        propertyAddress: fullAddr,
-        storePhone:
-          pickField(r, [
-            "contactnoofstore",
-            "storecontactno",
-            "storecontact",
-            "storephone",
-          ]) || "",
-        landlordPhone:
-          pickField(r, [
-            "contactnumberofthelandlord",
-            "landlordcontactno",
-            "landlordcontact",
-            "landlordphone",
-            "ownerphone",
-            "contact",
-            "phone",
-          ]) || "",
-        currentRent: existing,
-        liveDate: parseExcelDate(rawLive),
-        city: district || "",
-        state: stateVal || "",
-        carpetAreaSqFt: carpetArea,
-        notes: metaNotes || undefined,
-        targetRent:
-          Number(
-            pickField(r, ["targetrent", "expectedrent"]).replace(/[^\d.]/g, "")
-          ) || Math.round(existing * 0.85),
-        assignedNegotiator:
-          pickField(r, ["assignedvendor", "vendor", "assignednegotiator"]) || "",
-      };
-    });
+    const parsedRows = await parseSiteExcelBuffer(buffer);
+    const parsed: ParsedExcelPreview[] = parsedRows.map((r) => ({
+      propertyCode: r.propertyCode,
+      clientName: r.clientName,
+      premisesType: r.premisesType,
+      clientCompany: r.clientCompany,
+      clientEmail: r.clientEmail,
+      landlordName: r.landlordName,
+      landlordPan: r.landlordPan,
+      landlordGstin: r.landlordGstin,
+      agreementRegNo: r.agreementRegNo,
+      area: r.area,
+      propertyAddress: r.propertyAddress,
+      storePhone: r.storePhone,
+      landlordPhone: r.landlordPhone,
+      currentRent: r.currentRent,
+      securityDeposit: r.securityDeposit,
+      liveDate: r.liveDate,
+      leaseEndDate: r.leaseEndDate,
+      leaseTermMonths: r.leaseTermMonths,
+      city: r.city,
+      state: r.state,
+      pincode: r.pincode,
+      wardZone: r.wardZone,
+      carpetAreaSqFt: r.carpetAreaSqFt,
+      notes: r.notes,
+      targetRent: r.targetRent,
+      assignedNegotiator: r.assignedNegotiator,
+    }));
 
     setPreviewRows(parsed);
     onChangeSubView("excel");
@@ -913,39 +951,120 @@ export function AdminDashboard({
         </div>
       )}
 
-      {/* ==================== 1. OVERVIEW DASHBOARD ==================== */}
-      {subView === "overview" && (
-        <div className="space-y-4">
-          {/* ROW 1: 3 MINI-RING WHITE CARDS + 1 SIGNAL ORANGE CTA CARD (REFERENCE LAYOUT) */}
+      {/* ==================== 1. ONE-SIGHT EXPLAINABLE OVERVIEW DASHBOARD ==================== */}
+      {subView === "overview" && (() => {
+        const criticalSlaTotal = slaAnalytics.slaItems.filter(
+          (s) => s.heatTier === "CRITICAL"
+        ).length;
+        const hotSlaTotal = slaAnalytics.slaItems.filter(
+          (s) => s.heatTier === "HOT"
+        ).length;
+        const pct = (part: number) =>
+          analytics.total > 0 ? Math.round((part / analytics.total) * 100) : 0;
+
+        return (
+        <div className="space-y-4 animate-fade-up">
+          {/* ONE-SIGHT EXECUTIVE COMMAND RIBBON */}
+          <div className="rounded-2xl bg-gradient-to-r from-[#121214] via-[#1B1319] to-[#121214] text-white p-4 sm:p-5 border border-white/10 shadow-md flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#FFAC80]">
+                <Sparkles className="w-3.5 h-3.5 text-[#FF5800]" />
+                One-Sight Portfolio Command Summary
+              </div>
+              <div className="text-sm sm:text-base font-extrabold text-white leading-snug">
+                {analytics.total} Stores (₹
+                {analytics.totalCurrentRent.toLocaleString("en-IN")}/mo base) •{" "}
+                <span className="text-[#FFAC80]">
+                  ₹{analytics.monthlySavings.toLocaleString("en-IN")}/mo Actual Saved (
+                  {analytics.weightedPortfolioReductionPct}%)
+                </span>{" "}
+                •{" "}
+                <span className="text-emerald-400">
+                  ₹{analytics.projectedPipelineMonthly.toLocaleString("en-IN")}/mo Pipeline
+                </span>
+              </div>
+              <p className="text-[11px] text-white/70">
+                Click any priority badge to act immediately on unassigned stores, locked desks, SLA alerts, or legal deeds.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {analytics.notAssigned > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeStageFilter("NOT_ASSIGNED");
+                    onChangeSubView("cases");
+                  }}
+                  className="rounded-xl bg-white/10 hover:bg-[#FF5800] text-white px-3 py-1.5 text-[11px] font-bold transition inline-flex items-center gap-1.5"
+                >
+                  <span className="w-2 h-2 rounded-full bg-[#FFAC80]" />
+                  {analytics.notAssigned} Unassigned
+                </button>
+              )}
+              {analytics.lockedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeStageFilter("ALL");
+                    onChangeSubView("cases");
+                  }}
+                  className="rounded-xl bg-white/10 hover:bg-amber-600 text-white px-3 py-1.5 text-[11px] font-bold transition inline-flex items-center gap-1.5"
+                >
+                  <Lock className="w-3 h-3 text-[#FFAC80]" />
+                  {analytics.lockedCount} Locked Desks
+                </button>
+              )}
+              {criticalSlaTotal + hotSlaTotal > 0 && (
+                <button
+                  type="button"
+                  onClick={handleDispatchSlaEmails}
+                  disabled={sendingSlaEmails}
+                  className="rounded-xl bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-[11px] font-bold transition inline-flex items-center gap-1.5 shadow-sm"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  {criticalSlaTotal} Critical / {hotSlaTotal} Hot SLA
+                </button>
+              )}
+              {(analytics.pendingAgreementsCount > 0 ||
+                analytics.approvedAwaitingDraftCount > 0) && (
+                <button
+                  type="button"
+                  onClick={() => onChangeSubView("agreements")}
+                  className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-3 py-1.5 text-[11px] font-bold transition inline-flex items-center gap-1.5"
+                >
+                  <FileCheck2 className="w-3.5 h-3.5" />
+                  {analytics.pendingAgreementsCount > 0
+                    ? `${analytics.pendingAgreementsCount} Deeds Pending Approval`
+                    : `${analytics.approvedAwaitingDraftCount} Awaiting Draft`}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* ROW 1: 3 ACCURATE MINI-RING KPI CARDS + 1 SIGNAL ORANGE CTA CARD */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
             <MiniRingKpiCard
               metric={String(analytics.total)}
               title="Sites"
-              subtitle={`${analytics.approved} Approved`}
-              ringValue={String(analytics.total)}
-              ringPercent={
-                analytics.total > 0
-                  ? Math.round((analytics.approved / analytics.total) * 100)
-                  : 0
-              }
+              subtitle={`${analytics.approved} Approved • ${analytics.inDiscussion} In Discussion`}
+              ringValue={`${pct(analytics.approved)}%`}
+              ringPercent={pct(analytics.approved)}
               ringColor="#FF5800"
               ringTrackColor="#FFAC80"
               legends={[
                 {
-                  label: `RENT NEGOTIATION (${
-                    cases.filter((c) => c.caseTrack === "RENT_NEGOTIATION").length
-                  })`,
+                  label: `RENT NEGOTIATION (${analytics.negTrackStats.count})`,
                   color: "#FF5800",
                 },
                 {
-                  label: `LEASE RENEWAL (${
-                    cases.filter((c) => c.caseTrack === "LEASE_RENEWAL").length
-                  })`,
-                  color: "#121214",
+                  label: `LEASE RENEWAL (${analytics.renTrackStats.count})`,
+                  color: "#2563EB",
                 },
               ]}
               onAddClick={() => {
                 setTrackFilter("ALL");
+                onChangeStageFilter("ALL");
                 onChangeSubView("cases");
               }}
             />
@@ -953,18 +1072,18 @@ export function AdminDashboard({
             <MiniRingKpiCard
               metric={`₹${Math.round(analytics.totalCurrentRent / 1000).toLocaleString("en-IN")}k`}
               title="Before Rent"
-              subtitle="/mo portfolio"
-              ringValue={`${analytics.avgApprovedPct}%`}
-              ringPercent={Math.min(100, Math.max(8, analytics.avgApprovedPct || 15))}
+              subtitle={`Portfolio Weighted Cut: ${analytics.weightedPortfolioReductionPct}%`}
+              ringValue={`${analytics.weightedPortfolioReductionPct}%`}
+              ringPercent={Math.min(100, Math.max(4, analytics.weightedPortfolioReductionPct))}
               ringColor="#FF5800"
               ringTrackColor="#FFAC80"
               legends={[
                 {
-                  label: `AFTER RENT (₹${analytics.afterNegotiatedRent.toLocaleString("en-IN")})`,
+                  label: `REVISED PORTF. (₹${analytics.afterNegotiatedRent.toLocaleString("en-IN")})`,
                   color: "#121214",
                 },
                 {
-                  label: `TARGET GOAL (₹${analytics.targetPortfolioRent.toLocaleString("en-IN")})`,
+                  label: `PIPELINE TARGET (₹${analytics.targetPortfolioRent.toLocaleString("en-IN")})`,
                   color: "#FFAC80",
                 },
               ]}
@@ -974,14 +1093,17 @@ export function AdminDashboard({
             <MiniRingKpiCard
               metric={String(analytics.allCalls.length)}
               title="Calls"
-              subtitle={`+${analytics.receivedCalls} Attended`}
-              ringValue={String(analytics.receivedCalls)}
-              ringPercent={100}
-              segments={[
-                { value: analytics.receivedCalls, color: "#FF5800" },
-                { value: analytics.notReceivedCalls, color: "#121214" },
-                { value: Math.max(1, analytics.activeForVendor), color: "#FFAC80" },
-              ]}
+              subtitle={`${analytics.callConnectRatePct}% Connect • ${formatDuration(analytics.totalTalkSec)}`}
+              ringValue={`${analytics.callConnectRatePct}%`}
+              ringPercent={analytics.callConnectRatePct}
+              segments={
+                analytics.allCalls.length > 0
+                  ? [
+                      { value: analytics.receivedCalls, color: "#FF5800" },
+                      { value: analytics.notReceivedCalls, color: "#121214" },
+                    ]
+                  : undefined
+              }
               legends={[
                 {
                   label: `ATTENDED (${analytics.receivedCalls})`,
@@ -1000,14 +1122,97 @@ export function AdminDashboard({
             />
 
             <SignalActionKpiCard
-              eyebrow="Monthly & Annual Savings Secured across approved retail & store leases."
+              eyebrow={`Secured across ${analytics.approved} approved store(s) • ${analytics.unbilledApprovedCount} awaiting invoice`}
               amount={`₹${analytics.monthlySavings.toLocaleString("en-IN")}`}
               unit={`/mo (₹${Math.round(analytics.annualSavings / 1000).toLocaleString("en-IN")}k/yr)`}
-              ctaLabel="Agreements"
+              ctaLabel={
+                analytics.pendingAgreementsCount > 0
+                  ? `Approve ${analytics.pendingAgreementsCount} Deeds`
+                  : "Agreements"
+              }
               onClick={() => onChangeSubView("agreements")}
               tone="orange"
             />
           </div>
+
+          {/* ROW 1B: ONE-SIGHT ANIMATED 5-STAGE DEAL PIPELINE FUNNEL */}
+          <AdminDealPipelineFunnel
+            steps={[
+              {
+                key: "NOT_ASSIGNED",
+                label: "Queued",
+                sublabel: "Unassigned",
+                count: analytics.notAssigned,
+                pctOfTotal: pct(analytics.notAssigned),
+                monthlyValue: cases
+                  .filter((c) => c.stage === "NOT_ASSIGNED")
+                  .reduce((s, c) => s + c.currentRent, 0),
+                colorHex: "#6B7280",
+                onClick: () => {
+                  onChangeStageFilter("NOT_ASSIGNED");
+                  onChangeSubView("cases");
+                },
+              },
+              {
+                key: "ASSIGNED",
+                label: "Assigned",
+                sublabel: "48h SLA Window",
+                count: analytics.assigned,
+                pctOfTotal: pct(analytics.assigned),
+                monthlyValue: cases
+                  .filter((c) => c.stage === "ASSIGNED")
+                  .reduce((s, c) => s + c.currentRent, 0),
+                colorHex: "#F59E0B",
+                onClick: () => {
+                  onChangeStageFilter("ASSIGNED");
+                  onChangeSubView("cases");
+                },
+              },
+              {
+                key: "IN_DISCUSSION",
+                label: "Discussing",
+                sublabel: "7–8d SLA Close",
+                count: analytics.inDiscussion,
+                pctOfTotal: pct(analytics.inDiscussion),
+                monthlyValue: cases
+                  .filter((c) => c.stage === "IN_DISCUSSION")
+                  .reduce((s, c) => s + c.currentRent, 0),
+                colorHex: "#FF5800",
+                onClick: () => {
+                  onChangeStageFilter("IN_DISCUSSION");
+                  onChangeSubView("cases");
+                },
+              },
+              {
+                key: "APPROVED",
+                label: "Approved",
+                sublabel: `Avg ${analytics.avgApprovedPct}% Cut`,
+                count: analytics.approved,
+                pctOfTotal: pct(analytics.approved),
+                monthlyValue: analytics.approvedRevisedRent,
+                colorHex: "#059669",
+                onClick: () => {
+                  onChangeStageFilter("APPROVED");
+                  onChangeSubView("cases");
+                },
+              },
+              {
+                key: "REJECTED",
+                label: "Rejected",
+                sublabel: "Closed / Declined",
+                count: analytics.rejected,
+                pctOfTotal: pct(analytics.rejected),
+                monthlyValue: cases
+                  .filter((c) => c.stage === "REJECTED")
+                  .reduce((s, c) => s + c.currentRent, 0),
+                colorHex: "#121214",
+                onClick: () => {
+                  onChangeStageFilter("REJECTED");
+                  onChangeSubView("cases");
+                },
+              },
+            ]}
+          />
 
           {/* VENDOR ACCOUNTABILITY SCORECARD (EVERY VENDOR: ASSIGNED, COMPLETED, IN PROGRESS & HEAT) */}
           <div className="rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 space-y-3">
@@ -1129,54 +1334,67 @@ export function AdminDashboard({
             </div>
           </div>
 
-          {/* ROW 2B: PER-VENDOR WORKLOAD CHART + THIS MONTH TOTAL VS COMPLETED SITES */}
+          {/* ROW 2B: AUTO-CLASSIFIED TRACK COMPARISON + PER-VENDOR WORKLOAD + THIS MONTH */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-            <div className="xl:col-span-6">
+            <div className="xl:col-span-4">
+              <TrackComparisonCard
+                negotiation={analytics.negTrackStats}
+                renewal={analytics.renTrackStats}
+                onFilterTrack={(track) => {
+                  setTrackFilter(track);
+                  onChangeStageFilter("ALL");
+                  onChangeSubView("cases");
+                }}
+              />
+            </div>
+
+            <div className="xl:col-span-4">
               <VendorWorkloadChart
-                title="Vendor-Wise Assigned vs In Progress vs Completed"
+                title="Vendor Assigned vs Active vs Done"
                 vendorRows={slaAnalytics.vendorRows}
               />
             </div>
 
-            <div className="xl:col-span-6">
+            <div className="xl:col-span-4">
               <MonthlySitesCompletionChart
-                title="This Month & Monthly Total vs Completed Sites"
+                title="This Month Total vs Completed"
                 cohorts={slaAnalytics.monthlyCohorts}
               />
             </div>
           </div>
 
-          {/* ROW 3: TWO EQUAL DONUT CHARTS */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
+          {/* ROW 3: MONTHLY RENT COMPOSITION + STAGE DONUT + GEOGRAPHY LEADERBOARD */}
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-stretch">
             <StageDonutChart
-              title="Monthly Rent vs Savings Split"
-              badgeText="Portfolio Summary"
+              title="Monthly Rent Portfolio Mix"
+              subtitle={`Total Billed Service Fees: ₹${analytics.totalBilled.toLocaleString("en-IN")}`}
+              badgeText="Monthly ₹ Split"
               centerValue={`₹${Math.round(analytics.monthlySavings / 1000)}k`}
-              centerLabel="Saved / mo"
+              centerLabel="Actual Saved/mo"
               segments={[
                 {
                   label: "Monthly Savings Secured",
-                  value: Math.max(1, analytics.monthlySavings),
+                  value: analytics.monthlySavings,
                   displayValue: `₹${analytics.monthlySavings.toLocaleString("en-IN")}`,
                   color: "#FF5800",
                 },
                 {
-                  label: "Current Revised Obligation",
-                  value: Math.max(1, analytics.afterNegotiatedRent),
-                  displayValue: `₹${analytics.afterNegotiatedRent.toLocaleString("en-IN")}`,
-                  color: "#FFAC80",
+                  label: "Approved Revised Rent",
+                  value: analytics.approvedRevisedRent,
+                  displayValue: `₹${analytics.approvedRevisedRent.toLocaleString("en-IN")}`,
+                  color: "#121214",
                 },
                 {
-                  label: "Total Invoiced (incl. GST)",
-                  value: Math.max(1, analytics.totalBilled),
-                  displayValue: `₹${analytics.totalBilled.toLocaleString("en-IN")}`,
-                  color: "#121214",
+                  label: "Active / Pending Base Rent",
+                  value: analytics.pendingPoolRent,
+                  displayValue: `₹${analytics.pendingPoolRent.toLocaleString("en-IN")}`,
+                  color: "#FFAC80",
                 },
               ]}
             />
 
             <StageDonutChart
-              title="Site Stages & Client Mix"
+              title="Site Stages Breakdown"
               badgeText={`${clients.length} Clients`}
               centerValue={`${analytics.approved}/${analytics.total}`}
               centerLabel="Sites Done"
@@ -1227,6 +1445,17 @@ export function AdminDashboard({
                   },
                 },
               ]}
+            />
+
+            <HorizontalMetricChart
+              title="State / Region Rent Exposure"
+              subtitle="Top geographies by monthly lease rent base"
+              items={analytics.statePortfolioTop.map((st, idx) => ({
+                label: `${st.state} (${st.count} sites)`,
+                value: st.beforeRent,
+                formattedValue: `₹${st.beforeRent.toLocaleString("en-IN")}/mo`,
+                color: idx === 0 ? "#FF5800" : idx === 1 ? "#121214" : "#FFAC80",
+              }))}
             />
           </div>
 
@@ -1314,7 +1543,7 @@ export function AdminDashboard({
                 </div>
 
                 <div className="divide-y divide-[#F4F5F7]">
-                  {cases.slice(0, 4).map((c) => {
+                  {analytics.priorityAgreementCases.map((c) => {
                     const tTheme = getCaseTrackTheme(c.caseTrack);
                     return (
                     <div
@@ -1371,7 +1600,8 @@ export function AdminDashboard({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ==================== 2. MASTER STORES TABLE (ALL FIELDS + CLIENT COLUMN) ==================== */}
       {subView === "cases" && (
@@ -1501,6 +1731,7 @@ export function AdminDashboard({
                         </div>
                         <div className="text-[10px] font-mono text-gray-400">
                           Live: {c.liveDate || "—"}
+                          {c.leaseEndDate ? ` → Ends: ${c.leaseEndDate}` : ""}
                         </div>
                       </td>
 
@@ -1538,10 +1769,31 @@ export function AdminDashboard({
                           Existing: ₹{c.currentRent.toLocaleString("en-IN")}
                         </div>
                         {c.agreedRent ? (
-                          <div className="font-extrabold text-emerald-700 mt-0.5">
-                            Approved: ₹{c.agreedRent.toLocaleString("en-IN")}
+                          <div
+                            className={`font-extrabold mt-0.5 ${
+                              c.stage === "APPROVED"
+                                ? "text-emerald-700"
+                                : c.stage === "REJECTED"
+                                ? "text-red-700"
+                                : "text-[#FF5800]"
+                            }`}
+                          >
+                            {c.stage === "APPROVED"
+                              ? "Approved"
+                              : c.stage === "REJECTED"
+                              ? "Final Offer"
+                              : "Proposed"}
+                            : ₹{c.agreedRent.toLocaleString("en-IN")}
                             {c.approvedPercent !== undefined && (
-                              <span className="ml-1.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px]">
+                              <span
+                                className={`ml-1.5 rounded-full px-2 py-0.5 text-[10px] ${
+                                  c.stage === "APPROVED"
+                                    ? "bg-emerald-100"
+                                    : c.stage === "REJECTED"
+                                    ? "bg-red-100"
+                                    : "bg-[#FFF3ED]"
+                                }`}
+                              >
                                 {c.approvedPercent}%
                               </span>
                             )}

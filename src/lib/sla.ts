@@ -34,23 +34,23 @@ export function evaluateCaseSla(
 ): CaseSlaStatus {
   const createdMs = parseTimeMs(c.createdAt) ?? nowMs;
 
-  // Locate when vendor was assigned or when In Discussion started from auditTrail
-  const auditsAsc = [...(c.auditTrail || [])].sort(
+  // Locate the MOST RECENT assignment / In Discussion / closure transitions from auditTrail
+  const auditsDesc = [...(c.auditTrail || [])].sort(
     (a, b) =>
-      (parseTimeMs(a.timestamp) ?? 0) - (parseTimeMs(b.timestamp) ?? 0)
+      (parseTimeMs(b.timestamp) ?? 0) - (parseTimeMs(a.timestamp) ?? 0)
   );
-  const assignedAudit = auditsAsc.find(
+  const assignedAudit = auditsDesc.find(
     (a) =>
       a.action === "VENDOR_ASSIGNED" ||
       a.action === "VENDOR_ACCESS_ACTIVE" ||
       a.action === "STATUS_ASSIGNED"
   );
-  const discussionAudit = auditsAsc.find(
+  const discussionAudit = auditsDesc.find(
     (a) =>
       a.action === "STATUS_IN_DISCUSSION" ||
       a.detail.toLowerCase().includes("in discussion")
   );
-  const closedAudit = auditsAsc.find(
+  const closedAudit = auditsDesc.find(
     (a) => a.action === "STATUS_APPROVED" || a.action === "STATUS_REJECTED"
   );
 
@@ -311,26 +311,35 @@ export function buildMonthlyCohorts(
       timeZone: "UTC",
     });
 
+    const isSameUtcMonth = (iso?: string | null) => {
+      if (!iso) return false;
+      const dt = new Date(iso);
+      return !Number.isNaN(dt.getTime()) && dt.getUTCMonth() === m && dt.getUTCFullYear() === y;
+    };
+
+    // Each month reflects stores active/touched or created in that cohort month without double-counting historical approvals
     const matching = cases.filter((c) => {
-      const created = new Date(c.createdAt);
-      const updated = new Date(c.updatedAt);
-      const matchesCreated =
-        !Number.isNaN(created.getTime()) &&
-        created.getUTCMonth() === m &&
-        created.getUTCFullYear() === y;
-      const matchesCurrentActivity =
-        offset === 0 &&
-        !Number.isNaN(updated.getTime()) &&
-        updated.getUTCMonth() === m &&
-        updated.getUTCFullYear() === y;
-      return matchesCreated || matchesCurrentActivity;
+      const createdInMonth = isSameUtcMonth(c.createdAt);
+      const updatedInMonth = offset === 0 && isSameUtcMonth(c.updatedAt);
+      return createdInMonth || updatedInMonth;
     });
+
+    const completedInMonth = matching.filter((c) => {
+      if (c.stage !== "APPROVED") return false;
+      const approvedAudit = (c.auditTrail || []).find(
+        (a) => a.action === "STATUS_APPROVED"
+      );
+      if (approvedAudit) {
+        return isSameUtcMonth(approvedAudit.timestamp);
+      }
+      return isSameUtcMonth(c.updatedAt);
+    }).length;
 
     cohorts.push({
       monthKey: key,
       label: offset === 0 ? `${label} (Now)` : label,
       totalSites: matching.length,
-      completedSites: matching.filter((c) => c.stage === "APPROVED").length,
+      completedSites: completedInMonth,
       inProgressSites: matching.filter(
         (c) => c.stage === "IN_DISCUSSION" || c.stage === "ASSIGNED"
       ).length,

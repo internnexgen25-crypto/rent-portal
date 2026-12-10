@@ -153,6 +153,75 @@ body {
 
 .animate-bar-rise {
   transform-origin: bottom;
+  animation: barRiseY 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes barRiseY {
+  from {
+    opacity: 0.35;
+    transform: scaleY(0.06);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes barGrowX {
+  from {
+    opacity: 0.4;
+    transform: scaleX(0.05);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.animate-bar-x {
+  transform-origin: left;
+  animation: barGrowX 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes donutPop {
+  from {
+    opacity: 0.35;
+    transform: rotate(-16deg) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+.animate-donut-pop {
+  animation: donutPop 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes lineDraw {
+  from {
+    stroke-dashoffset: 1000;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-line-draw {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 0;
+  animation: lineDraw 1.05s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.portal-card-hover {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease;
+}
+
+.portal-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px -8px rgba(18, 18, 20, 0.12);
 }
 
 /* Clean matte scrollbar */

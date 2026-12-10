@@ -133,17 +133,40 @@ export async function POST(
   });
 
   const isApproveAndSend = user.role === "ADMIN" && Boolean(body.approveAndSend);
-  const maskedPlaceholder =
-    "Authorized Commercial Lessee (Identity Verified by Rental Portal Admin)";
+  const maskedPlaceholders = [
+    "Authorized Commercial Lessee / Licensee (Corporate Signatory Verified)",
+    "Authorized Commercial Lessee (Identity Verified by Rental Portal Admin)",
+    "Authorized Corporate Lessee",
+  ];
   const realLessee = mappedExisting.clientAccount
-    ? `${mappedExisting.clientAccount.name}${mappedExisting.clientAccount.gstin ? ` (GSTIN: ${mappedExisting.clientAccount.gstin}, PAN: ${mappedExisting.clientAccount.pan || "-"})` : ""}`
-    : mappedExisting.clientName;
+    ? `${mappedExisting.clientAccount.name}${
+        mappedExisting.clientAccount.gstin
+          ? ` (GSTIN: ${mappedExisting.clientAccount.gstin}`
+          : ""
+      }${
+        mappedExisting.clientAccount.pan
+          ? `${mappedExisting.clientAccount.gstin ? ", " : " ("}PAN: ${mappedExisting.clientAccount.pan}`
+          : ""
+      }${
+        mappedExisting.clientAccount.gstin || mappedExisting.clientAccount.pan
+          ? ")"
+          : ""
+      }${
+        mappedExisting.clientAccount.registeredAddress
+          ? `, Regd. Office: ${mappedExisting.clientAccount.registeredAddress}`
+          : ""
+      }`
+    : `${mappedExisting.clientName} (Corporate Signatory)`;
 
-  // Replace masked placeholder with real Lessee details when Admin finalizes & approves
-  const finalizedBody =
-    user.role === "ADMIN" && body.agreementBody.includes(maskedPlaceholder)
-      ? body.agreementBody.replaceAll(maskedPlaceholder, realLessee)
-      : body.agreementBody;
+  // Replace any vendor-masked lessee placeholder with real Lessee details when Admin finalizes & approves
+  let finalizedBody = body.agreementBody;
+  if (user.role === "ADMIN") {
+    for (const ph of maskedPlaceholders) {
+      if (finalizedBody.includes(ph)) {
+        finalizedBody = finalizedBody.replaceAll(ph, realLessee);
+      }
+    }
+  }
 
   const updated = await prisma.negotiationCase.update({
     where: { id },

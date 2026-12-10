@@ -69,7 +69,7 @@ export function MiniRingKpiCard({
     : 0;
 
   return (
-    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-4 flex flex-col justify-between">
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-4 flex flex-col justify-between portal-card-hover hover:border-[#FF5800]/35">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-baseline gap-1.5 flex-wrap">
@@ -86,7 +86,7 @@ export function MiniRingKpiCard({
         </div>
 
         {/* Mini SVG Ring */}
-        <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+        <div className="relative w-14 h-14 shrink-0 flex items-center justify-center animate-donut-pop">
           <svg viewBox="0 0 64 64" className="w-full h-full -rotate-90">
             <circle
               cx="32"
@@ -114,6 +114,7 @@ export function MiniRingKpiCard({
                     strokeWidth="6"
                     strokeDasharray={`${dash} ${circumference}`}
                     strokeDashoffset={offset}
+                    className="transition-all duration-700"
                   />
                 );
               })
@@ -127,6 +128,7 @@ export function MiniRingKpiCard({
                 strokeWidth="6"
                 strokeLinecap="round"
                 strokeDasharray={`${(clamped / 100) * circumference} ${circumference}`}
+                className="transition-all duration-700"
               />
             )}
           </svg>
@@ -189,10 +191,10 @@ export function SignalActionKpiCard({
     <button
       type="button"
       onClick={onClick}
-      className={`h-full w-full text-left rounded-xl p-4 flex flex-col justify-between transition shadow-sm group ${
+      className={`h-full w-full text-left rounded-xl p-4 flex flex-col justify-between transition-all shadow-sm group portal-card-hover ${
         isOrange
-          ? "bg-[#FF5800] hover:bg-[#E04E00] text-white"
-          : "bg-[#121214] hover:bg-[#1B1319] text-white"
+          ? "bg-gradient-to-br from-[#FF5800] to-[#E04E00] text-white"
+          : "bg-gradient-to-br from-[#121214] to-[#231F25] text-white"
       }`}
     >
       <div className="text-xs font-medium leading-snug text-white/95">
@@ -250,7 +252,7 @@ export function VerticalRentColumnChart({
   const yTicks = [4, 3, 2, 1, 0].map((i) => i * step);
 
   return (
-    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between">
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between portal-card-hover">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-5 flex-wrap">
           <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
@@ -325,17 +327,35 @@ export function VerticalRentColumnChart({
                           {item.isApproved ? "After" : "Target"}: ₹
                           {item.afterRent.toLocaleString("en-IN")}
                         </div>
+                        {item.beforeRent > item.afterRent && (
+                          <div className="text-emerald-400 font-bold">
+                            Save: ₹
+                            {(item.beforeRent - item.afterRent).toLocaleString("en-IN")}
+                            /mo (
+                            {Math.round(
+                              ((item.beforeRent - item.afterRent) / item.beforeRent) *
+                                100
+                            )}
+                            %)
+                          </div>
+                        )}
                       </div>
                     )}
 
                     <div className="w-full h-[170px] flex items-end justify-center gap-1">
                       <div
-                        style={{ height: `${beforeH}%` }}
-                        className="w-2.5 sm:w-3 rounded-t-full bg-[#FF5800] transition-all duration-300 group-hover:bg-[#E04E00]"
+                        style={{
+                          height: `${beforeH}%`,
+                          animationDelay: `${idx * 45}ms`,
+                        }}
+                        className="w-2.5 sm:w-3 rounded-t-full bg-[#FF5800] transition-all duration-300 group-hover:bg-[#E04E00] animate-bar-rise"
                       />
                       <div
-                        style={{ height: `${afterH}%` }}
-                        className={`w-2.5 sm:w-3 rounded-t-full transition-all duration-300 ${
+                        style={{
+                          height: `${afterH}%`,
+                          animationDelay: `${idx * 45 + 90}ms`,
+                        }}
+                        className={`w-2.5 sm:w-3 rounded-t-full transition-all duration-300 animate-bar-rise ${
                           item.isApproved ? "bg-[#121214]" : "bg-[#FFAC80]"
                         }`}
                       />
@@ -379,6 +399,7 @@ export function SavingsTrendAreaChart({
   badgeText?: string;
   points: TrendPoint[];
 }) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const safePoints =
     points.length >= 2
       ? points
@@ -419,7 +440,7 @@ export function SavingsTrendAreaChart({
   );
 
   return (
-    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between">
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between portal-card-hover">
       <div className="flex items-center justify-between gap-2 mb-3">
         <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
         {badgeText && (
@@ -430,13 +451,21 @@ export function SavingsTrendAreaChart({
       </div>
 
       <div className="relative flex-1 min-h-[195px] flex flex-col justify-between">
+        {hoveredIdx !== null && coords[hoveredIdx] && (
+          <div className="absolute top-1 right-2 z-20 rounded-lg bg-[#121214] text-white px-2.5 py-1 text-[10px] font-bold shadow-md pointer-events-none">
+            <span className="text-[#FFAC80] font-mono mr-1.5">
+              {coords[hoveredIdx].label}:
+            </span>
+            <span>{coords[hoveredIdx].formatted}</span>
+          </div>
+        )}
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-[175px] overflow-visible"
         >
           <defs>
             <linearGradient id="portalAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#FF5800" stopOpacity="0.24" />
+              <stop offset="0%" stopColor="#FF5800" stopOpacity="0.28" />
               <stop offset="100%" stopColor="#FFAC80" stopOpacity="0.02" />
             </linearGradient>
           </defs>
@@ -453,6 +482,18 @@ export function SavingsTrendAreaChart({
             />
           ))}
 
+          {hoveredIdx !== null && coords[hoveredIdx] && (
+            <line
+              x1={coords[hoveredIdx].x}
+              x2={coords[hoveredIdx].x}
+              y1={padTop - 4}
+              y2={height - padBot}
+              stroke="#FFAC80"
+              strokeWidth="1.5"
+              strokeDasharray="3 3"
+            />
+          )}
+
           <path d={areaPath} fill="url(#portalAreaGrad)" />
           <path
             d={linePath}
@@ -461,18 +502,34 @@ export function SavingsTrendAreaChart({
             strokeWidth="2.5"
             strokeLinecap="round"
             strokeLinejoin="round"
+            pathLength={1000}
+            className="animate-line-draw"
           />
 
           {coords.map((c, idx) => (
-            <circle
+            <g
               key={idx}
-              cx={c.x}
-              cy={c.y}
-              r={c === peak ? 4.5 : 3}
-              fill={c === peak ? "#121214" : "#FF5800"}
-              stroke="#FFFFFF"
-              strokeWidth="1.5"
-            />
+              onMouseEnter={() => setHoveredIdx(idx)}
+              onMouseLeave={() => setHoveredIdx(null)}
+              className="cursor-pointer"
+            >
+              <circle cx={c.x} cy={c.y} r={12} fill="transparent" />
+              <circle
+                cx={c.x}
+                cy={c.y}
+                r={hoveredIdx === idx ? 6 : c === peak ? 4.5 : 3.2}
+                fill={
+                  hoveredIdx === idx
+                    ? "#FF5800"
+                    : c === peak
+                    ? "#121214"
+                    : "#FF5800"
+                }
+                stroke="#FFFFFF"
+                strokeWidth="1.5"
+                className="transition-all duration-200"
+              />
+            </g>
           ))}
         </svg>
 
@@ -515,13 +572,17 @@ export function StageDonutChart({
   centerLabel,
   segments,
 }: StageDonutChartProps) {
+  const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
   const total = segments.reduce((acc, s) => acc + Math.max(0, s.value), 0);
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
   let cumulativeOffset = 0;
+  const hoveredSeg = hoveredLabel
+    ? segments.find((s) => s.label === hoveredLabel)
+    : undefined;
 
   return (
-    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between">
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between portal-card-hover">
       <div className="flex items-start justify-between gap-2 mb-4">
         <div>
           <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
@@ -537,7 +598,7 @@ export function StageDonutChart({
       </div>
 
       <div className="flex flex-col sm:flex-row items-center gap-6">
-        <div className="relative w-36 h-36 shrink-0 flex items-center justify-center">
+        <div className="relative w-36 h-36 shrink-0 flex items-center justify-center animate-donut-pop">
           <svg
             viewBox="0 0 140 140"
             className="w-full h-full -rotate-90"
@@ -559,6 +620,7 @@ export function StageDonutChart({
                 const dashLength = fraction * circumference;
                 const dashOffset = -cumulativeOffset;
                 cumulativeOffset += dashLength;
+                const isActive = hoveredLabel === seg.label;
                 return (
                   <circle
                     key={seg.label}
@@ -567,19 +629,28 @@ export function StageDonutChart({
                     r={radius}
                     fill="none"
                     stroke={seg.color}
-                    strokeWidth="17"
+                    strokeWidth={isActive ? "21" : "17"}
+                    strokeOpacity={hoveredLabel && !isActive ? 0.45 : 1}
                     strokeDasharray={`${dashLength} ${circumference}`}
                     strokeDashoffset={dashOffset}
+                    onMouseEnter={() => setHoveredLabel(seg.label)}
+                    onMouseLeave={() => setHoveredLabel(null)}
+                    onClick={seg.onClick}
+                    className={`transition-all duration-300 ${
+                      seg.onClick ? "cursor-pointer" : ""
+                    }`}
                   />
                 );
               })}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
             <span className="text-lg font-extrabold text-[#121214] tabular-nums leading-none">
-              {centerValue}
+              {hoveredSeg && total > 0
+                ? `${Math.round((hoveredSeg.value / total) * 100)}%`
+                : centerValue}
             </span>
-            <span className="text-[10px] font-semibold text-[#424242] mt-1 leading-tight">
-              {centerLabel}
+            <span className="text-[10px] font-semibold text-[#424242] mt-1 leading-tight line-clamp-2">
+              {hoveredSeg ? hoveredSeg.label : centerLabel}
             </span>
           </div>
         </div>
@@ -587,17 +658,19 @@ export function StageDonutChart({
         <div className="flex-1 w-full space-y-2">
           {segments.map((seg) => {
             const Wrapper = seg.onClick ? "button" : "div";
+            const pctShare =
+              total > 0 ? Math.round((Math.max(0, seg.value) / total) * 100) : 0;
             return (
               <Wrapper
                 key={seg.label}
                 {...(seg.onClick
                   ? { type: "button" as const, onClick: seg.onClick }
                   : {})}
-                className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs ${
-                  seg.onClick
-                    ? "hover:bg-[#F4F5F7] cursor-pointer text-left transition"
-                    : ""
-                }`}
+                onMouseEnter={() => setHoveredLabel(seg.label)}
+                onMouseLeave={() => setHoveredLabel(null)}
+                className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs transition ${
+                  hoveredLabel === seg.label ? "bg-[#F4F5F7]" : ""
+                } ${seg.onClick ? "hover:bg-[#F4F5F7] cursor-pointer text-left" : ""}`}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span
@@ -609,7 +682,10 @@ export function StageDonutChart({
                   </span>
                 </div>
                 <span className="font-bold text-[#121214] tabular-nums shrink-0">
-                  {seg.displayValue ?? seg.value}
+                  {seg.displayValue ?? seg.value}{" "}
+                  <span className="text-[10px] font-mono text-[#52525B]">
+                    ({pctShare}%)
+                  </span>
                 </span>
               </Wrapper>
             );
@@ -1041,7 +1117,7 @@ export function MonthlySitesCompletionChart({
       : 0;
 
   return (
-    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between space-y-4">
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between space-y-4 portal-card-hover">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
@@ -1099,12 +1175,18 @@ export function MonthlySitesCompletionChart({
 
               <div className="h-[138px] flex items-end justify-center gap-1.5 w-full">
                 <div
-                  style={{ height: `${totalH}px` }}
-                  className="w-3 sm:w-4 rounded-t-md bg-[#121214] transition-all duration-300"
+                  style={{
+                    height: `${totalH}px`,
+                    animationDelay: `${idx * 65}ms`,
+                  }}
+                  className="w-3 sm:w-4 rounded-t-md bg-[#121214] transition-all duration-300 animate-bar-rise"
                 />
                 <div
-                  style={{ height: `${doneH}px` }}
-                  className="w-3 sm:w-4 rounded-t-md bg-[#FF5800] transition-all duration-300"
+                  style={{
+                    height: `${doneH}px`,
+                    animationDelay: `${idx * 65 + 85}ms`,
+                  }}
+                  className="w-3 sm:w-4 rounded-t-md bg-[#FF5800] transition-all duration-300 animate-bar-rise"
                 />
               </div>
               <span className="text-[10px] font-mono font-bold text-[#121214] truncate">
@@ -1131,7 +1213,7 @@ export function VendorWorkloadChart({
   const maxVal = Math.max(2, ...display.map((v) => v.totalAssigned));
 
   return (
-    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between space-y-4">
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between space-y-4 portal-card-hover">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
         <div className="flex items-center gap-3 text-[11px] font-semibold text-[#424242]">
@@ -1190,16 +1272,25 @@ export function VendorWorkloadChart({
 
                 <div className="h-[138px] flex items-end justify-center gap-1 w-full">
                   <div
-                    style={{ height: `${assignedH}px` }}
-                    className="w-2.5 sm:w-3 rounded-t-md bg-[#121214]"
+                    style={{
+                      height: `${assignedH}px`,
+                      animationDelay: `${idx * 60}ms`,
+                    }}
+                    className="w-2.5 sm:w-3 rounded-t-md bg-[#121214] animate-bar-rise"
                   />
                   <div
-                    style={{ height: `${progH}px` }}
-                    className="w-2.5 sm:w-3 rounded-t-md bg-[#FFAC80]"
+                    style={{
+                      height: `${progH}px`,
+                      animationDelay: `${idx * 60 + 60}ms`,
+                    }}
+                    className="w-2.5 sm:w-3 rounded-t-md bg-[#FFAC80] animate-bar-rise"
                   />
                   <div
-                    style={{ height: `${doneH}px` }}
-                    className="w-2.5 sm:w-3 rounded-t-md bg-[#FF5800]"
+                    style={{
+                      height: `${doneH}px`,
+                      animationDelay: `${idx * 60 + 120}ms`,
+                    }}
+                    className="w-2.5 sm:w-3 rounded-t-md bg-[#FF5800] animate-bar-rise"
                   />
                 </div>
                 <span className="text-[10px] font-bold text-[#121214] truncate max-w-full">
@@ -1411,3 +1502,202 @@ export function AdminSlaHeatmap({
 
 /* Alias preserved if any view imports BeforeAfterRentChart */
 export const BeforeAfterRentChart = VerticalRentColumnChart;
+
+export interface PipelineStepItem {
+  key: string;
+  label: string;
+  sublabel: string;
+  count: number;
+  pctOfTotal: number;
+  monthlyValue: number;
+  colorHex: string;
+  onClick?: () => void;
+}
+
+export function AdminDealPipelineFunnel({
+  title = "End-to-End Portfolio Deal Funnel",
+  subtitle = "Click any stage to drill into filtered stores immediately",
+  steps,
+}: {
+  title?: string;
+  subtitle?: string;
+  steps: PipelineStepItem[];
+}) {
+  return (
+    <div className="rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 space-y-4 portal-card-hover">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
+          <p className="text-[11px] text-[#424242] mt-0.5">{subtitle}</p>
+        </div>
+        <span className="rounded-lg bg-[#F8F9FA] border border-[#E5E7EB] px-2.5 py-1 text-[10.5px] font-bold text-[#121214]">
+          One-Sight Stage Progression
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        {steps.map((step, idx) => (
+          <button
+            key={step.key}
+            type="button"
+            onClick={step.onClick}
+            className="text-left rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] hover:border-[#FF5800] p-3.5 space-y-2.5 transition group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#424242]">
+                {idx + 1}. {step.label}
+              </span>
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: step.colorHex }}
+              />
+            </div>
+
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-2xl font-extrabold text-[#121214] tabular-nums group-hover:text-[#FF5800] transition-colors">
+                {step.count}
+              </span>
+              <span className="text-[11px] font-mono font-bold text-[#424242] tabular-nums">
+                {step.pctOfTotal}%
+              </span>
+            </div>
+
+            <div className="h-2 w-full rounded-full bg-[#E5E7EB] overflow-hidden">
+              <div
+                style={{
+                  width: `${Math.max(step.count > 0 ? 6 : 0, step.pctOfTotal)}%`,
+                  backgroundColor: step.colorHex,
+                  animationDelay: `${idx * 90}ms`,
+                }}
+                className="h-full rounded-full animate-bar-x"
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-[10px] font-semibold text-[#424242]">
+              <span className="truncate">{step.sublabel}</span>
+              <span className="font-mono font-bold text-[#121214] shrink-0">
+                ₹{Math.round(step.monthlyValue / 1000).toLocaleString("en-IN")}k
+              </span>
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function TrackComparisonCard({
+  negotiation,
+  renewal,
+  onFilterTrack,
+}: {
+  negotiation: {
+    count: number;
+    approved: number;
+    beforeRent: number;
+    savedMonthly: number;
+  };
+  renewal: {
+    count: number;
+    approved: number;
+    beforeRent: number;
+    savedMonthly: number;
+  };
+  onFilterTrack?: (track: "RENT_NEGOTIATION" | "LEASE_RENEWAL") => void;
+}) {
+  const totalCount = Math.max(1, negotiation.count + renewal.count);
+  const negShare = Math.round((negotiation.count / totalCount) * 100);
+  const renShare = Math.max(0, 100 - negShare);
+
+  return (
+    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between space-y-4 portal-card-hover">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-extrabold text-[#121214]">
+            Auto-Classified Track Split
+          </h3>
+          <p className="text-[11px] text-[#424242] mt-0.5">
+            Mid-term TPA Sec. 105 Negotiations vs &le;180d Lease Renewals
+          </p>
+        </div>
+        <span className="rounded-lg bg-[#F8F9FA] border border-[#E5E7EB] px-2.5 py-1 text-[10.5px] font-bold text-[#121214]">
+          {negotiation.count + renewal.count} Total
+        </span>
+      </div>
+
+      {/* Dual Ratio Bar */}
+      <div className="space-y-1.5">
+        <div className="h-3 w-full rounded-full bg-[#F4F5F7] overflow-hidden flex">
+          {negotiation.count > 0 && (
+            <div
+              style={{ width: `${negShare}%` }}
+              className="h-full bg-[#FF5800] animate-bar-x"
+              title={`Rent Negotiation: ${negotiation.count} (${negShare}%)`}
+            />
+          )}
+          {renewal.count > 0 && (
+            <div
+              style={{ width: `${renShare}%` }}
+              className="h-full bg-[#2563EB] animate-bar-x"
+              title={`Lease Renewal: ${renewal.count} (${renShare}%)`}
+            />
+          )}
+        </div>
+        <div className="flex items-center justify-between text-[10px] font-bold">
+          <span className="text-[#C2410C]">
+            Rent Negotiation: {negShare}% ({negotiation.count})
+          </span>
+          <span className="text-[#1D4ED8]">
+            Lease Renewal: {renShare}% ({renewal.count})
+          </span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => onFilterTrack?.("RENT_NEGOTIATION")}
+          className="text-left rounded-xl bg-[#FFF3ED] border border-[#FFAC80] hover:border-[#FF5800] p-3.5 space-y-1.5 transition"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#C2410C]">
+              Rent Negotiation
+            </span>
+            <span className="text-xs font-extrabold text-[#121214] tabular-nums">
+              {negotiation.approved}/{negotiation.count} Done
+            </span>
+          </div>
+          <div className="text-lg font-extrabold text-[#121214] tabular-nums">
+            ₹{negotiation.beforeRent.toLocaleString("en-IN")}
+            <span className="text-[10px] font-semibold text-[#424242]">/mo base</span>
+          </div>
+          <div className="text-[11px] font-bold text-[#FF5800]">
+            Saved: ₹{negotiation.savedMonthly.toLocaleString("en-IN")}/mo
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onFilterTrack?.("LEASE_RENEWAL")}
+          className="text-left rounded-xl bg-[#EFF6FF] border border-[#93C5FD] hover:border-[#2563EB] p-3.5 space-y-1.5 transition"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#1D4ED8]">
+              Lease Renewal (&le;180d)
+            </span>
+            <span className="text-xs font-extrabold text-[#121214] tabular-nums">
+              {renewal.approved}/{renewal.count} Done
+            </span>
+          </div>
+          <div className="text-lg font-extrabold text-[#121214] tabular-nums">
+            ₹{renewal.beforeRent.toLocaleString("en-IN")}
+            <span className="text-[10px] font-semibold text-[#424242]">/mo base</span>
+          </div>
+          <div className="text-[11px] font-bold text-[#1D4ED8]">
+            Saved: ₹{renewal.savedMonthly.toLocaleString("en-IN")}/mo
+          </div>
+        </button>
+      </div>
+    </div>
+  );
+}
