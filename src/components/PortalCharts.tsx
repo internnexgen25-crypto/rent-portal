@@ -8,6 +8,7 @@ import {
   Clock,
   FileCheck2,
   Flame,
+  MailCheck,
   Plus,
   XCircle,
 } from "lucide-react";
@@ -1253,9 +1254,15 @@ const HEAT_STYLE_MAP: Record<
 export function AdminSlaHeatmap({
   slaItems,
   onInspectSite,
+  onSendSlaEmails,
+  sendingSlaEmails,
+  slaEmailStatus,
 }: {
   slaItems: CaseSlaStatus[];
   onInspectSite?: (caseId: string) => void;
+  onSendSlaEmails?: () => Promise<void>;
+  sendingSlaEmails?: boolean;
+  slaEmailStatus?: string | null;
 }) {
   const [tierFilter, setTierFilter] = useState<"ALL" | HeatTier>("ALL");
 
@@ -1290,8 +1297,19 @@ export function AdminSlaHeatmap({
           </p>
         </div>
 
-        {/* Heat Tier Filter Chips */}
+        {/* Heat Tier Filter Chips + Email Dispatch CTA */}
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+          {onSendSlaEmails && (
+            <button
+              type="button"
+              disabled={sendingSlaEmails}
+              onClick={onSendSlaEmails}
+              className="px-3 py-1.5 rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white inline-flex items-center gap-1.5 shadow-sm transition disabled:opacity-60 mr-1"
+            >
+              <MailCheck className="w-3.5 h-3.5" />
+              {sendingSlaEmails ? "Sending Alerts..." : "Email SLA Alerts"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setTierFilter("ALL")}
@@ -1325,6 +1343,13 @@ export function AdminSlaHeatmap({
           )}
         </div>
       </div>
+
+      {slaEmailStatus && (
+        <div className="rounded-xl bg-[#121214] text-white px-4 py-2.5 text-xs font-semibold flex items-center gap-2">
+          <MailCheck className="w-4 h-4 text-[#FF5800] shrink-0" />
+          <span>{slaEmailStatus}</span>
+        </div>
+      )}
 
       {filtered.length === 0 ? (
         <div className="rounded-xl bg-[#F8F9FA] border border-dashed border-[#E5E7EB] p-6 text-center text-xs text-[#424242]">

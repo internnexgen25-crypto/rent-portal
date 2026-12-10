@@ -21,7 +21,11 @@ import {
   SlidersHorizontal,
   Activity,
   FileCheck2,
+  AlertTriangle,
+  Flame,
+  MailCheck,
 } from "lucide-react";
+import { evaluateCaseSla } from "@/lib/sla";
 import { RentalPortalLogo } from "@/components/DroxcareLogo";
 import { LoginScreen } from "@/components/LoginScreen";
 import { ShutterOverlay, ShutterPhase } from "@/components/ShutterOverlay";
@@ -65,6 +69,9 @@ export default function HomePage() {
   const [shutterText, setShutterText] = useState(
     "Securing Session & Opening Portal..."
   );
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [sendingSla, setSendingSla] = useState(false);
+  const [slaFeedback, setSlaFeedback] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -192,6 +199,57 @@ export default function HomePage() {
 
   const totalBilled =
     data?.bills.reduce((acc, b) => acc + b.totalBillAmount, 0) ?? 0;
+
+  const liveSlaItems = (data?.cases || []).map((c) => evaluateCaseSla(c));
+  const urgentSlaAlerts = liveSlaItems.filter(
+    (s) => s.heatTier === "CRITICAL" || s.heatTier === "HOT" || s.heatTier === "WARM"
+  );
+  const clientReadyAgreements =
+    user.role === "CLIENT"
+      ? (data?.cases || []).filter((c) => c.agreementStatus === "APPROVED_SENT")
+      : [];
+  const totalAlertCount =
+    urgentSlaAlerts.length +
+    (user.role === "ADMIN" ? pendingAgreements : clientReadyAgreements.length);
+
+  const recentAuditFeed = (data?.cases || [])
+    .flatMap((c) =>
+      (c.auditTrail || []).map((a) => ({
+        id: a.id,
+        propertyCode: c.propertyCode,
+        action: a.action,
+        detail: a.detail,
+        timestamp: a.timestamp,
+      }))
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    )
+    .slice(0, 6);
+
+  const handleTriggerSlaEmails = async () => {
+    setSendingSla(true);
+    setSlaFeedback(null);
+    try {
+      const res = await fetch("/api/alerts/sla", { method: "POST" });
+      const body = await res.json();
+      if (!res.ok) {
+        setSlaFeedback(body.error || "Could not send SLA alert emails.");
+        return;
+      }
+      const r = body.report;
+      setSlaFeedback(
+        `Sent ${r.sent} SLA alert email(s) via SMTP${
+          r.recipients?.length ? ` to ${r.recipients.join(", ")}` : ""
+        }.`
+      );
+    } catch {
+      setSlaFeedback("Network error while sending SLA alert emails.");
+    } finally {
+      setSendingSla(false);
+    }
+  };
 
   const navBtnClass = (active: boolean) =>
     `w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold transition border-l-[3px] rounded-r-lg ${
@@ -696,21 +754,161 @@ export default function HomePage() {
               />
             </button>
 
-            <button
-              onClick={() => {
-                if (user.role === "ADMIN") selectAdminSection("agreements");
-                else void loadData();
-              }}
-              title="Notifications / Agreements"
-              className="hidden sm:inline-flex relative p-2 rounded-lg bg-[#F8F9FA] border border-[#E5E7EB] text-[#424242] hover:text-[#121214] transition"
-            >
-              <Bell className="w-4 h-4" />
-              {pendingAgreements > 0 && user.role === "ADMIN" && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#FF5800] text-white text-[9px] font-bold flex items-center justify-center">
-                  {pendingAgreements}
-                </span>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setAlertsOpen((v) => !v);
+                  setSlaFeedback(null);
+                }}
+                title="Live Alerts & Email Notifications"
+                className="inline-flex relative p-2 rounded-lg bg-[#F8F9FA] border border-[#E5E7EB] hover:border-[#FF5800] text-[#424242] hover:text-[#121214] transition"
+              >
+                <Bell className="w-4 h-4" />
+                {totalAlertCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[#FF5800] text-white text-[9px] font-bold flex items-center justify-center">
+                    {totalAlertCount}
+                  </span>
+                )}
+              </button>
+
+              {alertsOpen && (
+                <div className="absolute right-0 top-12 w-80 sm:w-96 rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl z-50 overflow-hidden">
+                  <div className="bg-[#121214] text-white px-4 py-3 flex items-center justify-between">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
+                        Live Alerts &amp; Email Center
+                      </div>
+                      <div className="text-xs font-extrabold">
+                        {totalAlertCount} Active Priority Notice(s)
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAlertsOpen(false)}
+                      className="p-1 rounded-lg hover:bg-white/15"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {user.role === "ADMIN" && (
+                    <div className="p-3 bg-[#FFF3ED] border-b border-[#FFAC80]/60 space-y-2">
+                      <button
+                        type="button"
+                        disabled={sendingSla}
+                        onClick={handleTriggerSlaEmails}
+                        className="w-full rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white py-2 px-3 text-xs font-bold inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
+                      >
+                        <MailCheck className="w-3.5 h-3.5" />
+                        {sendingSla
+                          ? "Sending SLA Alert Emails..."
+                          : "Send Reported SLA Alert Emails (Vendors + Admin)"}
+                      </button>
+                      {slaFeedback && (
+                        <div className="rounded-lg bg-white border border-[#E5E7EB] px-2.5 py-1.5 text-[11px] font-semibold text-[#121214]">
+                          {slaFeedback}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-[#F4F5F7]">
+                    {user.role === "ADMIN" && pendingAgreements > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectAdminSection("agreements");
+                          setAlertsOpen(false);
+                        }}
+                        className="w-full text-left p-3 hover:bg-[#F8F9FA] flex items-start gap-2.5"
+                      >
+                        <FileCheck2 className="w-4 h-4 text-[#FF5800] shrink-0 mt-0.5" />
+                        <div className="text-xs">
+                          <div className="font-bold text-[#121214]">
+                            {pendingAgreements} Agreement Draft(s) Need Approval
+                          </div>
+                          <div className="text-[11px] text-[#424242]">
+                            Click to approve and dispatch PDF to client via email.
+                          </div>
+                        </div>
+                      </button>
+                    )}
+
+                    {clientReadyAgreements.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setClientTab("agreements");
+                          setAlertsOpen(false);
+                        }}
+                        className="w-full text-left p-3 hover:bg-[#F8F9FA] flex items-start gap-2.5"
+                      >
+                        <FileCheck2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <div className="text-xs">
+                          <div className="font-bold text-[#121214]">
+                            {c.propertyCode} — Legal Deed Ready
+                          </div>
+                          <div className="text-[11px] text-[#424242]">
+                            Download blank-letterhead official PDF inside Agreements.
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+
+                    {urgentSlaAlerts.slice(0, 8).map((s) => (
+                      <button
+                        key={s.caseId}
+                        type="button"
+                        onClick={() => {
+                          if (user.role === "ADMIN") selectAdminSection("overview");
+                          else if (user.role === "VENDOR") {
+                            setVendorTab("sites");
+                            setVendorPage("stores");
+                          } else if (user.role === "CLIENT") {
+                            setClientTab("timeline");
+                          }
+                          setAlertsOpen(false);
+                        }}
+                        className="w-full text-left p-3 hover:bg-[#F8F9FA] flex items-start gap-2.5"
+                      >
+                        {s.heatTier === "CRITICAL" ? (
+                          <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                        ) : (
+                          <Flame className="w-4 h-4 text-[#FF5800] shrink-0 mt-0.5" />
+                        )}
+                        <div className="text-xs min-w-0">
+                          <div className="font-bold text-[#121214] truncate">
+                            {s.propertyCode} • {s.heatLabel}
+                          </div>
+                          <div className="text-[11px] text-[#424242] truncate">
+                            {s.slaWindowLabel} • {s.remainingLabel}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+
+                    {recentAuditFeed.map((a) => (
+                      <div
+                        key={a.id}
+                        className="p-3 bg-[#F8F9FA]/60 flex items-start gap-2.5 text-xs"
+                      >
+                        <MailCheck className="w-3.5 h-3.5 text-[#424242] shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-mono font-bold text-[#121214] text-[10.5px]">
+                            {a.propertyCode} • {a.action.replace(/_/g, " ")}
+                          </div>
+                          <div className="text-[11px] text-[#424242] line-clamp-2">
+                            {a.detail}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
-            </button>
+            </div>
 
             {/* User Profile Pill (Matching Reference Header) */}
             <div className="flex items-center gap-2.5 pl-2 border-l border-[#E5E7EB]">

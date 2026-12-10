@@ -169,6 +169,8 @@ export function AdminDashboard({
     null
   );
   const [deletingSite, setDeletingSite] = useState(false);
+  const [sendingSlaEmails, setSendingSlaEmails] = useState(false);
+  const [slaEmailStatus, setSlaEmailStatus] = useState<string | null>(null);
 
   const clients = useMemo(
     () => users.filter((u) => u.role === "CLIENT"),
@@ -858,6 +860,31 @@ export function AdminDashboard({
     }
   };
 
+  const handleDispatchSlaEmails = async () => {
+    setSendingSlaEmails(true);
+    setSlaEmailStatus(null);
+    try {
+      const res = await fetch("/api/alerts/sla", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = data.error || "Could not send SLA alert emails.";
+        setSlaEmailStatus(msg);
+        showToast(msg);
+        return;
+      }
+      const r = data.report;
+      const msg = `Dispatched ${r.sent} SLA alert email(s) via SMTP${
+        r.recipients?.length ? ` (${r.recipients.join(", ")})` : ""
+      }.`;
+      setSlaEmailStatus(msg);
+      showToast(`Sent ${r.sent} SLA alert emails cleanly.`);
+    } catch {
+      setSlaEmailStatus("Network error while sending SLA alert emails.");
+    } finally {
+      setSendingSlaEmails(false);
+    }
+  };
+
   const inspectPreviewPct =
     selectedCase && Number(editAgreedRent) > 0 && selectedCase.currentRent > 0
       ? Number(
@@ -1206,6 +1233,9 @@ export function AdminDashboard({
           {/* ROW 3B: ADMIN LIVE SLA HEATMAP (48H DISCUSSION & 7-8D CLOSURE) */}
           <AdminSlaHeatmap
             slaItems={slaAnalytics.slaItems}
+            onSendSlaEmails={handleDispatchSlaEmails}
+            sendingSlaEmails={sendingSlaEmails}
+            slaEmailStatus={slaEmailStatus}
             onInspectSite={(caseId) => {
               const target = cases.find((c) => c.id === caseId);
               if (target) openInspect(target);

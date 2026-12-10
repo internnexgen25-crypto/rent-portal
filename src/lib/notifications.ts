@@ -1,6 +1,11 @@
 import { prisma } from "@/lib/prisma";
-import { getActiveUsersByRole, sendPortalEmail } from "@/lib/mailer";
+import {
+  getActiveUsersByRole,
+  isSmtpConfigured,
+  sendPortalEmail,
+} from "@/lib/mailer";
 import { generateLegalAgreementPdf } from "@/lib/pdf";
+import { evaluateCaseSla } from "@/lib/sla";
 import { NegotiationCase } from "@/types/portal";
 
 function inr(n: number): string {
@@ -543,4 +548,165 @@ export async function notifyAgreementApprovedAndSent(
       }).catch(() => null);
     }
   }
+}
+
+export interface NotificationDeliveryReport {
+  smtpConfigured: boolean;
+  sent: number;
+  failed: number;
+  recipients: string[];
+  errors: string[];
+  criticalCount: number;
+  hotCount: number;
+  warmCount: number;
+  pendingAgreementsCount: number;
+}
+
+export async function notifySlaHeatReport(
+  cases: NegotiationCase[]
+): Promise<NotificationDeliveryReport> {
+  const nowMs = Date.now();
+  const slaItems = cases.map((c) => evaluateCaseSla(c, nowMs));
+
+  const critical = slaItems.filter((s) => s.heatTier === "CRITICAL");
+  const hot = slaItems.filter((s) => s.heatTier === "HOT");
+  const warm = slaItems.filter((s) => s.heatTier === "WARM");
+  const pendingAgreements = cases.filter(
+    (c) => c.agreementStatus === "PENDING_ADMIN"
+  );
+
+  const report: NotificationDeliveryReport = {
+    smtpConfigured: isSmtpConfigured(),
+    sent: 0,
+    failed: 0,
+    recipients: [],
+    errors: [],
+    criticalCount: critical.length,
+    hotCount: hot.length,
+    warmCount: warm.length,
+    pendingAgreementsCount: pendingAgreements.length,
+  };
+
+  if (!report.smtpConfigured) {
+    report.errors.push(
+      "SMTP is not configured (set SMTP_USER and SMTP_PASS in environment variables)."
+    );
+    return report;
+  }
+
+  // 1) Email each Vendor who has Critical / Hot / Warm SLA action items
+  const urgentByVendor = new Map<string, typeof slaItems>();
+  for (const item of [...critical, ...hot, ...warm]) {
+    if (!item.assignedVendorId) continue;
+    const list = urgentByVendor.get(item.assignedVendorId) || [];
+    list.push(item);
+    urgentByVendor.set(item.assignedVendorId, list);
+  }
+
+  for (const [vendorId, items] of urgentByVendor.entries()) {
+    const vendor = await prisma.user.findUnique({
+      where: { id: vendorId },
+      select: { id: true, name: true, email: true, active: true },
+    });
+    if (!vendor || !vendor.active) continue;
+
+    const critCount = items.filter((i) => i.heatTier === "CRITICAL").length;
+    const hotCount = items.filter((i) => i.heatTier === "HOT").length;
+
+    try {
+      await sendPortalEmail({
+        recipientEmail: vendor.email,
+        strict: true,
+        subject:
+          critCount > 0
+            ? `[SLA Alert: ${critCount} Overdue] Action Needed on Assigned Sites`
+            : `[SLA Reminder] ${items.length} Assigned Site(s) Approaching Deadline`,
+        template: {
+          badgeText: critCount > 0 ? "SLA Overdue Alert" : "SLA Due Reminder",
+          badgeTone: critCount > 0 ? "red" : "orange",
+          headline: `${items.length} Assigned Store(s) Require Negotiation Update`,
+          recipientName: vendor.name,
+          intro:
+            "Per Rental Portal SLA rules, newly assigned stores must be updated to In Discussion within 48 hours, and closed (Approved / Rejected) within 7–8 days.",
+          rows: items.slice(0, 8).map((i) => ({
+            label: `${i.propertyCode} (${i.stage.replace(/_/g, " ")})`,
+            value: `${i.remainingLabel}`,
+            highlight: i.heatTier === "CRITICAL" || i.heatTier === "HOT",
+          })),
+          noteTitle: "Priority Summary",
+          noteBody: `${critCount} Overdue (>48h / >8d), ${hotCount} Closing Window, ${
+            items.length - critCount - hotCount
+          } Warm. Log into Vendor Portal -> Stores to update call & rent status.`,
+          footerText:
+            "Blind confidentiality policy: Communicate strictly with landlord/store contacts listed.",
+        },
+      });
+      report.sent += 1;
+      report.recipients.push(`${vendor.name} (${vendor.email})`);
+    } catch (err) {
+      report.failed += 1;
+      report.errors.push(
+        `Vendor ${vendor.email}: ${
+          err instanceof Error ? err.message : "SMTP error"
+        }`
+      );
+    }
+  }
+
+  // 2) Email Admin Executive SLA Heatmap & Pending Agreements Digest
+  const admins = await getActiveUsersByRole("ADMIN");
+  const urgentTop = [...critical, ...hot, ...warm].slice(0, 8);
+  for (const admin of admins) {
+    try {
+      await sendPortalEmail({
+        recipientEmail: admin.email,
+        strict: true,
+        subject: `[Admin SLA Report] ${critical.length} Critical • ${hot.length} Due • ${pendingAgreements.length} Agreements Pending`,
+        template: {
+          badgeText: critical.length > 0 ? "SLA Heat Alert" : "Daily SLA Report",
+          badgeTone: critical.length > 0 ? "red" : "dark",
+          headline: `Portfolio SLA Heat & Notification Report`,
+          recipientName: admin.name,
+          intro:
+            "Automated summary of store SLA deadlines (48h move to In Discussion, 7–8d final approval/rejection) and pending legal approvals.",
+          rows: [
+            {
+              label: "Critical Breach (>48h or >8d)",
+              value: `${critical.length} sites`,
+              highlight: critical.length > 0,
+            },
+            {
+              label: "Hot / Closing Window (36–48h / 7–8d)",
+              value: `${hot.length} sites`,
+              highlight: hot.length > 0,
+            },
+            { label: "Warm Watch", value: `${warm.length} sites` },
+            {
+              label: "Agreements Pending Approval",
+              value: `${pendingAgreements.length} drafts`,
+              highlight: pendingAgreements.length > 0,
+            },
+            ...urgentTop.map((u) => ({
+              label: `${u.propertyCode} • ${u.assignedNegotiator}`,
+              value: u.remainingLabel,
+              highlight: u.heatTier === "CRITICAL",
+            })),
+          ],
+          footerText:
+            "Open Admin Portal -> Overview -> SLA Heatmap to inspect or nudge assigned vendors.",
+        },
+      });
+      report.sent += 1;
+      report.recipients.push(`Admin (${admin.email})`);
+    } catch (err) {
+      report.failed += 1;
+      report.errors.push(
+        `Admin ${admin.email}: ${
+          err instanceof Error ? err.message : "SMTP error"
+        }`
+      );
+    }
+  }
+
+  return report;
 }
