@@ -68,6 +68,7 @@ export function AgreementDraftModal({
     siteCase.agreementBody || initialTemplate.agreementBody
   );
   const [submitting, setSubmitting] = useState(false);
+  const [revisionNote, setRevisionNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const isReadOnlyClient = role === "CLIENT" || role === "ACCOUNTS";
@@ -97,7 +98,7 @@ export function AgreementDraftModal({
     setAgreementBody(regenerated.agreementBody);
   };
 
-  const submitAgreement = async (approveAndSend: boolean) => {
+  const submitAgreement = async (mode: "DRAFT" | "SEND_TO_CLIENT" | "APPROVE_AND_SEND") => {
     setError(null);
     setSubmitting(true);
     try {
@@ -114,7 +115,8 @@ export function AgreementDraftModal({
           agreementSecurityDepositNote: securityDepositNote,
           agreementSpecialClauses: specialClauses,
           agreementBody,
-          approveAndSend,
+          sendToClient: mode === "SEND_TO_CLIENT",
+          approveAndSend: mode === "APPROVE_AND_SEND",
         }),
       });
       const data = await res.json();
@@ -126,6 +128,33 @@ export function AgreementDraftModal({
       onClose();
     } catch {
       setError("Network error while saving agreement.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleClientDecision = async (approve: boolean) => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/cases/${siteCase.id}/agreement`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientApprove: approve,
+          clientRequestRevision: !approve,
+          revisionNotes: revisionNote.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not submit decision.");
+        return;
+      }
+      await onSaved(data.case);
+      onClose();
+    } catch {
+      setError("Network error while submitting decision.");
     } finally {
       setSubmitting(false);
     }
@@ -360,11 +389,41 @@ export function AgreementDraftModal({
                 Close
               </button>
 
+              {role === "CLIENT" && siteCase.agreementStatus === "SENT_TO_CLIENT" && (
+                <div className="w-full rounded-xl bg-blue-50 border border-blue-200 p-3 flex flex-col sm:flex-row sm:items-center gap-2 mb-1">
+                  <input
+                    value={revisionNote}
+                    onChange={(e) => setRevisionNote(e.target.value)}
+                    placeholder="Optional revision feedback if requesting edits..."
+                    className="flex-1 rounded-lg bg-white border border-blue-200 px-3 py-1.5 text-xs text-[#18181B]"
+                  />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      disabled={submitting}
+                      type="button"
+                      onClick={() => handleClientDecision(false)}
+                      className="rounded-lg bg-white border border-blue-300 hover:bg-blue-100 text-blue-800 px-3 py-1.5 text-xs font-bold"
+                    >
+                      Request Changes
+                    </button>
+                    <button
+                      disabled={submitting}
+                      type="button"
+                      onClick={() => handleClientDecision(true)}
+                      className="rounded-lg bg-[#059669] hover:bg-emerald-700 text-white px-4 py-1.5 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {submitting ? "Executing..." : "Approve & Execute Agreement"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {role === "VENDOR" && (
                 <button
                   disabled={submitting}
                   type="button"
-                  onClick={() => submitAgreement(false)}
+                  onClick={() => submitAgreement("DRAFT")}
                   className="rounded-xl bg-[#F15A24] hover:bg-[#DC4B17] text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
                 >
                   <Send className="w-3.5 h-3.5" />
@@ -381,21 +440,30 @@ export function AgreementDraftModal({
                   <button
                     disabled={submitting}
                     type="button"
-                    onClick={() => submitAgreement(false)}
-                    className="rounded-xl bg-white border border-[#D1D5DB] hover:border-[#18181B] text-[#18181B] px-4 py-2 text-xs font-bold"
+                    onClick={() => submitAgreement("DRAFT")}
+                    className="rounded-xl bg-white border border-[#D1D5DB] hover:border-[#18181B] text-[#18181B] px-3.5 py-2 text-xs font-bold"
                   >
                     Save Draft Only
                   </button>
                   <button
                     disabled={submitting}
                     type="button"
-                    onClick={() => submitAgreement(true)}
+                    onClick={() => submitAgreement("SEND_TO_CLIENT")}
+                    className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Send Draft to Client Portal
+                  </button>
+                  <button
+                    disabled={submitting}
+                    type="button"
+                    onClick={() => submitAgreement("APPROVE_AND_SEND")}
                     className="rounded-xl bg-[#059669] hover:bg-emerald-700 text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     {submitting
-                      ? "Sending..."
-                      : "Approve & Send (Email + Portal)"}
+                      ? "Executing..."
+                      : "Approve & Execute (Email + Portal)"}
                   </button>
                 </>
               )}

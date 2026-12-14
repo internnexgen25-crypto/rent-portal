@@ -7,6 +7,7 @@ import { buildLegalAgreementDraft } from "@/lib/leaseClassifier";
 import {
   notifyAgreementApprovedAndSent,
   notifyAgreementDrafted,
+  notifyAgreementSentToClient,
 } from "@/lib/notifications";
 
 const AgreementSchema = z.object({
@@ -25,8 +26,12 @@ const AgreementSchema = z.object({
   agreementLockInMonths: z.number().int().min(0).max(120).optional(),
   agreementSecurityDepositNote: z.string().trim().optional(),
   agreementSpecialClauses: z.string().trim().optional(),
-  agreementBody: z.string().trim().min(20, "Agreement text is required."),
+  agreementBody: z.string().trim().min(20).optional(),
   approveAndSend: z.boolean().optional(),
+  sendToClient: z.boolean().optional(),
+  clientApprove: z.boolean().optional(),
+  clientRequestRevision: z.boolean().optional(),
+  revisionNotes: z.string().trim().optional(),
 });
 
 export async function GET(
@@ -73,9 +78,9 @@ export async function POST(
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (user.role !== "VENDOR" && user.role !== "ADMIN") {
+  if (user.role === "ACCOUNTS") {
     return NextResponse.json(
-      { error: "Only Vendors and Admin can draft or approve agreements." },
+      { error: "Accounts cannot draft or execute legal agreements." },
       { status: 403 }
     );
   }
@@ -88,11 +93,81 @@ export async function POST(
   if (!found) {
     return NextResponse.json({ error: "Site not found." }, { status: 404 });
   }
-  if (found.stage !== "APPROVED") {
+
+  const json = await req.json().catch(() => null);
+  const parsed = AgreementSchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Invalid agreement payload." },
+      { status: 400 }
+    );
+  }
+  const body = parsed.data;
+
+  // CLIENT: Can review drafts sent to them (SENT_TO_CLIENT) and Approve & Execute OR Request Revisions
+  if (user.role === "CLIENT") {
+    if (found.clientUserId !== user.id) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (!body.clientApprove && !body.clientRequestRevision) {
+      return NextResponse.json(
+        { error: "Client can only approve executed draft or request revision." },
+        { status: 403 }
+      );
+    }
+    if (found.agreementStatus !== "SENT_TO_CLIENT") {
+      return NextResponse.json(
+        { error: "No pending draft is currently awaiting Client approval." },
+        { status: 400 }
+      );
+    }
+
+    const isApprove = Boolean(body.clientApprove);
+    const updatedClientAction = await prisma.negotiationCase.update({
+      where: { id },
+      data: {
+        agreementStatus: isApprove ? "APPROVED_SENT" : "PENDING_ADMIN",
+        ...(isApprove
+          ? {
+              stage: "APPROVED",
+              agreementApprovedBy: user.name,
+              agreementApprovedAt: new Date(),
+              ...(found.revisedRentEffectiveDate
+                ? {}
+                : { revisedRentEffectiveDate: found.agreementEffectiveDate }),
+            }
+          : {}),
+        auditTrail: {
+          create: {
+            actor: user.name,
+            actorRole: "CLIENT",
+            action: isApprove
+              ? "AGREEMENT_APPROVED_SENT"
+              : "AGREEMENT_REVISION_REQUESTED",
+            detail: isApprove
+              ? `Client approved and executed ${found.agreementTitle || "Legal Instrument"} in portal.`
+              : `Client requested draft changes: ${body.revisionNotes || "Needs review"}.`,
+          },
+        },
+      },
+      include: CASE_INCLUDE,
+    });
+
+    const mappedClient = mapCaseRecord(updatedClientAction);
+    if (isApprove) {
+      await notifyAgreementApprovedAndSent(mappedClient);
+    }
+    return NextResponse.json({
+      case: redactCaseForRole(mappedClient, "CLIENT"),
+    });
+  }
+
+  // LEASE_RENEWAL allows preparing agreement drafts even if rent was not negotiated down (0% cut renewal)
+  if (found.stage !== "APPROVED" && found.caseTrack !== "LEASE_RENEWAL") {
     return NextResponse.json(
       {
         error:
-          "Agreements & Addendums can only be drafted once the site rent is Approved.",
+          "Rent Reduction Addendums can be drafted once rent is Approved (or for Lease Renewal track).",
       },
       { status: 400 }
     );
@@ -110,16 +185,6 @@ export async function POST(
     }
   }
 
-  const json = await req.json().catch(() => null);
-  const parsed = AgreementSchema.safeParse(json);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid agreement payload." },
-      { status: 400 }
-    );
-  }
-
-  const body = parsed.data;
   const mappedExisting = mapCaseRecord(found);
   const fallbackTemplate = buildLegalAgreementDraft(mappedExisting, {
     agreementType: body.agreementType,
@@ -133,10 +198,14 @@ export async function POST(
   });
 
   const isApproveAndSend = user.role === "ADMIN" && Boolean(body.approveAndSend);
+  const isSendToClient =
+    user.role === "ADMIN" && Boolean(body.sendToClient) && !isApproveAndSend;
+
   const maskedPlaceholders = [
     "Authorized Commercial Lessee / Licensee (Corporate Signatory Verified)",
     "Authorized Commercial Lessee (Identity Verified by Rental Portal Admin)",
     "Authorized Corporate Lessee",
+    "[Verified Corporate Signatory]",
   ];
   const realLessee = mappedExisting.clientAccount
     ? `${mappedExisting.clientAccount.name}${
@@ -158,8 +227,7 @@ export async function POST(
       }`
     : `${mappedExisting.clientName} (Corporate Signatory)`;
 
-  // Replace any vendor-masked lessee placeholder with real Lessee details when Admin finalizes & approves
-  let finalizedBody = body.agreementBody;
+  let finalizedBody = body.agreementBody || fallbackTemplate.agreementBody;
   if (user.role === "ADMIN") {
     for (const ph of maskedPlaceholders) {
       if (finalizedBody.includes(ph)) {
@@ -168,13 +236,21 @@ export async function POST(
     }
   }
 
+  const nextAgreementStatus = isApproveAndSend
+    ? "APPROVED_SENT"
+    : isSendToClient
+    ? "SENT_TO_CLIENT"
+    : "PENDING_ADMIN";
+
   const updated = await prisma.negotiationCase.update({
     where: { id },
     data: {
-      agreementStatus: isApproveAndSend ? "APPROVED_SENT" : "PENDING_ADMIN",
+      agreementStatus: nextAgreementStatus,
       agreementType: body.agreementType ?? fallbackTemplate.agreementType,
       agreementTitle: body.agreementTitle || fallbackTemplate.agreementTitle,
       agreementEffectiveDate: fallbackTemplate.agreementEffectiveDate,
+      revisedRentEffectiveDate:
+        found.revisedRentEffectiveDate || fallbackTemplate.agreementEffectiveDate,
       agreementRenewalMonths: fallbackTemplate.agreementRenewalMonths,
       agreementNoticeDays: fallbackTemplate.agreementNoticeDays,
       agreementLockInMonths: fallbackTemplate.agreementLockInMonths,
@@ -200,9 +276,13 @@ export async function POST(
           actorRole: user.role,
           action: isApproveAndSend
             ? "AGREEMENT_APPROVED_SENT"
+            : isSendToClient
+            ? "AGREEMENT_SENT_TO_CLIENT"
             : "AGREEMENT_DRAFTED",
           detail: isApproveAndSend
-            ? `Admin approved and sent ${fallbackTemplate.agreementTitle} via email and portal.`
+            ? `Admin approved and executed ${fallbackTemplate.agreementTitle} via email and portal.`
+            : isSendToClient
+            ? `Draft ${fallbackTemplate.agreementTitle} sent to Client Portal for client approval.`
             : `Drafted ${fallbackTemplate.agreementTitle} and submitted for Admin approval.`,
         },
       },
@@ -213,6 +293,8 @@ export async function POST(
   const mappedUpdated = mapCaseRecord(updated);
   if (isApproveAndSend) {
     await notifyAgreementApprovedAndSent(mappedUpdated);
+  } else if (isSendToClient) {
+    await notifyAgreementSentToClient(mappedUpdated);
   } else if (user.role === "VENDOR") {
     await notifyAgreementDrafted(mappedUpdated);
   }

@@ -154,44 +154,78 @@ export function computeApprovedMetrics(
   agreedRent?: number | null
 ): {
   monthlySavings: number;
+  sixMonthSavings: number;
   annualSavings: number;
+  thirtySixMonthSavings: number;
   approvedPercent: number;
 } {
   if (!agreedRent || currentRent <= 0) {
-    return { monthlySavings: 0, annualSavings: 0, approvedPercent: 0 };
+    return {
+      monthlySavings: 0,
+      sixMonthSavings: 0,
+      annualSavings: 0,
+      thirtySixMonthSavings: 0,
+      approvedPercent: 0,
+    };
   }
   const monthlySavings = Math.max(0, currentRent - agreedRent);
+  const sixMonthSavings = monthlySavings * 6;
   const annualSavings = monthlySavings * 12;
+  const thirtySixMonthSavings = monthlySavings * 36;
   const approvedPercent = Number(
     (((currentRent - agreedRent) / currentRent) * 100).toFixed(2)
   );
-  return { monthlySavings, annualSavings, approvedPercent };
+  return {
+    monthlySavings,
+    sixMonthSavings,
+    annualSavings,
+    thirtySixMonthSavings,
+    approvedPercent,
+  };
 }
 
 export function calculateInvoiceTotals(params: {
   monthlySavings: number;
   annualSavings: number;
+  sixMonthSavings?: number;
   rateType: InvoiceRateType;
   rateValue: number;
-  conveyanceFee: number;
+  conveyanceFee?: number;
+  legalCharges?: number;
   gstPercent: number;
 }): {
+  sixMonthSavings: number;
   commissionAmount: number;
+  legalCharges: number;
   gstAmount: number;
   totalBillAmount: number;
 } {
+  const sixMo =
+    typeof params.sixMonthSavings === "number" && params.sixMonthSavings > 0
+      ? params.sixMonthSavings
+      : params.monthlySavings * 6;
   let commissionAmount = 0;
-  if (params.rateType === "ANNUAL_SAVINGS_PCT") {
+  if (params.rateType === "SIX_MONTH_SAVINGS_FEE") {
+    // Default rateValue 100 = 100% of (Total Monthly Saving x 6 Months)
+    commissionAmount = Math.round((sixMo * params.rateValue) / 100);
+  } else if (params.rateType === "ANNUAL_SAVINGS_PCT") {
     commissionAmount = Math.round((params.annualSavings * params.rateValue) / 100);
   } else if (params.rateType === "MONTHLY_SAVINGS_PCT") {
     commissionAmount = Math.round((params.monthlySavings * params.rateValue) / 100);
   } else {
     commissionAmount = Math.round(params.rateValue);
   }
-  const subtotal = commissionAmount + Math.round(params.conveyanceFee);
+  const legal = Math.round(params.legalCharges ?? params.conveyanceFee ?? 1800);
+  const subtotal = commissionAmount + legal;
   const gstAmount = Math.round((subtotal * params.gstPercent) / 100);
   const totalBillAmount = subtotal + gstAmount;
-  return { commissionAmount, gstAmount, totalBillAmount };
+  return {
+    sixMonthSavings: sixMo,
+    commissionAmount,
+    legalCharges: legal,
+    gstAmount,
+    totalBillAmount,
+  };
 }
 
 export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
@@ -201,6 +235,23 @@ export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
     leaseEndDate: row.leaseEndDate,
     notes: row.notes,
   });
+
+  const sortedAuditsDesc = [...row.auditTrail].sort(
+    (a, b) => b.timestamp.getTime() - a.timestamp.getTime()
+  );
+  const vendorAssignEntry = sortedAuditsDesc.find(
+    (a) => a.action === "VENDOR_ASSIGNED" || a.action === "STATUS_ASSIGNED"
+  );
+  const approvedEntry = sortedAuditsDesc.find(
+    (a) => a.action === "STATUS_APPROVED"
+  );
+  const rejectedEntry = sortedAuditsDesc.find(
+    (a) => a.action === "STATUS_REJECTED"
+  );
+  const effSavingMonthly = Math.max(
+    0,
+    row.currentRent - (row.agreedRent ?? row.targetRent)
+  );
 
   return {
     id: row.id,
@@ -244,12 +295,22 @@ export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
     targetRent: row.targetRent,
     agreedRent: row.agreedRent ?? undefined,
     approvedPercent: row.approvedPercent ?? undefined,
+    revisedRentEffectiveDate:
+      row.revisedRentEffectiveDate || row.agreementEffectiveDate || undefined,
     description: row.description ?? undefined,
     leaseTermMonths: row.leaseTermMonths,
     leaseEndDate: leaseInfo.leaseEndDate || row.leaseEndDate || undefined,
     caseTrack: (leaseInfo.track || row.caseTrack) as CaseTrack,
     trackReason: leaseInfo.reason,
     daysToExpiry: leaseInfo.daysToExpiry,
+    vendorAssignedAt: vendorAssignEntry?.timestamp.toISOString(),
+    approvedAt:
+      approvedEntry?.timestamp.toISOString() ??
+      (row.stage === "APPROVED" ? row.updatedAt.toISOString() : undefined),
+    rejectedAt:
+      rejectedEntry?.timestamp.toISOString() ??
+      (row.stage === "REJECTED" ? row.updatedAt.toISOString() : undefined),
+    thirtySixMonthSavings: effSavingMonthly * 36,
     agreementStatus: (row.agreementStatus || "NONE") as AgreementStatus,
     agreementType: (row.agreementType as AgreementType) || undefined,
     agreementTitle: row.agreementTitle || undefined,
@@ -310,17 +371,16 @@ export function redactCaseForRole(
   c: NegotiationCase,
   role: UserRole
 ): NegotiationCase {
+  // CLIENT: Hide vendor personal name & calls/invoices (except tax invoice link when issued), keep Desk Assigned Date
   if (role === "CLIENT") {
     return {
       ...c,
       clientAccount: undefined,
       assignedVendorId: "",
-      assignedNegotiator:
-        c.stage === "NOT_ASSIGNED" ? "Pending Review" : "Negotiation Desk",
+      assignedNegotiator: "Negotiation Desk",
       agreementDraftedBy:
         c.agreementDraftedBy ? "Negotiation Desk" : undefined,
       callLogs: [],
-      billId: undefined,
       auditTrail: c.auditTrail
         .filter(
           (a) =>
@@ -334,7 +394,7 @@ export function redactCaseForRole(
             return {
               ...a,
               actor: "Rental Portal Admin",
-              detail: "Request accepted and queued for negotiation.",
+              detail: "Site assigned to Negotiation Desk (Under Discussion).",
             };
           }
           if (a.actorRole === "VENDOR") {
@@ -390,10 +450,13 @@ export function mapBillRecord(row: {
   negotiatorName: string;
   monthlySavings: number;
   annualSavings: number;
+  sixMonthSavings?: number;
   rateType: string;
   rateValue: number;
   commissionAmount: number;
   conveyanceFee: number;
+  legalCharges?: number;
+  revisedRentFrom?: string;
   gstPercent: number;
   gstAmount: number;
   totalBillAmount: number;
@@ -413,10 +476,13 @@ export function mapBillRecord(row: {
     negotiatorName: row.negotiatorName,
     monthlySavings: row.monthlySavings,
     annualSavings: row.annualSavings,
-    rateType: (row.rateType as InvoiceRateType) || "ANNUAL_SAVINGS_PCT",
+    sixMonthSavings: row.sixMonthSavings ?? row.monthlySavings * 6,
+    rateType: (row.rateType as InvoiceRateType) || "SIX_MONTH_SAVINGS_FEE",
     rateValue: row.rateValue,
     commissionAmount: row.commissionAmount,
     conveyanceFee: row.conveyanceFee,
+    legalCharges: row.legalCharges ?? row.conveyanceFee ?? 1800,
+    revisedRentFrom: row.revisedRentFrom || undefined,
     gstPercent: row.gstPercent,
     gstAmount: row.gstAmount,
     totalBillAmount: row.totalBillAmount,

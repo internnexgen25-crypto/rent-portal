@@ -17,8 +17,11 @@ import {
   ShieldCheck,
   Tag,
   Upload,
+  ReceiptIndianRupee,
+  AlertCircle,
 } from "lucide-react";
 import { NegotiationCase, PublicUser } from "@/types/portal";
+import { exportPortfolioExcel } from "@/lib/exportExcel";
 import {
   downloadSampleSitesExcel,
   ParsedExcelSiteRow,
@@ -134,22 +137,14 @@ export function ClientPortalView({
 
   const metrics = useMemo(() => {
     const total = cases.length;
-    const pendingCases = cases.filter(
-      (c) => c.stage === "NOT_ASSIGNED" || c.stage === "ASSIGNED"
+    const underDiscussionCases = cases.filter(
+      (c) => c.stage !== "APPROVED" && c.stage !== "REJECTED"
     );
-    const inDiscussionCases = cases.filter((c) => c.stage === "IN_DISCUSSION");
     const approvedCases = cases.filter((c) => c.stage === "APPROVED");
     const rejectedCases = cases.filter((c) => c.stage === "REJECTED");
 
-    const underProgressCases = cases.filter(
-      (c) =>
-        c.stage === "NOT_ASSIGNED" ||
-        c.stage === "ASSIGNED" ||
-        c.stage === "IN_DISCUSSION"
-    );
-
-    // Card 1: Projected Saving for under progress stores
-    const projectedMonthlySaving = underProgressCases.reduce((s, c) => {
+    // Card 1: Projected Saving for under-discussion stores (monthly + 36-mo)
+    const projectedMonthlySaving = underDiscussionCases.reduce((s, c) => {
       const targetOrDiscuss =
         c.agreedRent && c.agreedRent < c.currentRent ? c.agreedRent : c.targetRent;
       return s + Math.max(0, c.currentRent - targetOrDiscuss);
@@ -178,7 +173,7 @@ export function ClientPortalView({
           )
         : 0;
 
-    // Card 3: Update Label (latest activity / stage label across client portfolio)
+    // Card 3: Update Label (strictly 3 client stages)
     const latestAudit = cases
       .flatMap((c) =>
         (c.auditTrail || []).map((a) => ({
@@ -235,22 +230,28 @@ export function ClientPortalView({
     const agreementSentCount = cases.filter(
       (c) => c.agreementStatus === "APPROVED_SENT"
     ).length;
+    const awaitingClientApprovalCount = cases.filter(
+      (c) => c.agreementStatus === "SENT_TO_CLIENT"
+    ).length;
 
     return {
       total,
-      pending: pendingCases.length,
-      inDiscussion: inDiscussionCases.length,
+      inDiscussion: underDiscussionCases.length,
       approved: approvedCases.length,
       rejected: rejectedCases.length,
-      underProgressCount: underProgressCases.length,
+      underProgressCount: underDiscussionCases.length,
       projectedMonthlySaving,
       projectedAnnualSaving: projectedMonthlySaving * 12,
+      projectedThirtySixSaving: projectedMonthlySaving * 36,
       actualMonthlySaving,
       actualAnnualSaving: actualMonthlySaving * 12,
+      actualThirtySixSaving: actualMonthlySaving * 36,
+      billingSixMonthBasis: actualMonthlySaving * 6,
       avgApprovedPct,
       approvedNetRent,
       latestAudit,
       agreementSentCount,
+      awaitingClientApprovalCount,
       rentComparisonItems,
       savingsTrendPoints,
     };
@@ -261,8 +262,8 @@ export function ClientPortalView({
     return cases.filter((c) => {
       const matchesStage =
         stageFilter === "ALL" ||
-        (stageFilter === "PENDING"
-          ? c.stage === "NOT_ASSIGNED" || c.stage === "ASSIGNED"
+        (stageFilter === "UNDER_DISCUSSION"
+          ? c.stage !== "APPROVED" && c.stage !== "REJECTED"
           : c.stage === stageFilter);
       const matchesTrack = trackFilter === "ALL" || c.caseTrack === trackFilter;
       const matchesSearch =
@@ -275,6 +276,17 @@ export function ClientPortalView({
       return matchesStage && matchesTrack && matchesSearch;
     });
   }, [cases, stageFilter, trackFilter, siteSearch]);
+
+  const fmtDate = (iso?: string) => {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  };
 
   const numericCurrent = Number(currentRent) || 0;
   const numericTarget = Number(targetRent) || 0;
@@ -381,25 +393,31 @@ export function ClientPortalView({
   };
 
   const renderSiteCard = (c: NegotiationCase) => {
-    const progressPct =
-      c.stage === "APPROVED" || c.stage === "REJECTED"
-        ? 100
-        : c.stage === "IN_DISCUSSION"
-        ? 65
-        : c.stage === "ASSIGNED"
-        ? 35
-        : 15;
+    const isApproved = c.stage === "APPROVED";
+    const isRejected = c.stage === "REJECTED";
+    const progressPct = isApproved || isRejected ? 100 : 60;
     const isExpanded = expandedId === c.id;
     const trackTheme = getCaseTrackTheme(c.caseTrack);
-    const savingAmount =
-      c.stage === "APPROVED" && c.agreedRent
-        ? Math.max(0, c.currentRent - c.agreedRent)
-        : Math.max(0, c.currentRent - c.targetRent);
+    const revisedRent = isApproved
+      ? c.agreedRent ?? c.currentRent
+      : c.agreedRent && c.agreedRent < c.currentRent
+      ? c.agreedRent
+      : c.targetRent;
+    const savingAmount = Math.max(0, c.currentRent - revisedRent);
+    const sixMonthBillingSaving = savingAmount * 6;
+    const thirtySixMonthSaving = savingAmount * 36;
+    const clientStageLabel = isApproved
+      ? "Approved"
+      : isRejected
+      ? "Rejected"
+      : "Under Discussion";
+    const revisedFromLabel =
+      c.revisedRentEffectiveDate || c.agreementEffectiveDate || "Immediate";
 
     return (
       <div
         key={c.id}
-        className={`rounded-2xl bg-white border border-[#E5E7EB] ${trackTheme.borderClass} p-5 space-y-4`}
+        className={`rounded-2xl bg-white border border-[#E5E7EB] ${trackTheme.borderClass} p-5 space-y-4 portal-card-hover`}
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -413,7 +431,7 @@ export function ClientPortalView({
               >
                 {c.propertyCode}
               </span>
-              <StatusBadge stage={c.stage} />
+              <StatusBadge stage={c.stage} clientMode />
               <CaseTrackBadge
                 track={c.caseTrack}
                 daysToExpiry={c.daysToExpiry}
@@ -421,9 +439,11 @@ export function ClientPortalView({
               <AgreementStatusBadge status={c.agreementStatus} />
             </div>
             <div className="text-[10.5px] font-semibold text-[#424242] mt-1.5">
-              Process Path:{" "}
+              Workflow:{" "}
               <span style={{ color: trackTheme.hex }}>
-                {trackTheme.flowHint}
+                {c.caseTrack === "LEASE_RENEWAL"
+                  ? "Entire Lease Renewal Draft -> Client Approval -> Executed"
+                  : "Rent Addendum Draft -> Client Approval -> Executed"}
               </span>
             </div>
             <h3 className="text-base font-bold text-[#121214] mt-1.5">
@@ -448,49 +468,51 @@ export function ClientPortalView({
               ₹{c.currentRent.toLocaleString("en-IN")}
             </div>
             <div className="text-[11px] font-bold text-[#FF5800] tabular-nums">
-              {c.stage === "APPROVED" && c.agreedRent
-                ? `Approved: ₹${c.agreedRent.toLocaleString("en-IN")}`
-                : `Target: ₹${c.targetRent.toLocaleString("en-IN")}`}
+              {isApproved
+                ? `Revised: ₹${revisedRent.toLocaleString("en-IN")}`
+                : `Target: ₹${revisedRent.toLocaleString("en-IN")}`}
             </div>
             <div className="text-[10px] font-bold text-emerald-700 tabular-nums mt-0.5">
-              {c.stage === "APPROVED" ? "Actual" : "Projected"} Save: ₹
+              {isApproved ? "Saved" : "Projected"}: ₹
               {savingAmount.toLocaleString("en-IN")}/mo
+            </div>
+            <div className="text-[10px] font-bold text-[#121214] tabular-nums">
+              36-Mo (36×1m): ₹{thirtySixMonthSaving.toLocaleString("en-IN")}
             </div>
           </div>
         </div>
 
-        {/* Progress Bar */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-[#424242]">
-              Update Label: {c.stage.replace(/_/g, " ")} ({c.assignedNegotiator})
-            </span>
+        {/* Assignment Dates & Lease Window Grid (Always Visible) */}
+        <div className="rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] p-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px]">
+          <div>
+            <span className="text-gray-500 block">Assigned to Portal</span>
             <span className="font-bold text-[#121214]">
-              {c.stage === "APPROVED" && c.approvedPercent
-                ? `${c.approvedPercent}% cut`
-                : `${progressPct}%`}
+              {fmtDate(c.createdAt)}
             </span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-[#F4F5F7] overflow-hidden">
-            <div
-              style={{ width: `${progressPct}%` }}
-              className={`h-full rounded-full transition-all duration-300 ${
-                c.stage === "APPROVED"
-                  ? "bg-emerald-600"
-                  : c.stage === "REJECTED"
-                  ? "bg-red-500"
-                  : "bg-[#FF5800]"
-              }`}
-            />
+          <div>
+            <span className="text-gray-500 block">Desk Assigned Date</span>
+            <span className="font-bold text-[#121214]">
+              {fmtDate(c.vendorAssignedAt)}
+            </span>
           </div>
-        </div>
-
-        {/* Government & Lease Summary Chips */}
-        <div className="rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] p-3 grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+          <div>
+            <span className="text-gray-500 block">Lease Start → End</span>
+            <span className="font-semibold text-[#121214]">
+              {c.liveDate || "—"}
+              {c.leaseEndDate ? ` → ${c.leaseEndDate}` : ""}
+            </span>
+          </div>
           <div>
             <span className="text-gray-500 block">Landlord</span>
             <span className="font-semibold text-[#121214]">
               {c.landlordName || "—"}
+            </span>
+          </div>
+          <div>
+            <span className="text-gray-500 block">36-Month Total Saving</span>
+            <span className="font-extrabold text-[#FF5800] tabular-nums">
+              ₹{thirtySixMonthSaving.toLocaleString("en-IN")}
             </span>
           </div>
           <div>
@@ -499,14 +521,125 @@ export function ClientPortalView({
               {c.agreementRegNo || "—"}
             </span>
           </div>
-          <div>
-            <span className="text-gray-500 block">Live / End Date</span>
-            <span className="font-semibold text-[#121214]">
-              {c.liveDate || "—"}
-              {c.leaseEndDate ? ` → ${c.leaseEndDate}` : ""}
+        </div>
+
+        {/* APPROVED DETAIL BLOCK (Date, Revised Rent Effective From, Saving, Billing x6 + Legal 1800) */}
+        {isApproved && (
+          <div className="rounded-xl bg-emerald-50/90 border border-emerald-200 p-3.5 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-extrabold text-emerald-800 inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" />
+                Approved on {fmtDate(c.approvedAt)} • Revised Rent From:{" "}
+                <span className="underline">{revisedFromLabel}</span>
+              </span>
+              <span className="rounded-full bg-emerald-700 text-white px-2.5 py-0.5 text-[10px] font-bold">
+                {c.approvedPercent ?? 0}% Negotiated
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-emerald-200/70 text-[11px]">
+              <div>
+                <span className="text-emerald-800/80 block">Revised Full-Month Rent</span>
+                <strong className="text-[#121214]">
+                  ₹{revisedRent.toLocaleString("en-IN")}/mo
+                </strong>{" "}
+                <span className="text-emerald-700">
+                  (Save ₹{savingAmount.toLocaleString("en-IN")}/mo)
+                </span>
+              </div>
+              <div>
+                <span className="text-emerald-800/80 block">
+                  Billing (Saving × 6 Mos + Legal)
+                </span>
+                <strong className="text-[#121214]">
+                  ₹{sixMonthBillingSaving.toLocaleString("en-IN")} + ₹1,800
+                </strong>
+              </div>
+              <div className="flex items-center sm:justify-end">
+                {c.billId && (
+                  <a
+                    href={`/api/bills/${c.billId}/pdf`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-lg bg-[#121214] hover:bg-[#FF5800] text-white px-3 py-1.5 text-[11px] font-bold inline-flex items-center gap-1.5 transition"
+                  >
+                    <ReceiptIndianRupee className="w-3.5 h-3.5" />
+                    Tax Invoice PDF
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* REJECTED DETAIL BLOCK (Portal Received Date, Rejected Date, Landlord Feedback) */}
+        {isRejected && (
+          <div className="rounded-xl bg-red-50 border border-red-200 p-3.5 space-y-1 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-extrabold text-red-800">
+              <span className="inline-flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4" />
+                Not Done — Landlord Feedback
+              </span>
+              <span className="text-[10.5px] font-mono text-red-700">
+                Received: {fmtDate(c.createdAt)} • Closed: {fmtDate(c.rejectedAt)}
+              </span>
+            </div>
+            <p className="text-[#121214] font-semibold">
+              {c.declineReason || c.description || "Landlord not ready for rent reduction / renewal."}
+            </p>
+          </div>
+        )}
+
+        {/* Progress Bar */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-[#424242]">
+              Status: {clientStageLabel} ({c.assignedNegotiator})
+            </span>
+            <span className="font-bold text-[#121214]">
+              {isApproved && c.approvedPercent
+                ? `${c.approvedPercent}% saved`
+                : `${progressPct}%`}
             </span>
           </div>
+          <div className="h-1.5 w-full rounded-full bg-[#F4F5F7] overflow-hidden">
+            <div
+              style={{ width: `${progressPct}%` }}
+              className={`h-full rounded-full transition-all duration-300 ${
+                isApproved
+                  ? "bg-emerald-600"
+                  : isRejected
+                  ? "bg-red-500"
+                  : "bg-[#FF5800]"
+              }`}
+            />
+          </div>
         </div>
+
+        {/* DRAFT SENT TO CLIENT APPROVAL OR EXECUTED AGREEMENT BANNER */}
+        {c.agreementStatus === "SENT_TO_CLIENT" && (
+          <div className="rounded-xl bg-[#EFF6FF] border-2 border-[#2563EB] p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#1D4ED8]">
+                Action Required: Approve{" "}
+                {c.caseTrack === "LEASE_RENEWAL"
+                  ? "Lease Renewal Agreement Draft"
+                  : "Rent Reduction Addendum Draft"}
+              </div>
+              <div className="text-xs font-bold text-[#121214] truncate">
+                {c.agreementTitle || c.clientName} • Effective{" "}
+                {revisedFromLabel}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAgreementCase(c)}
+              className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+            >
+              <FileCheck2 className="w-3.5 h-3.5" />
+              Review &amp; Approve Draft
+            </button>
+          </div>
+        )}
 
         {c.agreementStatus === "APPROVED_SENT" && (
           <div className="rounded-xl bg-[#121214] text-white p-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -638,9 +771,32 @@ export function ClientPortalView({
           ))}
         </div>
 
-        <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#424242] bg-white border border-[#E5E7EB] rounded-xl px-3 py-2 self-start sm:self-auto">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#FF5800]" />
-          <span>{user.email} • Client Desk</span>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={async () => {
+              await exportPortfolioExcel({ cases, role: "CLIENT" });
+              setToast("Exported portfolio summary Excel (.xlsx).");
+              setTimeout(() => setToast(null), 3500);
+            }}
+            className="rounded-xl bg-[#121214] hover:bg-[#FF5800] text-white px-3 py-2 text-[11px] font-bold inline-flex items-center gap-1.5 transition"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export Excel
+          </button>
+          <a
+            href="/api/cases/summary-pdf"
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-xl bg-white hover:border-[#FF5800] border border-[#E5E7EB] text-[#121214] px-3 py-2 text-[11px] font-bold inline-flex items-center gap-1.5 transition"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#FF5800]" />
+            Summary PDF
+          </a>
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#424242] bg-white border border-[#E5E7EB] rounded-xl px-3 py-2">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#FF5800]" />
+            <span>{user.email}</span>
+          </div>
         </div>
       </div>
 
@@ -649,37 +805,40 @@ export function ClientPortalView({
         <div className="space-y-5">
           {/* ROW 1: EXACT 3 KPI CARDS REQUESTED */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
-            {/* Card 1: Projected Saving for under progress stores */}
+            {/* Card 1: Projected Saving for under discussion stores */}
             <MiniRingKpiCard
               metric={`₹${metrics.projectedMonthlySaving.toLocaleString("en-IN")}`}
-              title="Projected Saving for under progress stores"
-              subtitle={`₹${metrics.projectedAnnualSaving.toLocaleString("en-IN")}/yr • ${metrics.underProgressCount} under progress`}
-              ringValue={String(metrics.underProgressCount)}
+              title="Projected Saving (Under Discussion)"
+              subtitle={`36-Mo Projected: ₹${metrics.projectedThirtySixSaving.toLocaleString("en-IN")} • ${metrics.inDiscussion} active`}
+              ringValue={String(metrics.inDiscussion)}
               ringPercent={
                 metrics.total > 0
-                  ? Math.round((metrics.underProgressCount / metrics.total) * 100)
+                  ? Math.round((metrics.inDiscussion / metrics.total) * 100)
                   : 0
               }
               ringColor="#FFAC80"
               ringTrackColor="#E5E7EB"
               legends={[
                 {
-                  label: `IN DISCUSSION (${metrics.inDiscussion})`,
+                  label: `UNDER DISCUSSION (${metrics.inDiscussion})`,
                   color: "#FF5800",
                 },
-                { label: `PENDING / ASSIGNED (${metrics.pending})`, color: "#121214" },
+                {
+                  label: `ANNUAL PROJ. (₹${metrics.projectedAnnualSaving.toLocaleString("en-IN")})`,
+                  color: "#121214",
+                },
               ]}
               onAddClick={() => {
-                setStageFilter("IN_DISCUSSION");
+                setStageFilter("UNDER_DISCUSSION");
                 onChangeTab("sites");
               }}
             />
 
-            {/* Card 2: Actual negotiated saving */}
+            {/* Card 2: Actual negotiated saving + 36-Month Term + 6-Month Billing Basis */}
             <MiniRingKpiCard
               metric={`₹${metrics.actualMonthlySaving.toLocaleString("en-IN")}`}
-              title="Actual negotiated saving"
-              subtitle={`₹${metrics.actualAnnualSaving.toLocaleString("en-IN")}/yr • Avg ${metrics.avgApprovedPct}% cut`}
+              title="Actual Negotiated Saving / mo"
+              subtitle={`36-Mo Term (36×1m): ₹${metrics.actualThirtySixSaving.toLocaleString("en-IN")} • Avg ${metrics.avgApprovedPct}%`}
               ringValue={`${metrics.approved}/${metrics.total}`}
               ringPercent={
                 metrics.total > 0
@@ -690,11 +849,11 @@ export function ClientPortalView({
               ringTrackColor="#FFAC80"
               legends={[
                 {
-                  label: `APPROVED SITES (${metrics.approved})`,
+                  label: `BILLING BASIS 6×MO (₹${metrics.billingSixMonthBasis.toLocaleString("en-IN")})`,
                   color: "#FF5800",
                 },
                 {
-                  label: `DEEDS SENT (${metrics.agreementSentCount})`,
+                  label: `EXECUTED DEEDS (${metrics.agreementSentCount})`,
                   color: "#121214",
                 },
               ]}
@@ -704,8 +863,8 @@ export function ClientPortalView({
               }}
             />
 
-            {/* Card 3: Update Label */}
-            <div className="h-full rounded-xl bg-[#121214] text-white p-4 flex flex-col justify-between shadow-sm">
+            {/* Card 3: Update Label (Strictly 3 Client Stages: Under Discussion, Approved, Rejected) */}
+            <div className="h-full rounded-xl bg-[#121214] text-white p-4 flex flex-col justify-between shadow-sm portal-card-hover">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
                   <Tag className="w-3.5 h-3.5 text-[#FF5800]" />
@@ -718,18 +877,18 @@ export function ClientPortalView({
 
               <div className="mt-3 space-y-2">
                 <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                  <span className="rounded-md bg-[#FF5800]/25 text-[#FFAC80] px-2 py-0.5">
+                    Under Discussion: {metrics.inDiscussion}
+                  </span>
                   <span className="rounded-md bg-emerald-500/20 text-emerald-300 px-2 py-0.5">
                     Approved: {metrics.approved}
                   </span>
-                  <span className="rounded-md bg-[#FF5800]/25 text-[#FFAC80] px-2 py-0.5">
-                    Discussion: {metrics.inDiscussion}
+                  <span className="rounded-md bg-red-500/25 text-red-300 px-2 py-0.5">
+                    Rejected: {metrics.rejected}
                   </span>
-                  <span className="rounded-md bg-white/15 text-white/90 px-2 py-0.5">
-                    Pending: {metrics.pending}
-                  </span>
-                  {metrics.rejected > 0 && (
-                    <span className="rounded-md bg-red-500/25 text-red-300 px-2 py-0.5">
-                      Rejected: {metrics.rejected}
+                  {metrics.awaitingClientApprovalCount > 0 && (
+                    <span className="rounded-md bg-blue-500/30 text-blue-200 px-2 py-0.5">
+                      Draft Approval: {metrics.awaitingClientApprovalCount}
                     </span>
                   )}
                 </div>
@@ -760,10 +919,18 @@ export function ClientPortalView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onChangeTab("sites")}
+                  onClick={() =>
+                    onChangeTab(
+                      metrics.awaitingClientApprovalCount > 0
+                        ? "agreements"
+                        : "sites"
+                    )
+                  }
                   className="text-[11px] font-bold text-white hover:text-[#FF5800]"
                 >
-                  All Sites →
+                  {metrics.awaitingClientApprovalCount > 0
+                    ? `Approve ${metrics.awaitingClientApprovalCount} Drafts →`
+                    : "All Sites →"}
                 </button>
               </div>
             </div>
@@ -808,27 +975,18 @@ export function ClientPortalView({
                   },
                 },
                 {
-                  label: "In Discussion",
+                  label: "Under Discussion",
                   value: metrics.inDiscussion,
                   color: "#FF5800",
                   onClick: () => {
-                    setStageFilter("IN_DISCUSSION");
-                    onChangeTab("sites");
-                  },
-                },
-                {
-                  label: "Pending / Assigned",
-                  value: metrics.pending,
-                  color: "#FFAC80",
-                  onClick: () => {
-                    setStageFilter("PENDING");
+                    setStageFilter("UNDER_DISCUSSION");
                     onChangeTab("sites");
                   },
                 },
                 {
                   label: "Rejected",
                   value: metrics.rejected,
-                  color: "#424242",
+                  color: "#DC2626",
                   onClick: () => {
                     setStageFilter("REJECTED");
                     onChangeTab("sites");
@@ -922,35 +1080,47 @@ export function ClientPortalView({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#F8F9FA] border-b border-[#E5E7EB] text-[10px] uppercase tracking-wider text-[#424242]">
                     <tr>
-                      <th className="py-2.5 px-3">Store ID</th>
-                      <th className="py-2.5 px-3">Site Name</th>
+                      <th className="py-2.5 px-3">Store ID &amp; Name</th>
+                      <th className="py-2.5 px-3">Portal / Desk Dates</th>
                       <th className="py-2.5 px-3">Track</th>
-                      <th className="py-2.5 px-3">Existing Rent</th>
-                      <th className="py-2.5 px-3">Revised / Target</th>
-                      <th className="py-2.5 px-3">Saving / Mo</th>
-                      <th className="py-2.5 px-3">Update Label</th>
+                      <th className="py-2.5 px-3">Existing → Revised</th>
+                      <th className="py-2.5 px-3">Effective From / 36-Mo Save</th>
+                      <th className="py-2.5 px-3">Billing (×6m + ₹1800)</th>
+                      <th className="py-2.5 px-3">Status &amp; Feedback</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F4F5F7]">
                     {cases.map((c) => {
                       const tTheme = getCaseTrackTheme(c.caseTrack);
                       const isApproved = c.stage === "APPROVED";
+                      const isRejected = c.stage === "REJECTED";
                       const revised =
                         isApproved && c.agreedRent ? c.agreedRent : c.targetRent;
                       const saving = Math.max(0, c.currentRent - revised);
+                      const thirtySix = saving * 36;
+                      const effFrom =
+                        c.revisedRentEffectiveDate ||
+                        c.agreementEffectiveDate ||
+                        (isApproved ? "Immediate" : "Upon Approval");
                       return (
                         <tr
                           key={c.id}
                           className={`hover:bg-[#F8F9FA] ${tTheme.borderClass}`}
                         >
-                          <td
-                            className="py-2.5 px-3 font-mono font-bold"
-                            style={{ color: tTheme.hex }}
-                          >
-                            {c.propertyCode}
+                          <td className="py-2.5 px-3">
+                            <span
+                              className="font-mono font-bold block"
+                              style={{ color: tTheme.hex }}
+                            >
+                              {c.propertyCode}
+                            </span>
+                            <span className="font-bold text-[#121214]">
+                              {c.clientName}
+                            </span>
                           </td>
-                          <td className="py-2.5 px-3 font-bold text-[#121214]">
-                            {c.clientName}
+                          <td className="py-2.5 px-3 text-[11px] text-[#424242]">
+                            <div>Portal: <strong className="text-[#121214]">{fmtDate(c.createdAt)}</strong></div>
+                            <div>Desk: <strong className="text-[#121214]">{fmtDate(c.vendorAssignedAt)}</strong></div>
                           </td>
                           <td className="py-2.5 px-3">
                             <CaseTrackBadge
@@ -958,20 +1128,58 @@ export function ClientPortalView({
                               daysToExpiry={c.daysToExpiry}
                             />
                           </td>
-                          <td className="py-2.5 px-3 font-semibold tabular-nums">
-                            ₹{c.currentRent.toLocaleString("en-IN")}
+                          <td className="py-2.5 px-3 tabular-nums">
+                            <div className="font-semibold text-[#121214]">
+                              ₹{c.currentRent.toLocaleString("en-IN")}
+                            </div>
+                            <div className="font-bold text-[#FF5800]">
+                              → ₹{revised.toLocaleString("en-IN")} ({c.approvedPercent ?? 0}%)
+                            </div>
                           </td>
-                          <td className="py-2.5 px-3 font-bold tabular-nums text-[#FF5800]">
-                            ₹{revised.toLocaleString("en-IN")}
+                          <td className="py-2.5 px-3 tabular-nums">
+                            <div className="text-[11px] font-bold text-[#121214]">
+                              From: {isApproved ? effFrom : "Pending"}
+                            </div>
+                            <div className="font-bold text-emerald-700">
+                              ₹{saving.toLocaleString("en-IN")}/mo • 36m: ₹
+                              {thirtySix.toLocaleString("en-IN")}
+                            </div>
                           </td>
-                          <td className="py-2.5 px-3 font-bold tabular-nums text-emerald-700">
-                            ₹{saving.toLocaleString("en-IN")}{" "}
-                            <span className="text-[10px] text-[#424242] font-normal">
-                              ({isApproved ? "Actual" : "Projected"})
-                            </span>
+                          <td className="py-2.5 px-3 text-[11px] tabular-nums">
+                            {isApproved ? (
+                              <div>
+                                <div className="font-bold text-[#121214]">
+                                  ₹{(saving * 6).toLocaleString("en-IN")} + ₹1,800
+                                </div>
+                                {c.billId && (
+                                  <a
+                                    href={`/api/bills/${c.billId}/pdf`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[10px] font-bold text-[#FF5800] hover:underline"
+                                  >
+                                    Tax Invoice PDF →
+                                  </a>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-gray-400">
+                                {isRejected ? "No Fee" : "Upon Approval"}
+                              </span>
+                            )}
                           </td>
-                          <td className="py-2.5 px-3">
-                            <StatusBadge stage={c.stage} />
+                          <td className="py-2.5 px-3 space-y-1">
+                            <StatusBadge stage={c.stage} clientMode />
+                            {isApproved && (
+                              <div className="text-[10px] text-emerald-700 font-semibold">
+                                Appr: {fmtDate(c.approvedAt)}
+                              </div>
+                            )}
+                            {isRejected && (
+                              <div className="text-[10px] text-red-700 font-semibold max-w-[170px] truncate">
+                                {fmtDate(c.rejectedAt)} • {c.declineReason || "Landlord not ready"}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       );
@@ -1048,8 +1256,7 @@ export function ClientPortalView({
               {(
                 [
                   ["ALL", `All Sites (${cases.length})`],
-                  ["PENDING", `Pending / Review (${metrics.pending})`],
-                  ["IN_DISCUSSION", `In Discussion (${metrics.inDiscussion})`],
+                  ["UNDER_DISCUSSION", `Under Discussion (${metrics.inDiscussion})`],
                   ["APPROVED", `Approved (${metrics.approved})`],
                   ["REJECTED", `Rejected (${metrics.rejected})`],
                 ] as const
@@ -1171,16 +1378,27 @@ export function ClientPortalView({
           </div>
 
           <div className="rounded-2xl bg-white border border-[#E5E7EB] divide-y divide-[#F4F5F7]">
-            {cases.filter((c) => c.stage === "APPROVED").length === 0 ? (
+            {cases.filter(
+              (c) =>
+                c.stage === "APPROVED" ||
+                c.agreementStatus !== "NONE" ||
+                c.caseTrack === "LEASE_RENEWAL"
+            ).length === 0 ? (
               <div className="p-10 text-center text-xs text-[#424242]">
                 No agreements yet. Once a site negotiation or renewal is
-                Approved, its legal instrument appears here.
+                drafted or approved, its legal instrument appears here.
               </div>
             ) : (
               cases
-                .filter((c) => c.stage === "APPROVED")
+                .filter(
+                  (c) =>
+                    c.stage === "APPROVED" ||
+                    c.agreementStatus !== "NONE" ||
+                    c.caseTrack === "LEASE_RENEWAL"
+                )
                 .map((c) => {
                   const tTheme = getCaseTrackTheme(c.caseTrack);
+                  const rev = c.agreedRent ?? c.currentRent;
                   return (
                     <div
                       key={c.id}
@@ -1196,29 +1414,46 @@ export function ClientPortalView({
                           </span>
                           <CaseTrackBadge track={c.caseTrack} />
                           <AgreementStatusBadge status={c.agreementStatus} />
+                          {c.caseTrack === "LEASE_RENEWAL" &&
+                            (c.approvedPercent ?? 0) === 0 && (
+                              <span className="rounded-full bg-blue-50 border border-blue-200 text-blue-700 px-2 py-0.5 text-[10px] font-bold">
+                                Rent Unchanged — Renewal Agreement
+                              </span>
+                            )}
                         </div>
                         <div className="text-sm font-extrabold text-[#121214]">
                           {c.clientName}
                         </div>
                         <div className="text-xs text-[#424242]">
                           Prior ₹{c.currentRent.toLocaleString("en-IN")} →
-                          Approved ₹
-                          {(c.agreedRent ?? c.currentRent).toLocaleString(
-                            "en-IN"
-                          )}{" "}
-                          ({c.approvedPercent ?? 0}% saved)
+                          Revised ₹{rev.toLocaleString("en-IN")} (
+                          {c.approvedPercent ?? 0}% saved) • From:{" "}
+                          <strong>
+                            {c.revisedRentEffectiveDate ||
+                              c.agreementEffectiveDate ||
+                              "Upon Execution"}
+                          </strong>
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        {c.agreementStatus === "APPROVED_SENT" ? (
+                        {c.agreementStatus === "SENT_TO_CLIENT" ? (
+                          <button
+                            type="button"
+                            onClick={() => setAgreementCase(c)}
+                            className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                          >
+                            <FileCheck2 className="w-3.5 h-3.5" />
+                            Review &amp; Approve Draft
+                          </button>
+                        ) : c.agreementStatus === "APPROVED_SENT" ? (
                           <>
                             <button
                               type="button"
                               onClick={() => setAgreementCase(c)}
                               className="rounded-xl bg-[#121214] hover:bg-black text-white px-3.5 py-2 text-xs font-bold"
                             >
-                              View Agreement Text
+                              View Executed Text
                             </button>
                             <a
                               href={`/api/cases/${c.id}/agreement/pdf`}
@@ -1233,7 +1468,7 @@ export function ClientPortalView({
                         ) : (
                           <span className="rounded-xl bg-[#FFF3ED] border border-[#FFAC80] text-[#C2410C] px-3 py-1.5 text-xs font-bold">
                             {c.agreementStatus === "PENDING_ADMIN"
-                              ? "Awaiting Admin Approval & Dispatch"
+                              ? "Draft Under Portal Review"
                               : "Agreement Drafting Underway"}
                           </span>
                         )}

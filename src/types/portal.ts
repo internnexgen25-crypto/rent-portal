@@ -9,7 +9,11 @@ export type VendorAccessStatus = "LOCKED" | "ACTIVE" | "PAUSED";
 
 export type CaseTrack = "RENT_NEGOTIATION" | "LEASE_RENEWAL";
 
-export type AgreementStatus = "NONE" | "PENDING_ADMIN" | "APPROVED_SENT";
+export type AgreementStatus =
+  | "NONE"
+  | "PENDING_ADMIN"
+  | "SENT_TO_CLIENT"
+  | "APPROVED_SENT";
 
 export type AgreementType =
   | "RENT_REDUCTION_ADDENDUM"
@@ -24,6 +28,7 @@ export type CallDirection = "INCOMING" | "OUTGOING";
 export type CallOutcome = "ATTENDED" | "NOT_ATTENDED";
 
 export type InvoiceRateType =
+  | "SIX_MONTH_SAVINGS_FEE"
   | "ANNUAL_SAVINGS_PCT"
   | "MONTHLY_SAVINGS_PCT"
   | "FIXED_FEE";
@@ -96,10 +101,13 @@ export interface AutoBill {
   negotiatorName: string;
   monthlySavings: number;
   annualSavings: number;
+  sixMonthSavings: number;
   rateType: InvoiceRateType;
   rateValue: number;
   commissionAmount: number;
   conveyanceFee: number;
+  legalCharges: number;
+  revisedRentFrom?: string;
   gstPercent: number;
   gstAmount: number;
   totalBillAmount: number;
@@ -145,12 +153,17 @@ export interface NegotiationCase {
   targetRent: number;
   agreedRent?: number;
   approvedPercent?: number;
+  revisedRentEffectiveDate?: string;
   description?: string;
   leaseTermMonths: number;
   leaseEndDate?: string;
   caseTrack: CaseTrack;
   trackReason?: string;
   daysToExpiry?: number | null;
+  vendorAssignedAt?: string;
+  approvedAt?: string;
+  rejectedAt?: string;
+  thirtySixMonthSavings?: number;
   agreementStatus: AgreementStatus;
   agreementType?: AgreementType;
   agreementTitle?: string;

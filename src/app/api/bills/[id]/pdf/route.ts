@@ -14,8 +14,8 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getSessionUser();
-  if (!user || user.role === "CLIENT") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const { id } = await context.params;
@@ -33,6 +33,10 @@ export async function GET(
     where: { id: bill.caseId },
     include: CASE_INCLUDE,
   });
+
+  if (user.role === "CLIENT" && relatedCase?.clientUserId !== user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const pdfBytes = await generateBillPdf(
     mapBillRecord(bill),

@@ -42,11 +42,12 @@ export function AccountsBillsView({
   const [creatingForCase, setCreatingForCase] =
     useState<NegotiationCase | null>(null);
 
-  // Rate-based Invoice builder state
+  // Rate-based Invoice builder state (Default: Total Saving x 6 Months + Legal Charges 1800)
   const [rateType, setRateType] =
-    useState<InvoiceRateType>("ANNUAL_SAVINGS_PCT");
-  const [rateValue, setRateValue] = useState<string>("10");
-  const [conveyanceFee, setConveyanceFee] = useState<string>("500");
+    useState<InvoiceRateType>("SIX_MONTH_SAVINGS_FEE");
+  const [rateValue, setRateValue] = useState<string>("100");
+  const [legalCharges, setLegalCharges] = useState<string>("1800");
+  const [revisedRentFrom, setRevisedRentFrom] = useState<string>("");
   const [gstPercent, setGstPercent] = useState<string>("18");
   const [invoiceNotes, setInvoiceNotes] = useState<string>("");
   const [savingRate, setSavingRate] = useState(false);
@@ -62,21 +63,25 @@ export function AccountsBillsView({
   const openCreateModal = (c: NegotiationCase) => {
     setCreatingForCase(c);
     setEditingBill(null);
-    setRateType("ANNUAL_SAVINGS_PCT");
-    setRateValue("10");
-    setConveyanceFee("500");
+    setRateType("SIX_MONTH_SAVINGS_FEE");
+    setRateValue("100");
+    setLegalCharges("1800");
+    setRevisedRentFrom(
+      c.revisedRentEffectiveDate || c.agreementEffectiveDate || "Immediate"
+    );
     setGstPercent("18");
     setInvoiceNotes(
-      `Invoice for ${c.propertyCode} (${c.approvedPercent ?? 0}% rent approved)`
+      `6-Mo Rent Saving Settlement for ${c.propertyCode} (${c.approvedPercent ?? 0}% negotiated)`
     );
   };
 
   const openEditRateModal = (b: AutoBill) => {
     setEditingBill(b);
     setCreatingForCase(null);
-    setRateType(b.rateType || "ANNUAL_SAVINGS_PCT");
-    setRateValue(String(b.rateValue ?? 10));
-    setConveyanceFee(String(b.conveyanceFee ?? 500));
+    setRateType(b.rateType || "SIX_MONTH_SAVINGS_FEE");
+    setRateValue(String(b.rateValue ?? 100));
+    setLegalCharges(String(b.legalCharges ?? b.conveyanceFee ?? 1800));
+    setRevisedRentFrom(b.revisedRentFrom || "");
     setGstPercent(String(b.gstPercent ?? 18));
     setInvoiceNotes(b.invoiceNotes || "");
   };
@@ -85,6 +90,7 @@ export function AccountsBillsView({
     if (editingBill) {
       return {
         monthly: editingBill.monthlySavings,
+        sixMonth: editingBill.sixMonthSavings || editingBill.monthlySavings * 6,
         annual: editingBill.annualSavings,
       };
     }
@@ -92,28 +98,30 @@ export function AccountsBillsView({
       const agreed =
         creatingForCase.agreedRent ?? creatingForCase.targetRent;
       const monthly = Math.max(0, creatingForCase.currentRent - agreed);
-      return { monthly, annual: monthly * 12 };
+      return { monthly, sixMonth: monthly * 6, annual: monthly * 12 };
     }
-    return { monthly: 0, annual: 0 };
+    return { monthly: 0, sixMonth: 0, annual: 0 };
   }, [editingBill, creatingForCase]);
 
   const liveCalc = useMemo(() => {
     const rv = Number(rateValue) || 0;
-    const conv = Number(conveyanceFee) || 0;
+    const leg = Number(legalCharges) || 0;
     const gstPct = Number(gstPercent) || 0;
     let base = 0;
-    if (rateType === "ANNUAL_SAVINGS_PCT") {
+    if (rateType === "SIX_MONTH_SAVINGS_FEE") {
+      base = Math.round((activeSavings.sixMonth * rv) / 100);
+    } else if (rateType === "ANNUAL_SAVINGS_PCT") {
       base = Math.round((activeSavings.annual * rv) / 100);
     } else if (rateType === "MONTHLY_SAVINGS_PCT") {
       base = Math.round((activeSavings.monthly * rv) / 100);
     } else {
       base = Math.round(rv);
     }
-    const subtotal = base + Math.round(conv);
+    const subtotal = base + Math.round(leg);
     const gstAmount = Math.round((subtotal * gstPct) / 100);
     const total = subtotal + gstAmount;
-    return { base, gstAmount, total };
-  }, [activeSavings, rateType, rateValue, conveyanceFee, gstPercent]);
+    return { base, legal: Math.round(leg), gstAmount, total };
+  }, [activeSavings, rateType, rateValue, legalCharges, gstPercent]);
 
   const handleSaveInvoiceRate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,7 +136,8 @@ export function AccountsBillsView({
             caseId: creatingForCase.id,
             rateType,
             rateValue: Number(rateValue) || 0,
-            conveyanceFee: Number(conveyanceFee) || 0,
+            legalCharges: Number(legalCharges) || 0,
+            revisedRentFrom: revisedRentFrom.trim(),
             gstPercent: Number(gstPercent) || 0,
             invoiceNotes,
           }),
@@ -147,7 +156,8 @@ export function AccountsBillsView({
           body: JSON.stringify({
             rateType,
             rateValue: Number(rateValue) || 0,
-            conveyanceFee: Number(conveyanceFee) || 0,
+            legalCharges: Number(legalCharges) || 0,
+            revisedRentFrom: revisedRentFrom.trim(),
             gstPercent: Number(gstPercent) || 0,
             invoiceNotes,
           }),
@@ -473,14 +483,24 @@ export function AccountsBillsView({
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#52525B]">
                   <span>Vendor: {b.negotiatorName}</span>
                   <span>
-                    Rate:{" "}
-                    {b.rateType === "FIXED_FEE"
+                    Basis:{" "}
+                    {b.rateType === "SIX_MONTH_SAVINGS_FEE"
+                      ? `Total Saving × 6 Mos (${b.rateValue}%)`
+                      : b.rateType === "FIXED_FEE"
                       ? `Fixed ₹${b.rateValue}`
                       : `${b.rateValue}% (${
                           b.rateType === "ANNUAL_SAVINGS_PCT"
                             ? "Annual"
                             : "Monthly"
                         } Savings)`}
+                  </span>
+                  <span>
+                    Revised From:{" "}
+                    <strong className="text-[#18181B]">
+                      {b.revisedRentFrom ||
+                        matchedCase?.revisedRentEffectiveDate ||
+                        "Immediate"}
+                    </strong>
                   </span>
                   <span>GST: {b.gstPercent}%</span>
                   <span className="inline-flex items-center gap-1 text-gray-500">
@@ -493,8 +513,9 @@ export function AccountsBillsView({
               <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-t border-[#E5E7EB] lg:border-t-0 pt-3 lg:pt-0">
                 <div className="rounded-xl bg-[#FAFAFB] px-4 py-2.5 text-left sm:text-right border border-[#E5E7EB]">
                   <div className="text-[11px] text-[#52525B]">
-                    Fee ₹{b.commissionAmount.toLocaleString("en-IN")} + Conv. ₹
-                    {b.conveyanceFee} + GST ₹{b.gstAmount.toLocaleString("en-IN")}
+                    6-Mo Saving Fee ₹{b.commissionAmount.toLocaleString("en-IN")} + Legal ₹
+                    {(b.legalCharges ?? b.conveyanceFee).toLocaleString("en-IN")} + GST ₹
+                    {b.gstAmount.toLocaleString("en-IN")}
                   </div>
                   <div className="text-xl font-extrabold text-[#18181B] tabular-nums flex items-center sm:justify-end gap-0.5">
                     <IndianRupee className="w-4 h-4 text-[#F15A24]" />
@@ -579,38 +600,59 @@ export function AccountsBillsView({
               className="p-5 space-y-3 text-xs"
             >
               <div className="rounded-xl bg-drox-cloud p-3 flex justify-between">
-                <span>Monthly Rent Saved:</span>
+                <span>Saving × 6 Months:</span>
                 <strong className="tabular-nums">
-                  ₹{activeSavings.monthly.toLocaleString("en-IN")}/mo (₹
-                  {activeSavings.annual.toLocaleString("en-IN")}/yr)
+                  ₹{activeSavings.sixMonth.toLocaleString("en-IN")} (₹
+                  {activeSavings.monthly.toLocaleString("en-IN")}/mo × 6)
                 </strong>
               </div>
 
-              <div>
-                <label className="block font-bold text-drox-graphite mb-1">
-                  Rate Basis
-                </label>
-                <select
-                  value={rateType}
-                  onChange={(e) =>
-                    setRateType(e.target.value as InvoiceRateType)
-                  }
-                  className="w-full px-3 py-2 rounded-xl bg-drox-snow border border-gray-200 font-bold"
-                >
-                  <option value="ANNUAL_SAVINGS_PCT">
-                    % of Annual Rent Savings
-                  </option>
-                  <option value="MONTHLY_SAVINGS_PCT">
-                    % of Monthly Rent Savings
-                  </option>
-                  <option value="FIXED_FEE">Fixed Flat Rate (₹)</option>
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-drox-graphite mb-1">
+                    Billing Basis
+                  </label>
+                  <select
+                    value={rateType}
+                    onChange={(e) =>
+                      setRateType(e.target.value as InvoiceRateType)
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-drox-snow border border-gray-200 font-bold"
+                  >
+                    <option value="SIX_MONTH_SAVINGS_FEE">
+                      Total Saving × 6 Months
+                    </option>
+                    <option value="ANNUAL_SAVINGS_PCT">
+                      % of Annual Rent Savings
+                    </option>
+                    <option value="MONTHLY_SAVINGS_PCT">
+                      % of Monthly Rent Savings
+                    </option>
+                    <option value="FIXED_FEE">Fixed Flat Rate (₹)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-drox-graphite mb-1">
+                    Revised Rent Effective From
+                  </label>
+                  <input
+                    type="text"
+                    value={revisedRentFrom}
+                    onChange={(e) => setRevisedRentFrom(e.target.value)}
+                    placeholder="e.g., Jan 2027"
+                    className="w-full px-3 py-2 rounded-xl bg-drox-snow border border-gray-200 font-bold"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <label className="block font-bold text-drox-graphite mb-1">
-                    {rateType === "FIXED_FEE" ? "Flat Fee (₹)" : "Rate (%)"}
+                    {rateType === "FIXED_FEE"
+                      ? "Flat Fee (₹)"
+                      : rateType === "SIX_MONTH_SAVINGS_FEE"
+                      ? "6-Mo Weight (%)"
+                      : "Rate (%)"}
                   </label>
                   <input
                     type="number"
@@ -622,12 +664,12 @@ export function AccountsBillsView({
                 </div>
                 <div>
                   <label className="block font-bold text-drox-graphite mb-1">
-                    Conveyance (₹)
+                    Legal Charges (₹)
                   </label>
                   <input
                     type="number"
-                    value={conveyanceFee}
-                    onChange={(e) => setConveyanceFee(e.target.value)}
+                    value={legalCharges}
+                    onChange={(e) => setLegalCharges(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-drox-snow border border-gray-200 font-bold"
                   />
                 </div>
@@ -659,11 +701,15 @@ export function AccountsBillsView({
 
               <div className="rounded-2xl bg-drox-ink text-white p-4 space-y-1">
                 <div className="flex justify-between text-gray-300">
-                  <span>Base Fee:</span>
+                  <span>Savings Settlement Fee:</span>
                   <span>₹{liveCalc.base.toLocaleString("en-IN")}</span>
                 </div>
                 <div className="flex justify-between text-gray-300">
-                  <span>GST ({gstPercent}%):</span>
+                  <span>Legal &amp; Document Charges:</span>
+                  <span>₹{liveCalc.legal.toLocaleString("en-IN")}</span>
+                </div>
+                <div className="flex justify-between text-gray-300">
+                  <span>GST ({gstPercent}% — CGST+SGST):</span>
                   <span>₹{liveCalc.gstAmount.toLocaleString("en-IN")}</span>
                 </div>
                 <div className="flex justify-between text-base font-extrabold text-drox-peach pt-1 border-t border-white/10">

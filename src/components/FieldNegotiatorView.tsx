@@ -279,6 +279,7 @@ export function FieldNegotiatorView({
     "IN_DISCUSSION"
   );
   const [agreedRent, setAgreedRent] = useState<string>("");
+  const [revisedRentFrom, setRevisedRentFrom] = useState<string>("");
   const [description, setDescription] = useState<string>("");
   const [includeCall, setIncludeCall] = useState<boolean>(true);
   const [callDirection, setCallDirection] = useState<CallDirection>("OUTGOING");
@@ -317,6 +318,9 @@ export function FieldNegotiatorView({
         : "IN_DISCUSSION";
     setStage(initStage);
     setAgreedRent(String(activeCase.agreedRent ?? activeCase.currentRent));
+    setRevisedRentFrom(
+      activeCase.revisedRentEffectiveDate || activeCase.agreementEffectiveDate || ""
+    );
     setDescription("");
     setFormError(null);
     setIncludeCall(true);
@@ -371,6 +375,10 @@ export function FieldNegotiatorView({
               callOutcome === "ATTENDED" && hasValidRent
                 ? Math.round(numericAgreed)
                 : undefined,
+            revisedRentEffectiveDate:
+              callOutcome === "ATTENDED" && revisedRentFrom.trim()
+                ? revisedRentFrom.trim()
+                : undefined,
             description: callOutcome === "ATTENDED" ? description : undefined,
             declineReason:
               callOutcome === "ATTENDED" && stage === "REJECTED"
@@ -397,6 +405,7 @@ export function FieldNegotiatorView({
           body: JSON.stringify({
             stage: stage as NegotiationStage,
             agreedRent: hasValidRent ? Math.round(numericAgreed) : undefined,
+            revisedRentEffectiveDate: revisedRentFrom.trim() || undefined,
             description,
             declineReason: stage === "REJECTED" ? description : undefined,
           }),
@@ -1329,7 +1338,8 @@ export function FieldNegotiatorView({
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {activeCase.stage === "APPROVED" && (
+                    {(activeCase.stage === "APPROVED" ||
+                      activeCase.caseTrack === "LEASE_RENEWAL") && (
                       <div className="rounded-2xl bg-[#18181B] text-white p-5 border-l-4 border-l-[#F15A24] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
@@ -1519,7 +1529,7 @@ export function FieldNegotiatorView({
                         </div>
 
                         <div className="space-y-2">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
                               <label className="block text-xs font-bold text-[#18181B] mb-1">
                                 {stage === "APPROVED"
@@ -1533,6 +1543,19 @@ export function FieldNegotiatorView({
                                 placeholder={String(activeCase.currentRent)}
                                 onChange={(e) => setAgreedRent(e.target.value)}
                                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent focus:border-[#F15A24] focus:bg-white text-sm font-extrabold text-[#18181B] tabular-nums focus:outline-none"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-bold text-[#18181B] mb-1">
+                                Revised Rent Effective From
+                              </label>
+                              <input
+                                type="text"
+                                value={revisedRentFrom}
+                                onChange={(e) => setRevisedRentFrom(e.target.value)}
+                                placeholder="e.g., Jan 2027"
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent focus:border-[#F15A24] focus:bg-white text-sm font-bold text-[#18181B] focus:outline-none"
                               />
                             </div>
 

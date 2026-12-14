@@ -18,6 +18,7 @@ const PatchCaseSchema = z.object({
   agreedRent: z.number().int().positive().optional(),
   targetRent: z.number().int().positive().optional(),
   approvedPercent: z.number().min(-100).max(100).optional(),
+  revisedRentEffectiveDate: z.string().optional(),
   description: z.string().optional(),
   leaseTermMonths: z.number().int().positive().optional(),
   notes: z.string().optional(),
@@ -112,6 +113,14 @@ export async function PATCH(
     if (typeof body.description === "string") {
       updateData.description = body.description.trim();
     }
+
+    if (typeof body.revisedRentEffectiveDate === "string") {
+      const cleanEff = body.revisedRentEffectiveDate.trim();
+      updateData.revisedRentEffectiveDate = cleanEff;
+      if (cleanEff && !target.agreementEffectiveDate) {
+        updateData.agreementEffectiveDate = cleanEff;
+      }
+    }
     if (Object.keys(updateData).length > 0) {
       auditItems.push({
         actor: user.name,
@@ -192,6 +201,14 @@ export async function PATCH(
 
     if (typeof body.description === "string") {
       updateData.description = body.description.trim();
+    }
+
+    if (typeof body.revisedRentEffectiveDate === "string") {
+      const cleanEff = body.revisedRentEffectiveDate.trim();
+      updateData.revisedRentEffectiveDate = cleanEff;
+      if (cleanEff && !target.agreementEffectiveDate) {
+        updateData.agreementEffectiveDate = cleanEff;
+      }
     }
 
     if (typeof body.leaseTermMonths === "number") {

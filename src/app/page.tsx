@@ -206,7 +206,11 @@ export default function HomePage() {
   );
   const clientReadyAgreements =
     user.role === "CLIENT"
-      ? (data?.cases || []).filter((c) => c.agreementStatus === "APPROVED_SENT")
+      ? (data?.cases || []).filter(
+          (c) =>
+            c.agreementStatus === "SENT_TO_CLIENT" ||
+            c.agreementStatus === "APPROVED_SENT"
+        )
       : [];
   const totalAlertCount =
     urgentSlaAlerts.length +

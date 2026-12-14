@@ -752,21 +752,20 @@ export function HorizontalMetricChart({
   );
 }
 
-/* Client Live Timeline & Chronological Status Graph */
+/* Client Live Timeline & Chronological Status Graph (Strictly 3 Client Stages) */
 const CLIENT_MILESTONES = [
   "Submitted",
-  "Assigned",
-  "In Discussion",
+  "Under Discussion",
+  "Negotiating",
   "Approved",
-  "Deed Sent",
+  "Deed Executed",
 ] as const;
 
 function getMilestoneIndex(c: NegotiationCase): number {
   if (c.agreementStatus === "APPROVED_SENT") return 4;
   if (c.stage === "APPROVED") return 3;
   if (c.stage === "IN_DISCUSSION" || c.stage === "REJECTED") return 2;
-  if (c.stage === "ASSIGNED") return 1;
-  return 0;
+  return 1;
 }
 
 function shortDate(iso?: string): string {

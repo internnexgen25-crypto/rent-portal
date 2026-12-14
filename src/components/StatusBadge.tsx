@@ -51,8 +51,51 @@ const STAGE_MAP: Record<
   },
 };
 
-export function StatusBadge({ stage }: { stage: NegotiationStage }) {
-  const cfg = STAGE_MAP[stage] || STAGE_MAP.NOT_ASSIGNED;
+const CLIENT_THREE_STAGE_MAP: Record<
+  NegotiationStage,
+  { label: string; bg: string; text: string; dot: string }
+> = {
+  NOT_ASSIGNED: {
+    label: "Under Discussion",
+    bg: "bg-orange-50/90 border border-drox-peach/80",
+    text: "text-drox-orange",
+    dot: "bg-drox-orange",
+  },
+  ASSIGNED: {
+    label: "Under Discussion",
+    bg: "bg-orange-50/90 border border-drox-peach/80",
+    text: "text-drox-orange",
+    dot: "bg-drox-orange",
+  },
+  IN_DISCUSSION: {
+    label: "Under Discussion",
+    bg: "bg-orange-50/90 border border-drox-peach/80",
+    text: "text-drox-orange",
+    dot: "bg-drox-orange",
+  },
+  REJECTED: {
+    label: "Rejected",
+    bg: "bg-red-50/90 border border-red-200",
+    text: "text-red-700",
+    dot: "bg-red-500",
+  },
+  APPROVED: {
+    label: "Approved",
+    bg: "bg-emerald-50/90 border border-emerald-200",
+    text: "text-emerald-700",
+    dot: "bg-emerald-500",
+  },
+};
+
+export function StatusBadge({
+  stage,
+  clientMode = false,
+}: {
+  stage: NegotiationStage;
+  clientMode?: boolean;
+}) {
+  const map = clientMode ? CLIENT_THREE_STAGE_MAP : STAGE_MAP;
+  const cfg = map[stage] || map.NOT_ASSIGNED;
   return (
     <span
       className={`rounded-full inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-bold tracking-tight whitespace-nowrap ${cfg.bg} ${cfg.text}`}
@@ -158,7 +201,15 @@ export function AgreementStatusBadge({ status }: { status: AgreementStatus }) {
     return (
       <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
         <FileCheck2 className="w-3 h-3 text-emerald-700" />
-        Agreement Approved &amp; Sent
+        Approved &amp; Executed
+      </span>
+    );
+  }
+  if (status === "SENT_TO_CLIENT") {
+    return (
+      <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200 whitespace-nowrap">
+        <Clock className="w-3 h-3 text-blue-700" />
+        Draft Sent for Client Approval
       </span>
     );
   }
@@ -166,7 +217,7 @@ export function AgreementStatusBadge({ status }: { status: AgreementStatus }) {
     return (
       <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
         <Clock className="w-3 h-3 text-amber-700" />
-        Draft Awaiting Admin Approval
+        Draft Awaiting Admin Review
       </span>
     );
   }

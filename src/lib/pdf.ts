@@ -1,11 +1,48 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { AutoBill, NegotiationCase } from "@/types/portal";
+import { AutoBill, NegotiationCase, UserRole } from "@/types/portal";
 
 const ORANGE = rgb(241 / 255, 90 / 255, 36 / 255); // Matte Orange #F15A24
 const INK = rgb(24 / 255, 24 / 255, 27 / 255); // #18181B
 const GRAPHITE = rgb(82 / 255, 82 / 255, 91 / 255); // #52525B
 const CLOUD = rgb(243 / 255, 244 / 255, 246 / 255); // #F3F4F6
 const PEACH = rgb(255 / 255, 200 / 255, 178 / 255);
+const BORDER = rgb(209 / 255, 213 / 255, 219 / 255);
+
+function fmtShortDate(iso?: string): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function numberToIndianWords(num: number): string {
+  const n = Math.round(Math.max(0, num));
+  if (n === 0) return "Zero Only";
+  const ones = [
+    "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+    "Seventeen", "Eighteen", "Nineteen",
+  ];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+  const twoDigits = (x: number): string =>
+    x < 20 ? ones[x] : `${tens[Math.floor(x / 10)]}${x % 10 ? ` ${ones[x % 10]}` : ""}`;
+  const parts: string[] = [];
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  const hundred = Math.floor((n % 1000) / 100);
+  const rem = n % 100;
+  if (crore) parts.push(`${twoDigits(crore)} Crore`);
+  if (lakh) parts.push(`${twoDigits(lakh)} Lakh`);
+  if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
+  if (hundred) parts.push(`${ones[hundred]} Hundred`);
+  if (rem) parts.push(twoDigits(rem));
+  return `Indian Rupee ${parts.join(" ").trim()} Only`;
+}
 
 function sanitizePdfText(text: string): string {
   return text
@@ -130,15 +167,35 @@ export async function generateContractPdf(
     );
   }
   drawRow("Store / Landlord Ph:", `${c.storePhone || "-"} / ${c.landlordPhone || "-"}`);
-  drawRow("Lease Live Date:", `${c.liveDate || "N/A"} (${c.leaseTermMonths} months)`);
-  drawRow("Negotiation Desk:", c.assignedNegotiator);
+  drawRow("Lease Live / End Date:", `${c.liveDate || "N/A"} -> ${c.leaseEndDate || "-"} (${c.leaseTermMonths} mos)`);
+  drawRow("Assigned to Portal Date:", fmtShortDate(c.createdAt));
+  drawRow(
+    "Vendor / Desk Assigned:",
+    `${c.assignedNegotiator} (Assigned: ${fmtShortDate(c.vendorAssignedAt)})`
+  );
   drawRow("Current Stage:", c.stage.replace(/_/g, " "));
+  if (c.stage === "APPROVED") {
+    drawRow("Approved Date:", fmtShortDate(c.approvedAt));
+    drawRow(
+      "Revised Rent From:",
+      c.revisedRentEffectiveDate || c.agreementEffectiveDate || "Immediate"
+    );
+  }
+  if (c.stage === "REJECTED") {
+    drawRow("Rejected Date:", fmtShortDate(c.rejectedAt));
+    drawRow(
+      "Landlord Feedback:",
+      c.declineReason || c.description || "Landlord not ready"
+    );
+  }
 
   y -= 8;
-  drawSectionTitle("2. COMMERCIAL RENT TERMS");
+  drawSectionTitle("2. COMMERCIAL RENT TERMS & 36-MONTH IMPACT");
   const agreed = c.agreedRent ?? c.targetRent;
   const monthlySaving = Math.max(0, c.currentRent - agreed);
+  const sixMonthSaving = monthlySaving * 6;
   const annualSaving = monthlySaving * 12;
+  const thirtySixMonthSaving = monthlySaving * 36;
   const pctApproved =
     c.approvedPercent ??
     (c.currentRent > 0
@@ -150,11 +207,18 @@ export async function generateContractPdf(
     drawRow("Security Deposit:", formatINR(c.securityDeposit));
   }
   drawRow("Client Target Rent:", `${formatINR(c.targetRent)} / month`);
-  drawRow("Agreed / Proposed Rent:", `${formatINR(agreed)} / month`);
-  drawRow("Percentage Reduction:", `${pctApproved}%`);
+  drawRow("Revised / Proposed Rent:", `${formatINR(agreed)} / month (${pctApproved}% cut)`);
   drawRow(
-    "Monthly / Annual Savings:",
-    `${formatINR(monthlySaving)}/mo (${formatINR(annualSaving)}/yr)`
+    "Monthly / Annual Saving:",
+    `${formatINR(monthlySaving)}/mo | ${formatINR(annualSaving)}/yr`
+  );
+  drawRow(
+    "36-Month Total Saving:",
+    `${formatINR(thirtySixMonthSaving)} (36 x ${formatINR(monthlySaving)})`
+  );
+  drawRow(
+    "Billing Formula Basis:",
+    `Saving x 6 Mos (${formatINR(sixMonthSaving)}) + Rs. 1,800 Legal Charges`
   );
   drawRow(
     "Notes / Justification:",
@@ -192,140 +256,275 @@ export async function generateBillPdf(
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
   const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
 
+  const margin = 36;
+  const boxW = width - margin * 2;
+
   page.drawRectangle({
-    x: 0,
-    y: height - 104,
-    width,
-    height: 104,
-    color: ORANGE,
+    x: margin,
+    y: 44,
+    width: boxW,
+    height: height - 80,
+    borderColor: INK,
+    borderWidth: 1,
   });
 
-  page.drawText("RENTAL PORTAL", {
-    x: 44,
-    y: height - 44,
-    size: 20,
-    font: fontBold,
-    color: rgb(1, 1, 1),
-  });
-  page.drawText("ACCOUNTS & VENDOR SETTLEMENT INVOICE", {
-    x: 44,
-    y: height - 70,
-    size: 11,
+  let y = height - 56;
+  page.drawText("RENTAL PORTAL LEASE ADVISORY SERVICES", {
+    x: margin + 12,
+    y,
+    size: 11.5,
     font: fontBold,
     color: INK,
   });
-  page.drawText(bill.billNumber, {
-    x: width - 180,
-    y: height - 46,
-    size: 13,
-    font: fontBold,
-    color: rgb(1, 1, 1),
-  });
-
-  let y = height - 142;
-  const line = (label: string, val: string, boldVal = false) => {
-    page.drawText(sanitizePdfText(label), {
-      x: 44,
-      y,
-      size: 10,
-      font: fontBold,
-      color: GRAPHITE,
-    });
-    page.drawText(sanitizePdfText(val).slice(0, 68), {
-      x: 230,
-      y,
-      size: 10,
-      font: boldVal ? fontBold : fontRegular,
-      color: INK,
-    });
-    y -= 20;
-  };
-
-  line("Invoice Status:", bill.status.replace(/_/g, " "), true);
-  line("Site ID & Name:", `${bill.propertyCode} - ${bill.clientName}`);
-  if (c) {
-    line("Landlord Name:", c.landlordName || "N/A");
-    line("Registered Address:", `${c.area} | ${c.propertyAddress}`);
-    line("Lease Live Date:", c.liveDate || "N/A");
-    line(
-      "Existing -> Approved Rent:",
-      `${formatINR(c.currentRent)} -> ${formatINR(c.agreedRent ?? c.currentRent)} (${c.approvedPercent ?? 0}% saved)`
-    );
-  }
-  line("Assigned Vendor:", bill.negotiatorName);
-  line("Submitted Date:", new Date(bill.submittedAt).toLocaleString("en-IN"));
-
-  y -= 16;
-  page.drawRectangle({
-    x: 44,
-    y: y - 155,
-    width: width - 88,
-    height: 165,
-    color: CLOUD,
-  });
-
-  page.drawText("RATE & INVOICE BREAKDOWN", {
-    x: 60,
-    y: y - 16,
-    size: 11,
+  page.drawText("TAX INVOICE", {
+    x: width - margin - 130,
+    y: y - 4,
+    size: 18,
     font: fontBold,
     color: ORANGE,
   });
-
-  const rateLabel =
-    bill.rateType === "ANNUAL_SAVINGS_PCT"
-      ? `${bill.rateValue}% of Annual Rent Savings (${formatINR(bill.annualSavings)})`
-      : bill.rateType === "MONTHLY_SAVINGS_PCT"
-      ? `${bill.rateValue}% of Monthly Rent Savings (${formatINR(bill.monthlySavings)})`
-      : `Fixed Flat Rate Fee`;
-
-  page.drawText(`Rate Basis: ${rateLabel}`, {
-    x: 60,
-    y: y - 42,
-    size: 10,
-    font: fontRegular,
-    color: GRAPHITE,
-  });
-  page.drawText(
-    `Base Commission / Service Fee: ${formatINR(bill.commissionAmount)}`,
-    { x: 60, y: y - 66, size: 10, font: fontRegular, color: INK }
-  );
-  page.drawText(
-    `Field Visit / Conveyance Allowance: ${formatINR(bill.conveyanceFee)}`,
-    { x: 60, y: y - 88, size: 10, font: fontRegular, color: INK }
-  );
-  page.drawText(`GST (${bill.gstPercent}%): ${formatINR(bill.gstAmount)}`, {
-    x: 60,
-    y: y - 110,
-    size: 10,
-    font: fontRegular,
-    color: INK,
-  });
-  page.drawText(`TOTAL INVOICE PAYABLE: ${formatINR(bill.totalBillAmount)}`, {
-    x: 60,
-    y: y - 138,
-    size: 13,
-    font: fontBold,
-    color: ORANGE,
-  });
-
-  if (bill.invoiceNotes) {
-    page.drawText(sanitizePdfText(`Notes: ${bill.invoiceNotes}`).slice(0, 90), {
-      x: 44,
-      y: y - 180,
-      size: 9.5,
-      font: fontRegular,
-      color: GRAPHITE,
-    });
-  }
-
-  page.drawText("Rental Portal Accounts & Finance Invoice.", {
-    x: 44,
-    y: 34,
+  y -= 14;
+  page.drawText("Commercial Lease Rent Reduction & Legal Documentation Desk", {
+    x: margin + 12,
+    y,
     size: 8,
     font: fontRegular,
     color: GRAPHITE,
   });
+  y -= 11;
+  page.drawText("Mumbai, Maharashtra 400097, India | GSTIN: On Registered Tax Record", {
+    x: margin + 12,
+    y,
+    size: 8,
+    font: fontRegular,
+    color: GRAPHITE,
+  });
+
+  y -= 12;
+  page.drawLine({
+    start: { x: margin, y },
+    end: { x: width - margin, y },
+    thickness: 0.9,
+    color: INK,
+  });
+
+  const metaTop = y;
+  const midX = margin + boxW * 0.52;
+  const revFrom =
+    bill.revisedRentFrom || c?.revisedRentEffectiveDate || c?.agreementEffectiveDate || "Immediate";
+
+  const drawMeta = (x: number, yy: number, lbl: string, val: string) => {
+    page.drawText(sanitizePdfText(lbl), { x, y: yy, size: 8, font: fontRegular, color: GRAPHITE });
+    page.drawText(sanitizePdfText(val).slice(0, 34), {
+      x: x + 98,
+      y: yy,
+      size: 8.2,
+      font: fontBold,
+      color: INK,
+    });
+  };
+
+  let my = metaTop - 14;
+  drawMeta(margin + 10, my, "Invoice No.", `: ${bill.billNumber}`);
+  drawMeta(midX + 10, my, "Place Of Supply", `: ${c?.state || "Maharashtra"}`);
+  my -= 14;
+  drawMeta(margin + 10, my, "Invoice Date", `: ${fmtShortDate(bill.submittedAt)}`);
+  drawMeta(midX + 10, my, "Revised Rent From", `: ${revFrom}`);
+  my -= 14;
+  drawMeta(margin + 10, my, "Terms", ": Due on Receipt");
+  drawMeta(midX + 10, my, "Invoice Status", `: ${bill.status.replace(/_/g, " ")}`);
+  my -= 14;
+  drawMeta(margin + 10, my, "Site Code / Ref", `: ${bill.propertyCode}`);
+  drawMeta(
+    midX + 10,
+    my,
+    "Approved Cut",
+    `: ${c?.approvedPercent ?? 0}% (${formatINR(bill.monthlySavings)}/mo)`
+  );
+
+  const metaBottom = my - 8;
+  page.drawLine({ start: { x: midX, y: metaTop }, end: { x: midX, y: metaBottom }, thickness: 0.7, color: BORDER });
+  page.drawLine({ start: { x: margin, y: metaBottom }, end: { x: width - margin, y: metaBottom }, thickness: 0.9, color: INK });
+
+  const btTop = metaBottom;
+  page.drawRectangle({ x: margin, y: btTop - 16, width: boxW, height: 16, color: CLOUD });
+  page.drawText("Bill To", { x: margin + 10, y: btTop - 11.5, size: 8.5, font: fontBold, color: INK });
+  page.drawText("Ship To / Premises Location", { x: midX + 10, y: btTop - 11.5, size: 8.5, font: fontBold, color: INK });
+
+  const billClientTitle = c?.clientAccount?.name || bill.clientName;
+  const billAddrLines = wrapTextLines(
+    c?.clientAccount?.registeredAddress ||
+      `${c?.propertyAddress || "-"} ${c?.city || ""} ${c?.state || ""} ${c?.pincode || ""}`,
+    42
+  ).slice(0, 3);
+  const shipAddrLines = wrapTextLines(
+    `${bill.clientName} | ${c?.propertyAddress || "-"}, ${c?.city || ""} ${c?.pincode || ""} ${c?.state || ""}`,
+    42
+  ).slice(0, 3);
+
+  let by = btTop - 28;
+  page.drawText(sanitizePdfText(billClientTitle).slice(0, 44), { x: margin + 10, y: by, size: 8.5, font: fontBold, color: INK });
+  page.drawText(sanitizePdfText(`${bill.propertyCode} - ${bill.clientName}`).slice(0, 44), { x: midX + 10, y: by, size: 8.5, font: fontBold, color: INK });
+
+  for (let i = 0; i < 3; i++) {
+    by -= 11;
+    if (billAddrLines[i]) {
+      page.drawText(billAddrLines[i], { x: margin + 10, y: by, size: 7.8, font: fontRegular, color: GRAPHITE });
+    }
+    if (shipAddrLines[i]) {
+      page.drawText(shipAddrLines[i], { x: midX + 10, y: by, size: 7.8, font: fontRegular, color: GRAPHITE });
+    }
+  }
+  by -= 12;
+  if (c?.clientAccount?.gstin) {
+    page.drawText(sanitizePdfText(`GSTIN: ${c.clientAccount.gstin}`), { x: margin + 10, y: by, size: 8, font: fontBold, color: INK });
+  }
+  const btBottom = by - 8;
+  page.drawLine({ start: { x: midX, y: btTop }, end: { x: midX, y: btBottom }, thickness: 0.7, color: BORDER });
+  page.drawLine({ start: { x: margin, y: btBottom }, end: { x: width - margin, y: btBottom }, thickness: 0.9, color: INK });
+
+  let sy = btBottom - 13;
+  page.drawText("Subject:", { x: margin + 10, y: sy, size: 8, font: fontBold, color: GRAPHITE });
+  sy -= 12;
+  page.drawText(
+    sanitizePdfText(
+      `Rent Reduction / Lease Renewal Settlement (${bill.propertyCode}) | Revised Rent Effective From: ${revFrom}`
+    ).slice(0, 92),
+    { x: margin + 10, y: sy, size: 8.2, font: fontBold, color: INK }
+  );
+  const subjBottom = sy - 8;
+  page.drawLine({ start: { x: margin, y: subjBottom }, end: { x: width - margin, y: subjBottom }, thickness: 0.9, color: INK });
+
+  const thY = subjBottom;
+  page.drawRectangle({ x: margin, y: thY - 22, width: boxW, height: 22, color: INK });
+  const cols = {
+    idx: margin + 6,
+    desc: margin + 22,
+    hsn: margin + 204,
+    qty: margin + 252,
+    rate: margin + 296,
+    cgst: margin + 356,
+    sgst: margin + 412,
+    amt: margin + 470,
+  };
+  page.drawText("#", { x: cols.idx, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
+  page.drawText("Item & Description", { x: cols.desc, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
+  page.drawText("HSN/SAC", { x: cols.hsn, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
+  page.drawText("Qty", { x: cols.qty, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
+  page.drawText("Rate", { x: cols.rate, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
+  page.drawText("CGST 9%", { x: cols.cgst, y: thY - 14, size: 7.8, font: fontBold, color: PEACH });
+  page.drawText("SGST 9%", { x: cols.sgst, y: thY - 14, size: 7.8, font: fontBold, color: PEACH });
+  page.drawText("Amount", { x: cols.amt, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
+
+  const legalFee = bill.legalCharges ?? bill.conveyanceFee ?? 1800;
+  const gstHalfPct = bill.gstPercent / 2;
+  const feeCgst = Math.round((bill.commissionAmount * gstHalfPct) / 100);
+  const feeSgst = Math.round((bill.commissionAmount * gstHalfPct) / 100);
+  const legCgst = Math.round((legalFee * gstHalfPct) / 100);
+  const legSgst = Math.round((legalFee * gstHalfPct) / 100);
+
+  const item1Desc =
+    bill.rateType === "SIX_MONTH_SAVINGS_FEE"
+      ? `Rent Saving Fee (Saving x 6 Mos: ${formatINR(bill.monthlySavings)} x 6)`
+      : bill.rateType === "ANNUAL_SAVINGS_PCT"
+      ? `Service Fee (${bill.rateValue}% of Annual Saving)`
+      : bill.rateType === "MONTHLY_SAVINGS_PCT"
+      ? `Service Fee (${bill.rateValue}% of Monthly Saving)`
+      : "Fixed Advisory Settlement Fee";
+
+  const rowsData = [
+    {
+      num: "1",
+      title: item1Desc,
+      sub: `Store ${bill.propertyCode} | Revised Rent Effective: ${revFrom}`,
+      hsn: "997212",
+      qty: bill.rateType === "SIX_MONTH_SAVINGS_FEE" ? "6 Mos" : "1.00",
+      rate:
+        bill.rateType === "SIX_MONTH_SAVINGS_FEE"
+          ? bill.monthlySavings.toLocaleString("en-IN")
+          : bill.commissionAmount.toLocaleString("en-IN"),
+      cgst: feeCgst.toLocaleString("en-IN"),
+      sgst: feeSgst.toLocaleString("en-IN"),
+      amt: bill.commissionAmount.toLocaleString("en-IN"),
+    },
+    {
+      num: "2",
+      title: "Legal & Document Charges",
+      sub: "Agreement / Addendum Drafting, Stamp & Compliance Check",
+      hsn: "998211",
+      qty: "1.00",
+      rate: legalFee.toLocaleString("en-IN"),
+      cgst: legCgst.toLocaleString("en-IN"),
+      sgst: legSgst.toLocaleString("en-IN"),
+      amt: legalFee.toLocaleString("en-IN"),
+    },
+  ];
+
+  let ry = thY - 36;
+  for (const r of rowsData) {
+    page.drawText(r.num, { x: cols.idx, y: ry, size: 8, font: fontBold, color: INK });
+    page.drawText(sanitizePdfText(r.title).slice(0, 38), { x: cols.desc, y: ry, size: 8.2, font: fontBold, color: INK });
+    page.drawText(sanitizePdfText(r.sub).slice(0, 42), { x: cols.desc, y: ry - 11, size: 7.2, font: fontRegular, color: GRAPHITE });
+    page.drawText(r.hsn, { x: cols.hsn, y: ry, size: 8, font: fontRegular, color: INK });
+    page.drawText(r.qty, { x: cols.qty, y: ry, size: 8, font: fontRegular, color: INK });
+    page.drawText(r.rate, { x: cols.rate, y: ry, size: 8, font: fontRegular, color: INK });
+    page.drawText(r.cgst, { x: cols.cgst, y: ry, size: 8, font: fontRegular, color: INK });
+    page.drawText(r.sgst, { x: cols.sgst, y: ry, size: 8, font: fontRegular, color: INK });
+    page.drawText(r.amt, { x: cols.amt, y: ry, size: 8.2, font: fontBold, color: INK });
+    ry -= 32;
+    page.drawLine({ start: { x: margin, y: ry + 8 }, end: { x: width - margin, y: ry + 8 }, thickness: 0.6, color: BORDER });
+  }
+
+  const totTop = ry + 8;
+  const rightBoxX = margin + boxW * 0.56;
+  const subTotal = bill.commissionAmount + legalFee;
+  const cgstTotal = Math.round(bill.gstAmount / 2);
+  const sgstTotal = bill.gstAmount - cgstTotal;
+
+  let tyLeft = totTop - 16;
+  page.drawText("Total In Words:", { x: margin + 10, y: tyLeft, size: 8, font: fontRegular, color: GRAPHITE });
+  tyLeft -= 12;
+  for (const wLine of wrapTextLines(numberToIndianWords(bill.totalBillAmount), 42)) {
+    page.drawText(wLine, { x: margin + 10, y: tyLeft, size: 8.2, font: fontBold, color: INK });
+    tyLeft -= 11;
+  }
+  tyLeft -= 6;
+  page.drawText("Settlement Notes & Revised Rent Trigger:", { x: margin + 10, y: tyLeft, size: 7.8, font: fontBold, color: GRAPHITE });
+  tyLeft -= 11;
+  page.drawText(
+    sanitizePdfText(`Revised Rent Effective From: ${revFrom} | Portal Ref: ${bill.propertyCode}`).slice(0, 52),
+    { x: margin + 10, y: tyLeft, size: 7.8, font: fontRegular, color: INK }
+  );
+  if (bill.invoiceNotes) {
+    tyLeft -= 11;
+    page.drawText(sanitizePdfText(bill.invoiceNotes).slice(0, 52), { x: margin + 10, y: tyLeft, size: 7.6, font: fontRegular, color: GRAPHITE });
+  }
+
+  let tyRight = totTop - 16;
+  const drawTotalRow = (lbl: string, val: string, emphasize = false) => {
+    page.drawText(lbl, { x: rightBoxX + 10, y: tyRight, size: emphasize ? 9.5 : 8.2, font: emphasize ? fontBold : fontRegular, color: emphasize ? ORANGE : GRAPHITE });
+    page.drawText(val, { x: width - margin - 88, y: tyRight, size: emphasize ? 10 : 8.5, font: fontBold, color: emphasize ? ORANGE : INK });
+    tyRight -= emphasize ? 18 : 14;
+  };
+  drawTotalRow("Sub Total", formatINR(subTotal));
+  drawTotalRow(`CGST (${gstHalfPct}%)`, formatINR(cgstTotal));
+  drawTotalRow(`SGST (${gstHalfPct}%)`, formatINR(sgstTotal));
+  page.drawLine({ start: { x: rightBoxX + 8, y: tyRight + 4 }, end: { x: width - margin - 8, y: tyRight + 4 }, thickness: 0.7, color: INK });
+  tyRight -= 4;
+  drawTotalRow("Total Payable", formatINR(bill.totalBillAmount), true);
+  drawTotalRow("Balance Due", bill.status === "PAID" ? "Rs. 0 (PAID)" : formatINR(bill.totalBillAmount));
+
+  const totBottom = Math.min(tyLeft, tyRight) - 12;
+  page.drawLine({ start: { x: rightBoxX, y: totTop }, end: { x: rightBoxX, y: totBottom }, thickness: 0.7, color: BORDER });
+  page.drawLine({ start: { x: margin, y: totBottom }, end: { x: width - margin, y: totBottom }, thickness: 0.9, color: INK });
+
+  page.drawText("Terms & Conditions:", { x: margin + 10, y: totBottom - 16, size: 8, font: fontBold, color: INK });
+  page.drawText("1. Settlement fee calculated as Total Monthly Rent Saving x 6 Months + Legal Charges Rs. 1,800 + GST.", { x: margin + 10, y: totBottom - 28, size: 7.5, font: fontRegular, color: GRAPHITE });
+  page.drawText(sanitizePdfText(`2. Revised rent applicability verified effective from: ${revFrom}.`), { x: margin + 10, y: totBottom - 39, size: 7.5, font: fontRegular, color: GRAPHITE });
+
+  page.drawRectangle({ x: width - margin - 145, y: 66, width: 132, height: 46, borderColor: BORDER, borderWidth: 0.8 });
+  page.drawText("Authorized Signature", { x: width - margin - 126, y: 74, size: 8, font: fontBold, color: INK });
+  page.drawText("Generated electronically by Rental Portal Billing Desk.", { x: margin, y: 28, size: 7.5, font: fontRegular, color: GRAPHITE });
 
   return doc.save();
 }
@@ -617,6 +816,150 @@ export async function generateLegalAgreementPdf(
     font: fontRegular,
     color: GRAPHITE,
   });
+
+  return doc.save();
+}
+
+export async function generatePortfolioSummaryPdf(params: {
+  cases: NegotiationCase[];
+  role: UserRole;
+  ownerName: string;
+  bills?: AutoBill[];
+}): Promise<Uint8Array> {
+  const { cases, role, ownerName } = params;
+  const isClient = role === "CLIENT";
+  const doc = await PDFDocument.create();
+  let page = doc.addPage([841.89, 595.28]);
+  const { width, height } = page.getSize();
+
+  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+
+  const drawHeader = () => {
+    page.drawRectangle({ x: 0, y: height - 74, width, height: 74, color: INK });
+    page.drawRectangle({ x: 0, y: height - 79, width, height: 5, color: ORANGE });
+    page.drawText("RENTAL PORTAL — EXECUTIVE PORTFOLIO SUMMARY", {
+      x: 34,
+      y: height - 34,
+      size: 15,
+      font: fontBold,
+      color: ORANGE,
+    });
+    page.drawText(
+      sanitizePdfText(
+        `${isClient ? "Client Portfolio" : "Admin Master Portfolio"}: ${ownerName} | Generated: ${fmtShortDate(new Date().toISOString())}`
+      ),
+      { x: 34, y: height - 54, size: 9, font: fontRegular, color: rgb(1, 1, 1) }
+    );
+  };
+
+  drawHeader();
+
+  const approvedCases = cases.filter((c) => c.stage === "APPROVED");
+  const rejectedCases = cases.filter((c) => c.stage === "REJECTED");
+  const discussionCases = cases.filter(
+    (c) => c.stage !== "APPROVED" && c.stage !== "REJECTED"
+  );
+  const actualMo = approvedCases.reduce(
+    (s, c) => s + Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent)),
+    0
+  );
+  const projectedMo = discussionCases.reduce((s, c) => {
+    const ref = c.agreedRent && c.agreedRent < c.currentRent ? c.agreedRent : c.targetRent;
+    return s + Math.max(0, c.currentRent - ref);
+  }, 0);
+
+  let y = height - 102;
+  page.drawRectangle({ x: 34, y: y - 34, width: width - 68, height: 42, color: CLOUD });
+  const kpiTexts = [
+    `Stores: ${cases.length}`,
+    `Under Discussion: ${discussionCases.length}`,
+    `Approved: ${approvedCases.length}`,
+    `Rejected: ${rejectedCases.length}`,
+    `Actual Save/Mo: ${formatINR(actualMo)}`,
+    `Projected/Mo: ${formatINR(projectedMo)}`,
+    `36-Mo Negotiated: ${formatINR(actualMo * 36)}`,
+  ];
+  page.drawText(sanitizePdfText(kpiTexts.join("   |   ")), {
+    x: 44,
+    y: y - 16,
+    size: 8.8,
+    font: fontBold,
+    color: INK,
+  });
+
+  y -= 54;
+  const drawTableHeader = () => {
+    page.drawRectangle({ x: 34, y: y - 18, width: width - 68, height: 18, color: INK });
+    const hCols = [
+      { x: 40, t: "Store ID & Name" },
+      { x: 182, t: "Status & Track" },
+      { x: 288, t: "Portal / Desk Date" },
+      { x: 400, t: "Before -> Revised" },
+      { x: 518, t: "Eff. From / 36-Mo" },
+      { x: 640, t: "Agreement / Feedback" },
+    ];
+    for (const col of hCols) {
+      page.drawText(col.t, { x: col.x, y: y - 12.5, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
+    }
+    y -= 26;
+  };
+
+  drawTableHeader();
+
+  for (const c of cases) {
+    if (y < 52) {
+      page = doc.addPage([841.89, 595.28]);
+      drawHeader();
+      y = height - 98;
+      drawTableHeader();
+    }
+    const isApp = c.stage === "APPROVED";
+    const isRej = c.stage === "REJECTED";
+    const stageStr = isClient
+      ? isApp
+        ? "Approved"
+        : isRej
+        ? "Rejected"
+        : "Under Discussion"
+      : c.stage.replace(/_/g, " ");
+    const rev = isApp ? c.agreedRent ?? c.currentRent : c.targetRent;
+    const saveMo = Math.max(0, c.currentRent - rev);
+    const revFrom = c.revisedRentEffectiveDate || c.agreementEffectiveDate || (isApp ? "Immediate" : "-");
+    const feedback = isRej
+      ? c.declineReason || c.description || "Landlord not ready"
+      : c.agreementStatus !== "NONE"
+      ? `Deed: ${c.agreementStatus.replace(/_/g, " ")}`
+      : c.description || "-";
+
+    page.drawText(sanitizePdfText(`${c.propertyCode} - ${c.clientName}`).slice(0, 26), { x: 40, y, size: 7.8, font: fontBold, color: INK });
+    page.drawText(
+      sanitizePdfText(`${stageStr} (${c.caseTrack === "LEASE_RENEWAL" ? "Renewal" : "Neg."})`).slice(0, 22),
+      { x: 182, y, size: 7.5, font: fontBold, color: isApp ? INK : ORANGE }
+    );
+    page.drawText(
+      sanitizePdfText(`P: ${fmtShortDate(c.createdAt)} | D: ${fmtShortDate(c.vendorAssignedAt)}`).slice(0, 24),
+      { x: 288, y, size: 7.3, font: fontRegular, color: GRAPHITE }
+    );
+    page.drawText(
+      sanitizePdfText(`${formatINR(c.currentRent)} -> ${formatINR(rev)} (${formatINR(saveMo)}/m)`).slice(0, 24),
+      { x: 400, y, size: 7.5, font: fontBold, color: INK }
+    );
+    page.drawText(
+      sanitizePdfText(`${revFrom} | 36m: ${formatINR(saveMo * 36)}`).slice(0, 24),
+      { x: 518, y, size: 7.3, font: fontRegular, color: GRAPHITE }
+    );
+    page.drawText(sanitizePdfText(feedback).slice(0, 32), {
+      x: 640,
+      y,
+      size: 7.3,
+      font: fontRegular,
+      color: isRej ? rgb(185 / 255, 28 / 255, 28 / 255) : GRAPHITE,
+    });
+
+    y -= 18;
+    page.drawLine({ start: { x: 34, y: y + 6 }, end: { x: width - 34, y: y + 6 }, thickness: 0.4, color: BORDER });
+  }
 
   return doc.save();
 }

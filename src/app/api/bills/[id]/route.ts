@@ -8,10 +8,17 @@ import { notifyInvoiceEvent } from "@/lib/notifications";
 const PatchBillSchema = z.object({
   status: z.enum(["AUTO_SUBMITTED", "APPROVED", "PAID"]).optional(),
   rateType: z
-    .enum(["ANNUAL_SAVINGS_PCT", "MONTHLY_SAVINGS_PCT", "FIXED_FEE"])
+    .enum([
+      "SIX_MONTH_SAVINGS_FEE",
+      "ANNUAL_SAVINGS_PCT",
+      "MONTHLY_SAVINGS_PCT",
+      "FIXED_FEE",
+    ])
     .optional(),
   rateValue: z.number().nonnegative().optional(),
   conveyanceFee: z.number().nonnegative().optional(),
+  legalCharges: z.number().nonnegative().optional(),
+  revisedRentFrom: z.string().optional(),
   gstPercent: z.number().min(0).max(50).optional(),
   invoiceNotes: z.string().optional(),
 });
@@ -45,19 +52,26 @@ export async function PATCH(
 
   const body = parsed.data;
   const rateType = (body.rateType ?? bill.rateType) as
+    | "SIX_MONTH_SAVINGS_FEE"
     | "ANNUAL_SAVINGS_PCT"
     | "MONTHLY_SAVINGS_PCT"
     | "FIXED_FEE";
   const rateValue = body.rateValue ?? bill.rateValue;
-  const conveyanceFee = body.conveyanceFee ?? bill.conveyanceFee;
+  const legalCharges =
+    body.legalCharges ?? body.conveyanceFee ?? bill.legalCharges ?? bill.conveyanceFee;
   const gstPercent = body.gstPercent ?? bill.gstPercent;
+  const revisedRentFrom =
+    typeof body.revisedRentFrom === "string"
+      ? body.revisedRentFrom.trim()
+      : bill.revisedRentFrom;
 
   const totals = calculateInvoiceTotals({
     monthlySavings: bill.monthlySavings,
     annualSavings: bill.annualSavings,
+    sixMonthSavings: bill.sixMonthSavings || bill.monthlySavings * 6,
     rateType,
     rateValue,
-    conveyanceFee,
+    legalCharges,
     gstPercent,
   });
 
@@ -70,8 +84,11 @@ export async function PATCH(
       data: {
         rateType,
         rateValue,
+        sixMonthSavings: totals.sixMonthSavings,
         commissionAmount: totals.commissionAmount,
-        conveyanceFee: Math.round(conveyanceFee),
+        conveyanceFee: totals.legalCharges,
+        legalCharges: totals.legalCharges,
+        revisedRentFrom,
         gstPercent,
         gstAmount: totals.gstAmount,
         totalBillAmount: totals.totalBillAmount,

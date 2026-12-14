@@ -31,6 +31,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { parseSiteExcelBuffer } from "@/lib/siteExcel";
+import { exportPortfolioExcel } from "@/lib/exportExcel";
 import { formatDuration } from "@/lib/phone";
 import {
   AdminDealPipelineFunnel,
@@ -195,8 +196,21 @@ export function AdminDashboard({
   // Admin Inspect Edit state
   const [editStage, setEditStage] = useState<NegotiationStage>("NOT_ASSIGNED");
   const [editAgreedRent, setEditAgreedRent] = useState("");
+  const [editRevisedRentFrom, setEditRevisedRentFrom] = useState("");
+  const [editDeclineReason, setEditDeclineReason] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [savingInspect, setSavingInspect] = useState(false);
+
+  const fmtDate = (iso?: string) => {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  };
 
   // Quick Add Store Form
   const [newForm, setNewForm] = useState({
@@ -237,6 +251,10 @@ export function AdminDashboard({
     setSelectedCase(c);
     setEditStage(c.stage);
     setEditAgreedRent(String(c.agreedRent ?? c.targetRent));
+    setEditRevisedRentFrom(
+      c.revisedRentEffectiveDate || c.agreementEffectiveDate || ""
+    );
+    setEditDeclineReason(c.declineReason || "");
     setEditDescription(c.description || c.notes || "");
   };
 
@@ -632,41 +650,8 @@ export function AdminDashboard({
   };
 
   const handleExportReport = async () => {
-    const XLSX = await import("xlsx");
-    const exportRows = cases.map((c) => {
-      const rec = (c.callLogs || []).filter(
-        (l) => l.outcome === "ATTENDED"
-      ).length;
-      const notRec = (c.callLogs || []).filter(
-        (l) => l.outcome === "NOT_ATTENDED"
-      ).length;
-      return {
-        "Store ID": c.propertyCode,
-        "Store Name": c.clientName,
-        "Client Company": c.clientAccount?.name || "Admin Uploaded",
-        "Client Email": c.clientAccount?.email || "",
-        "Landlord Name": c.landlordName,
-        "Short Address": c.area,
-        "Full Complete Address": c.propertyAddress,
-        "Store Contact No": c.storePhone,
-        "Landlord Contact No": c.landlordPhone,
-        "Existing Rent": c.currentRent,
-        "Live Date": c.liveDate,
-        Stage: c.stage,
-        "Assigned Vendor": c.assignedNegotiator,
-        "Vendor Access": c.vendorAccessStatus,
-        "Approved Amount": c.agreedRent ?? "",
-        "Approved %": c.approvedPercent ?? "",
-        Description: c.description ?? c.notes ?? "",
-        "Calls Received": rec,
-        "Calls Not Received": notRec,
-      };
-    });
-    const ws = XLSX.utils.json_to_sheet(exportRows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "StoresReport");
-    XLSX.writeFile(wb, "rental-portal-sites-report.xlsx");
-    showToast("Exported live stores report to Excel.");
+    await exportPortfolioExcel({ cases, role: "ADMIN", bills });
+    showToast("Exported master stores summary Excel (.xlsx).");
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -819,6 +804,11 @@ export function AdminDashboard({
         body: JSON.stringify({
           stage: editStage,
           agreedRent: agreedNum > 0 ? agreedNum : undefined,
+          revisedRentEffectiveDate: editRevisedRentFrom.trim() || undefined,
+          declineReason:
+            editStage === "REJECTED"
+              ? editDeclineReason.trim() || editDescription.trim() || "Landlord not ready"
+              : undefined,
           description: editDescription,
         }),
       });
@@ -989,6 +979,23 @@ export function AdminDashboard({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleExportReport}
+                className="rounded-xl bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 text-[11px] font-bold transition inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export Excel
+              </button>
+              <a
+                href="/api/cases/summary-pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-xl bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 text-[11px] font-bold transition inline-flex items-center gap-1.5"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Summary PDF
+              </a>
               {analytics.notAssigned > 0 && (
                 <button
                   type="button"
@@ -1675,6 +1682,16 @@ export function AdminDashboard({
                 <Download className="w-4 h-4 text-[#F15A24]" />
                 Export Excel
               </button>
+
+              <a
+                href="/api/cases/summary-pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-xl px-3.5 py-2 text-xs font-semibold bg-[#121214] hover:bg-[#FF5800] text-white inline-flex items-center gap-1.5 transition"
+              >
+                <FileText className="w-4 h-4" />
+                Summary PDF
+              </a>
             </div>
           </div>
 
@@ -1729,9 +1746,12 @@ export function AdminDashboard({
                         <div className="text-[11px] font-mono text-gray-500">
                           Store: {c.storePhone || "—"} | LL: {c.landlordPhone || "—"}
                         </div>
-                        <div className="text-[10px] font-mono text-gray-400">
-                          Live: {c.liveDate || "—"}
-                          {c.leaseEndDate ? ` → Ends: ${c.leaseEndDate}` : ""}
+                        <div className="text-[10px] font-mono text-gray-500 space-y-0.5 mt-0.5">
+                          <div>
+                            Live: {c.liveDate || "—"}
+                            {c.leaseEndDate ? ` → Ends: ${c.leaseEndDate}` : ""}
+                          </div>
+                          <div>Portal Assigned: {fmtDate(c.createdAt)}</div>
                         </div>
                       </td>
 
@@ -1801,6 +1821,31 @@ export function AdminDashboard({
                         ) : (
                           <div className="text-gray-400">Not finalized</div>
                         )}
+                        <div className="text-[10px] font-bold text-[#121214] mt-0.5">
+                          36m: ₹
+                          {(
+                            Math.max(
+                              0,
+                              c.currentRent -
+                                (c.stage === "APPROVED" && c.agreedRent
+                                  ? c.agreedRent
+                                  : c.targetRent)
+                            ) * 36
+                          ).toLocaleString("en-IN")}
+                        </div>
+                        {c.stage === "APPROVED" && (
+                          <div className="text-[10px] font-semibold text-emerald-700">
+                            Appr: {fmtDate(c.approvedAt)} • From:{" "}
+                            {c.revisedRentEffectiveDate ||
+                              c.agreementEffectiveDate ||
+                              "Immediate"}
+                          </div>
+                        )}
+                        {c.stage === "REJECTED" && (
+                          <div className="text-[10px] font-semibold text-red-700">
+                            Closed: {fmtDate(c.rejectedAt)}
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4 space-y-1.5">
@@ -1818,6 +1863,9 @@ export function AdminDashboard({
                             </option>
                           ))}
                         </select>
+                        <div className="text-[10px] font-mono text-gray-500">
+                          Vendor Assigned: {fmtDate(c.vendorAssignedAt)}
+                        </div>
                         <div className="flex items-center gap-1">
                           <VendorAccessBadge status={c.vendorAccessStatus} />
                           <button
@@ -1954,21 +2002,30 @@ export function AdminDashboard({
               </div>
             </div>
 
-            {cases.filter((c) => c.stage === "APPROVED").length === 0 ? (
+            {cases.filter(
+              (c) => c.stage === "APPROVED" || c.caseTrack === "LEASE_RENEWAL"
+            ).length === 0 ? (
               <div className="p-8 text-center text-xs text-[#52525B]">
-                No stores have reached the Approved stage yet. Approve a site first to prepare its Rent Reduction Addendum or Lease Renewal Agreement.
+                No stores have reached the Approved or Renewal stage yet. Approve a site or pick a Lease Renewal site to prepare its Agreement / Addendum.
               </div>
             ) : (
               <div className="divide-y divide-[#E5E7EB]">
                 {cases
-                  .filter((c) => c.stage === "APPROVED")
-                  .sort((a, b) =>
-                    a.agreementStatus === "PENDING_ADMIN"
-                      ? -1
-                      : b.agreementStatus === "PENDING_ADMIN"
-                      ? 1
-                      : 0
+                  .filter(
+                    (c) =>
+                      c.stage === "APPROVED" || c.caseTrack === "LEASE_RENEWAL"
                   )
+                  .sort((a, b) => {
+                    const rank = (x: NegotiationCase) =>
+                      x.agreementStatus === "PENDING_ADMIN"
+                        ? 0
+                        : x.agreementStatus === "SENT_TO_CLIENT"
+                        ? 1
+                        : x.stage === "APPROVED"
+                        ? 2
+                        : 3;
+                    return rank(a) - rank(b);
+                  })
                   .map((c) => (
                     <div
                       key={c.id}
@@ -2905,12 +2962,18 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              {/* Admin 5-Stage + Approved Amount/% + Description Editor */}
+              {/* Admin 5-Stage + Approved Amount/% + Dates + Landlord Feedback Editor */}
               <div className="rounded-2xl bg-drox-cloud p-4 space-y-3">
-                <div className="text-xs font-bold uppercase tracking-wider text-drox-graphite">
-                  Stage, Approved Amount & Description
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-drox-graphite">
+                    Stage, Revised Amount, Dates &amp; Landlord Feedback
+                  </div>
+                  <div className="text-[10.5px] font-mono text-gray-600">
+                    Portal: {fmtDate(selectedCase.createdAt)} • Vendor:{" "}
+                    {fmtDate(selectedCase.vendorAssignedAt)}
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                   <div>
                     <label className="block font-bold text-drox-graphite mb-1">
                       Stage
@@ -2931,7 +2994,7 @@ export function AdminDashboard({
                   </div>
                   <div>
                     <label className="block font-bold text-drox-graphite mb-1">
-                      Approved / Proposed Rent (₹)
+                      Revised / Proposed Rent (₹)
                     </label>
                     <input
                       type="number"
@@ -2942,18 +3005,79 @@ export function AdminDashboard({
                   </div>
                   <div>
                     <label className="block font-bold text-drox-graphite mb-1">
-                      % Approved (Reduction)
+                      Revised Rent Effective From
+                    </label>
+                    <input
+                      type="text"
+                      value={editRevisedRentFrom}
+                      onChange={(e) => setEditRevisedRentFrom(e.target.value)}
+                      placeholder="e.g., Jan 2027 or 2027-01-01"
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-drox-graphite mb-1">
+                      Saved % &amp; 36-Mo Impact
                     </label>
                     <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 font-extrabold text-emerald-700 tabular-nums">
-                      {inspectPreviewPct}% (₹
-                      {Math.max(
-                        0,
-                        selectedCase.currentRent - (Number(editAgreedRent) || 0)
+                      {inspectPreviewPct}% (36m: ₹
+                      {(
+                        Math.max(
+                          0,
+                          selectedCase.currentRent - (Number(editAgreedRent) || 0)
+                        ) * 36
                       ).toLocaleString("en-IN")}
-                      /mo saved)
+                      )
                     </div>
                   </div>
                 </div>
+                {editStage === "REJECTED" && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-red-700">
+                      Landlord Rejection Feedback (Shown to Client)
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        "Not Done — Landlord not ready for rent cut",
+                        "Landlord insisted on continuing existing rent",
+                        "Renewal declined — landlord planning self-use",
+                      ].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            setEditDeclineReason(preset);
+                            if (!editDescription) setEditDescription(preset);
+                          }}
+                          className="rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-red-800 px-2.5 py-1 text-[10px] font-bold"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      value={editDeclineReason}
+                      onChange={(e) => setEditDeclineReason(e.target.value)}
+                      placeholder="Enter landlord feedback (e.g. Landlord not ready)..."
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-red-200 text-xs"
+                    />
+                  </div>
+                )}
+                {editStage === "APPROVED" &&
+                  selectedCase.caseTrack === "LEASE_RENEWAL" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditAgreedRent(String(selectedCase.currentRent));
+                        setEditDescription(
+                          "Lease Renewal agreed at existing rent (0% cut) — proceed with Lease Renewal Agreement."
+                        );
+                      }}
+                      className="rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 px-3 py-1 text-[11px] font-bold"
+                    >
+                      Set Existing Rent (Rent Negotiated: Not Done — Renewal Only)
+                    </button>
+                  )}
                 <div>
                   <label className="block text-xs font-bold text-drox-graphite mb-1">
                     Description / Negotiation Summary

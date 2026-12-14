@@ -414,6 +414,54 @@ export async function notifyAgreementDrafted(c: NegotiationCase): Promise<void> 
   }
 }
 
+export async function notifyAgreementSentToClient(
+  c: NegotiationCase
+): Promise<void> {
+  if (!c.clientUserId) return;
+  const clientUser = await prisma.user.findUnique({
+    where: { id: c.clientUserId },
+    select: { name: true, authorizedPerson: true, email: true },
+  });
+  if (!clientUser) return;
+
+  const agreed = c.agreedRent ?? c.targetRent;
+  const savedMo = Math.max(0, c.currentRent - agreed);
+  const docLabel = getAgreementDocLabel(c);
+  const isRenewal = c.caseTrack === "LEASE_RENEWAL";
+
+  await sendPortalEmail({
+    recipientEmail: clientUser.email,
+    subject: `Client Approval Needed: ${docLabel} Draft Ready — ${c.propertyCode}`,
+    template: {
+      badgeText: isRenewal
+        ? "Lease Renewal Draft For Client Approval"
+        : "Rent Addendum Draft For Client Approval",
+      badgeTone: isRenewal ? "blue" : "orange",
+      headline: `Review & Approve ${docLabel} for ${c.propertyCode}`,
+      recipientName: clientUser.authorizedPerson || clientUser.name,
+      intro:
+        "A legal instrument draft has been uploaded to your Client Portal for verification and final execution approval.",
+      rows: [
+        { label: "Site ID", value: c.propertyCode, highlight: true },
+        { label: "Premises", value: c.clientName },
+        { label: "Existing Rent", value: `${inr(c.currentRent)} / mo` },
+        { label: "Revised Rent", value: `${inr(agreed)} / mo`, highlight: true },
+        {
+          label: "Monthly / 36-Mo Saving",
+          value: `${inr(savedMo)}/mo • ${inr(savedMo * 36)} (36 mos)`,
+        },
+        {
+          label: "Revised Rent Effective From",
+          value: c.revisedRentEffectiveDate || c.agreementEffectiveDate || "Immediate",
+        },
+      ],
+      noteTitle: "Action Required in Client Portal",
+      noteBody:
+        "Sign into Rental Portal -> Agreements to review the full draft and click Approve & Execute.",
+    },
+  }).catch(() => null);
+}
+
 export async function notifyAgreementApprovedAndSent(
   c: NegotiationCase
 ): Promise<void> {

@@ -21,6 +21,7 @@ const CallLogSchema = z.object({
   notes: z.string().optional(),
   stage: z.enum(["IN_DISCUSSION", "REJECTED", "APPROVED"]).optional(),
   agreedRent: z.number().int().positive().optional(),
+  revisedRentEffectiveDate: z.string().optional(),
   description: z.string().optional(),
   declineReason: z.string().optional(),
 });
@@ -87,6 +88,9 @@ export async function POST(
     }
     if (body.description?.trim() || cleanNotes) {
       caseUpdate.description = body.description?.trim() || cleanNotes;
+    }
+    if (body.revisedRentEffectiveDate?.trim()) {
+      caseUpdate.revisedRentEffectiveDate = body.revisedRentEffectiveDate.trim();
     }
     if (submittedStage === "REJECTED") {
       caseUpdate.declineReason =

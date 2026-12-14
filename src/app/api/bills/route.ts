@@ -11,13 +11,18 @@ import { notifyInvoiceEvent } from "@/lib/notifications";
 
 const CreateInvoiceSchema = z.object({
   caseId: z.string().min(1),
-  rateType: z.enum([
-    "ANNUAL_SAVINGS_PCT",
-    "MONTHLY_SAVINGS_PCT",
-    "FIXED_FEE",
-  ]),
-  rateValue: z.number().nonnegative(),
-  conveyanceFee: z.number().nonnegative().default(0),
+  rateType: z
+    .enum([
+      "SIX_MONTH_SAVINGS_FEE",
+      "ANNUAL_SAVINGS_PCT",
+      "MONTHLY_SAVINGS_PCT",
+      "FIXED_FEE",
+    ])
+    .default("SIX_MONTH_SAVINGS_FEE"),
+  rateValue: z.number().nonnegative().default(100),
+  conveyanceFee: z.number().nonnegative().optional(),
+  legalCharges: z.number().nonnegative().default(1800),
+  revisedRentFrom: z.string().optional(),
   gstPercent: z.number().min(0).max(50).default(18),
   invoiceNotes: z.string().optional(),
 });
@@ -64,12 +69,19 @@ export async function POST(req: NextRequest) {
     target.currentRent,
     target.agreedRent ?? target.targetRent
   );
+  const effectiveLegal = parsed.data.legalCharges ?? parsed.data.conveyanceFee ?? 1800;
+  const revisedFrom =
+    parsed.data.revisedRentFrom?.trim() ||
+    target.revisedRentEffectiveDate ||
+    target.agreementEffectiveDate ||
+    "";
   const totals = calculateInvoiceTotals({
     monthlySavings: metrics.monthlySavings,
     annualSavings: metrics.annualSavings,
+    sixMonthSavings: metrics.sixMonthSavings,
     rateType: parsed.data.rateType,
     rateValue: parsed.data.rateValue,
-    conveyanceFee: parsed.data.conveyanceFee,
+    legalCharges: effectiveLegal,
     gstPercent: parsed.data.gstPercent,
   });
 
@@ -87,10 +99,13 @@ export async function POST(req: NextRequest) {
         negotiatorName: target.assignedNegotiator,
         monthlySavings: metrics.monthlySavings,
         annualSavings: metrics.annualSavings,
+        sixMonthSavings: totals.sixMonthSavings,
         rateType: parsed.data.rateType,
         rateValue: parsed.data.rateValue,
         commissionAmount: totals.commissionAmount,
-        conveyanceFee: Math.round(parsed.data.conveyanceFee),
+        conveyanceFee: totals.legalCharges,
+        legalCharges: totals.legalCharges,
+        revisedRentFrom: revisedFrom,
         gstPercent: parsed.data.gstPercent,
         gstAmount: totals.gstAmount,
         totalBillAmount: totals.totalBillAmount,
