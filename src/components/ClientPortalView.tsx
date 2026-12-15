@@ -1258,22 +1258,22 @@ export function ClientPortalView({
               </div>
             </div>
 
-            {/* CENTER: BLACK CHALKBOARD CARD WITH ANIMATED HAND-DRAWN CHALK CIRCLE & ROTATING NUMBER */}
+            {/* CENTER: VIBRANT EMERALD SAVINGS CARD WITH ANIMATED HAND-DRAWN CHALK CIRCLE & ROTATING NUMBER */}
             <div
               onClick={() => {
                 setStageFilter("APPROVED");
                 onChangeTab("sites");
               }}
               onMouseEnter={() => setChalkReplayKey((k) => k + 1)}
-              className="xl:col-span-4 h-full rounded-2xl bg-gradient-to-br from-[#141519] via-[#1C1D22] to-[#111216] text-white p-5 flex flex-col items-center justify-between shadow-lg border border-white/10 cursor-pointer transition-all duration-200 hover:border-[#FF5800]/60 hover:shadow-xl group relative overflow-hidden"
+              className="xl:col-span-4 h-full rounded-2xl bg-gradient-to-br from-[#047857] via-[#059669] to-[#0D9488] text-white p-5 flex flex-col items-center justify-between shadow-lg border border-emerald-400/40 cursor-pointer transition-all duration-200 hover:border-white/70 hover:shadow-xl group relative overflow-hidden"
             >
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,88,0,0.16),transparent_65%)]" />
-              <div className="relative z-10 w-full flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.22),transparent_68%)]" />
+              <div className="relative z-10 w-full flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-50">
                 <span className="inline-flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-[#FF5800]" />
+                  <Tag className="w-3.5 h-3.5 text-[#FEF08A]" />
                   Verified Savings
                 </span>
-                <span className="rounded-full bg-white/10 border border-white/10 px-2.5 py-0.5 text-[10px] text-white font-semibold">
+                <span className="rounded-full bg-white/20 backdrop-blur-sm border border-white/25 px-2.5 py-0.5 text-[10px] text-white font-bold">
                   {metrics.approved} Approved Store(s)
                 </span>
               </div>
@@ -1283,7 +1283,7 @@ export function ClientPortalView({
                 <svg
                   key={`chalk-svg-${chalkReplayKey}`}
                   viewBox="0 0 280 190"
-                  className="w-full h-full drop-shadow-[0_0_12px_rgba(255,255,255,0.18)]"
+                  className="w-full h-full drop-shadow-[0_2px_12px_rgba(0,0,0,0.22)]"
                   aria-label="Actual Negotiated Saving Chalk Circle"
                 >
                   <defs>
@@ -1292,17 +1292,17 @@ export function ClientPortalView({
                       <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G" />
                     </filter>
                   </defs>
-                  {/* Subtle rotating chalk-dust orbital ring */}
+                  {/* Subtle rotating warm chalk-dust orbital ring */}
                   <ellipse
                     cx="140"
                     cy="95"
                     rx="124"
                     ry="80"
                     fill="none"
-                    stroke="#FFAC80"
-                    strokeWidth="1.5"
+                    stroke="#FEF08A"
+                    strokeWidth="1.8"
                     strokeDasharray="6 14 2 10"
-                    strokeOpacity="0.4"
+                    strokeOpacity="0.55"
                     className="animate-chalk-orbit"
                   />
                   {/* Primary organic chalk brush draw-in */}
@@ -1312,7 +1312,7 @@ export function ClientPortalView({
                     stroke="#FFFFFF"
                     strokeWidth="7.5"
                     strokeLinecap="round"
-                    strokeOpacity="0.95"
+                    strokeOpacity="0.96"
                     filter="url(#chalkTexture)"
                     className="animate-chalk-draw"
                   />
@@ -1323,30 +1323,30 @@ export function ClientPortalView({
                     stroke="#FFFFFF"
                     strokeWidth="2.5"
                     strokeLinecap="round"
-                    strokeOpacity="0.58"
+                    strokeOpacity="0.65"
                     filter="url(#chalkTexture)"
                     className="animate-chalk-draw-secondary"
                   />
                 </svg>
 
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#FFAC80]">
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#FEF08A]">
                     Actual Negotiated Saving
                   </span>
-                  <div className="text-2xl sm:text-[26px] font-extrabold text-white mt-1 tracking-tight leading-none">
+                  <div className="text-2xl sm:text-[26px] font-extrabold text-white mt-1 tracking-tight leading-none drop-shadow-sm">
                     <AnimatedSavingNumber
                       value={metrics.actualRemainingLeaseSaving}
                       replayKey={chalkReplayKey}
                     />
                   </div>
-                  <span className="text-[10px] font-semibold text-white/75 mt-1.5">
+                  <span className="text-[10px] font-semibold text-emerald-50 mt-1.5">
                     Total Lease-Left Saved
                   </span>
                 </div>
               </div>
 
-              <div className="relative z-10 w-full pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] text-white/80">
-                <span className="rounded-lg bg-white/10 px-2.5 py-1">
+              <div className="relative z-10 w-full pt-2.5 border-t border-white/20 flex items-center justify-between text-[11px] text-white">
+                <span className="rounded-lg bg-white/15 backdrop-blur-sm px-2.5 py-1">
                   Monthly:{" "}
                   <strong className="text-white">
                     <AnimatedSavingNumber
@@ -1356,7 +1356,7 @@ export function ClientPortalView({
                     />
                   </strong>
                 </span>
-                <span className="rounded-lg bg-[#FF5800]/20 text-[#FFAC80] px-2.5 py-1 font-bold group-hover:bg-[#FF5800] group-hover:text-white transition">
+                <span className="rounded-lg bg-white text-emerald-800 px-2.5 py-1 font-extrabold group-hover:bg-[#FEF08A] group-hover:text-emerald-950 transition shadow-sm">
                   Avg {metrics.avgApprovedPct}% Cut →
                 </span>
               </div>
@@ -1863,15 +1863,15 @@ export function ClientPortalView({
                     {pendingApprovalsList.length}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#121214] text-white p-4">
-                  <div className="text-[10px] font-bold uppercase text-[#FFAC80]">
+                <div className="rounded-2xl bg-emerald-600 text-white p-4 shadow-sm">
+                  <div className="text-[10px] font-bold uppercase text-emerald-100">
                     Executed &amp; Sent to You
                   </div>
                   <div className="text-2xl font-extrabold mt-1 tabular-nums">
                     {metrics.agreementSentCount}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#FF5800] text-white p-4">
+                <div className="rounded-2xl bg-[#FF5800] text-white p-4 shadow-sm">
                   <div className="text-[10px] font-bold uppercase text-white/85">
                     Blank-Letterhead Format
                   </div>
@@ -1881,7 +1881,7 @@ export function ClientPortalView({
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-white border border-[#E5E7EB] divide-y divide-[#F4F5F7]">
+              <div className="rounded-2xl bg-white border border-[#E5E7EB] divide-y divide-[#F4F5F7] overflow-hidden">
                 {cases.filter(
                   (c) =>
                     c.stage === "APPROVED" ||
@@ -1900,7 +1900,6 @@ export function ClientPortalView({
                         c.caseTrack === "LEASE_RENEWAL"
                     )
                     .map((c) => {
-                      const tTheme = getCaseTrackTheme(c.caseTrack);
                       const rev = c.agreedRent ?? c.currentRent;
                       const isPendingClient =
                         c.agreementStatus === "SENT_TO_CLIENT" ||
@@ -1909,32 +1908,51 @@ export function ClientPortalView({
                       const isExec =
                         c.agreementStatus === "APPROVED_SENT" ||
                         c.agreementStatus === "EXECUTED";
+                      const isSiteApproved =
+                        c.stage === "APPROVED" ||
+                        isExec ||
+                        c.agreementStatus === "CLIENT_APPROVED";
                       return (
                         <div
                           key={c.id}
-                          className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${tTheme.borderClass}`}
+                          className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
+                            isSiteApproved
+                              ? "bg-gradient-to-r from-emerald-50/90 via-emerald-50/35 to-white border-l-4 border-l-emerald-600 hover:from-emerald-100/70"
+                              : "border-l-4 border-l-[#2563EB] hover:bg-[#F8FAFC]"
+                          }`}
                         >
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span
-                                className="font-mono text-xs font-bold"
-                                style={{ color: tTheme.hex }}
+                                className={`font-mono text-xs font-bold px-2 py-0.5 rounded-md ${
+                                  isSiteApproved
+                                    ? "bg-emerald-600 text-white"
+                                    : "bg-[#EFF6FF] text-[#1D4ED8]"
+                                }`}
                               >
                                 {c.propertyCode}
                               </span>
+                              {isSiteApproved && (
+                                <span className="rounded-full bg-emerald-100 border border-emerald-300 text-emerald-800 px-2.5 py-0.5 text-[10px] font-extrabold inline-flex items-center gap-1">
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                  Approved Site
+                                </span>
+                              )}
                               <CaseTrackBadge track={c.caseTrack} />
                               <AgreementStatusBadge status={c.agreementStatus} />
                               <span className="rounded bg-[#F4F5F7] px-2 py-0.5 text-[10px] font-bold text-[#121214]">
-                                {c.leaseTermMonths || 36} Mo Lease
+                                {c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36}m Lease Left
                               </span>
                             </div>
                             <div className="text-sm font-extrabold text-[#121214]">
                               {c.clientName}
                             </div>
                             <div className="text-xs text-[#424242]">
-                              Prior ₹{c.currentRent.toLocaleString("en-IN")} →
-                              Revised ₹{rev.toLocaleString("en-IN")} (
-                              {c.approvedPercent ?? 0}% saved) • Negotiated Rent From:{" "}
+                              Prior ₹{c.currentRent.toLocaleString("en-IN")} →{" "}
+                              <strong className={isSiteApproved ? "text-emerald-700" : "text-[#121214]"}>
+                                Revised ₹{rev.toLocaleString("en-IN")} ({c.approvedPercent ?? 0}% saved)
+                              </strong>{" "}
+                              • Negotiated Rent From:{" "}
                               <strong className="text-[#FF5800]">
                                 {c.revisedRentEffectiveDate ||
                                   c.agreementEffectiveDate ||

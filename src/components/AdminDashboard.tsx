@@ -2215,13 +2215,13 @@ export function AdminDashboard({
               <Clock className="w-7 h-7 text-[#F15A24]" />
             </div>
 
-            <div className="rounded-2xl bg-[#F15A24] text-white p-4 flex items-center justify-between">
+            <div className="rounded-2xl bg-emerald-600 text-white p-4 flex items-center justify-between shadow-sm">
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-white/85">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-100">
                   Approved &amp; Sent (Email + Portal)
                 </div>
                 <div className="text-2xl font-extrabold mt-1 tabular-nums">
-                  {cases.filter((c) => c.agreementStatus === "APPROVED_SENT").length}
+                  {cases.filter((c) => c.agreementStatus === "APPROVED_SENT" || c.agreementStatus === "EXECUTED").length}
                 </div>
               </div>
               <FileCheck2 className="w-7 h-7 text-white" />
@@ -2280,16 +2280,38 @@ export function AdminDashboard({
                         : 3;
                     return rank(a) - rank(b);
                   })
-                  .map((c) => (
+                  .map((c) => {
+                    const isSiteApproved =
+                      c.stage === "APPROVED" ||
+                      c.agreementStatus === "APPROVED_SENT" ||
+                      c.agreementStatus === "EXECUTED" ||
+                      c.agreementStatus === "CLIENT_APPROVED";
+                    return (
                     <div
                       key={c.id}
-                      className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-[#F9FAFB]"
+                      className={`p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition ${
+                        isSiteApproved
+                          ? "bg-gradient-to-r from-emerald-50/90 via-emerald-50/35 to-white border-l-4 border-l-emerald-600 hover:from-emerald-100/70"
+                          : "hover:bg-[#F9FAFB]"
+                      }`}
                     >
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-[#F15A24]">
+                          <span
+                            className={`font-mono text-xs font-bold px-2 py-0.5 rounded-md ${
+                              isSiteApproved
+                                ? "bg-emerald-600 text-white"
+                                : "bg-[#FFF3ED] text-[#F15A24]"
+                            }`}
+                          >
                             {c.propertyCode}
                           </span>
+                          {isSiteApproved && (
+                            <span className="rounded-full bg-emerald-100 border border-emerald-300 text-emerald-800 px-2.5 py-0.5 text-[10px] font-extrabold inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                              Approved Site
+                            </span>
+                          )}
                           <CaseTrackBadge
                             track={c.caseTrack}
                             daysToExpiry={c.daysToExpiry}
@@ -2305,10 +2327,11 @@ export function AdminDashboard({
                           {c.agreementTitle || c.clientName}
                         </div>
                         <div className="text-xs text-[#52525B]">
-                          Before ₹{c.currentRent.toLocaleString("en-IN")}/mo → Approved ₹
-                          {(c.agreedRent ?? c.targetRent).toLocaleString("en-IN")}/mo (
-                          {c.approvedPercent ?? 0}% saved) • Drafted by:{" "}
-                          {c.agreementDraftedBy || c.assignedNegotiator}
+                          Before ₹{c.currentRent.toLocaleString("en-IN")}/mo →{" "}
+                          <strong className={isSiteApproved ? "text-emerald-700" : "text-[#18181B]"}>
+                            Approved ₹{(c.agreedRent ?? c.targetRent).toLocaleString("en-IN")}/mo ({c.approvedPercent ?? 0}% saved)
+                          </strong>{" "}
+                          • Drafted by: {c.agreementDraftedBy || c.assignedNegotiator}
                         </div>
                       </div>
 
@@ -2341,7 +2364,8 @@ export function AdminDashboard({
                         </button>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
               </div>
             )}
           </div>
