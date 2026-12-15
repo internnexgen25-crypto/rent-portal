@@ -1,7 +1,11 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { hashSecretValue, verifyCaptchaChallenge } from "@/lib/auth";
+import {
+  findActiveUserByEmailOrAlias,
+  hashSecretValue,
+  verifyCaptchaChallenge,
+} from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ensureInitialUsers } from "@/lib/store";
 import { isSmtpConfigured, sendPortalEmail } from "@/lib/mailer";
@@ -43,7 +47,7 @@ export async function POST(req: NextRequest) {
   }
 
   const email = parsed.data.email.toLowerCase();
-  const existingUser = await prisma.user.findUnique({ where: { email } });
+  const existingUser = await findActiveUserByEmailOrAlias(email);
   if (existingUser) {
     return NextResponse.json(
       { error: "An account with this email already exists. Please login instead." },

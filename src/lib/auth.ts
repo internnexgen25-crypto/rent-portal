@@ -215,3 +215,25 @@ export async function getSessionUser(): Promise<PublicUser | null> {
   if (!found || !found.active) return null;
   return toPublicUser(found);
 }
+
+export function parseEmailAliases(raw?: string | null): string[] {
+  return (raw || "")
+    .split(/[,\s;]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export async function findActiveUserByEmailOrAlias(emailInput: string) {
+  const email = emailInput.trim().toLowerCase();
+  const direct = await prisma.user.findFirst({
+    where: { email, active: true },
+  });
+  if (direct) return direct;
+  const withAliases = await prisma.user.findMany({
+    where: { active: true, NOT: { secondaryEmails: "" } },
+  });
+  return (
+    withAliases.find((u) => parseEmailAliases(u.secondaryEmails).includes(email)) ||
+    null
+  );
+}

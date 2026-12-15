@@ -12,6 +12,7 @@ model User {
   name              String   // Company / Legal Name or Full Name
   authorizedPerson  String   @default("")
   email             String   @unique
+  secondaryEmails   String   @default("")
   phone             String
   role              String   @default("VENDOR") // ADMIN | CLIENT | VENDOR | ACCOUNTS
   passwordHash      String

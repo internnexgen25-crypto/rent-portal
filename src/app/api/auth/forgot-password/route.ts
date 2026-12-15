@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
+  findActiveUserByEmailOrAlias,
   hashPassword,
   hashSecretValue,
   verifyCaptchaChallenge,
@@ -67,7 +68,7 @@ export async function POST(req: NextRequest) {
     }
 
     const email = parsed.data.email.toLowerCase();
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await findActiveUserByEmailOrAlias(email);
     if (!user || !user.active) {
       return NextResponse.json(
         {
@@ -182,7 +183,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await findActiveUserByEmailOrAlias(email);
     if (!user || !user.active) {
       return NextResponse.json(
         { error: "User account not found or deactivated." },

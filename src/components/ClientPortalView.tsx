@@ -49,7 +49,6 @@ import {
 import { PortalModal } from "./PortalModal";
 import {
   ClientStatusTimelineChart,
-  MiniRingKpiCard,
   SavingsTrendAreaChart,
   StageDonutChart,
   VerticalRentColumnChart,
@@ -1076,68 +1075,103 @@ export function ClientPortalView({
         </div>
       </div>
 
-      {/* ==================== PAGE 1: CLEAN 3-CARD CLIENT OVERVIEW + ZOMATO TRACKER + CHARTS ==================== */}
+      {/* ==================== PAGE 1: CLEAN CHALK-CIRCLE CHARTS + LIVE STATUS OVERVIEW ==================== */}
       {tab === "overview" && (
         <div className="space-y-5">
-          {/* ROW 1: EXACT 3 CLEAN SUMMARY CARDS */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
-            <MiniRingKpiCard
-              metric={`₹${metrics.projectedMonthlySaving.toLocaleString("en-IN")}`}
-              title="Projected Saving (Under Discussion)"
-              subtitle={`Lease-Left Total: ₹${metrics.projectedRemainingLeaseSaving.toLocaleString("en-IN")} • ${metrics.inDiscussion} active`}
-              ringValue={String(metrics.inDiscussion)}
-              ringPercent={
-                metrics.total > 0
-                  ? Math.round((metrics.inDiscussion / metrics.total) * 100)
-                  : 0
-              }
-              ringColor="#FFAC80"
-              ringTrackColor="#E5E7EB"
-              legends={[
-                {
-                  label: `UNDER DISCUSSION (${metrics.inDiscussion})`,
-                  color: "#FF5800",
-                },
-                {
-                  label: `ANNUAL PROJ. (₹${metrics.projectedAnnualSaving.toLocaleString("en-IN")})`,
-                  color: "#121214",
-                },
-              ]}
-              onAddClick={() => {
-                setStageFilter("UNDER_DISCUSSION");
-                onChangeTab("sites");
-              }}
-            />
+          {/* ROW 1: STORE STATUS BREAKDOWN + TOTAL LEASE-LEFT SAVINGS MIX + LIVE STATUS */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+            <div className="xl:col-span-4">
+              <StageDonutChart
+                title="Store Status Breakdown"
+                subtitle="Click any stage to open those stores"
+                badgeText={`${metrics.total} Total Stores`}
+                centerValue={`${metrics.approved}/${metrics.total}`}
+                centerLabel="Approved"
+                segments={[
+                  {
+                    label: "Approved (Negotiated)",
+                    value: metrics.approved,
+                    color: "#059669",
+                    onClick: () => {
+                      setStageFilter("APPROVED");
+                      onChangeTab("sites");
+                    },
+                  },
+                  {
+                    label: "Under Discussion",
+                    value: metrics.inDiscussion,
+                    color: "#F59E0B",
+                    onClick: () => {
+                      setStageFilter("UNDER_DISCUSSION");
+                      onChangeTab("sites");
+                    },
+                  },
+                  {
+                    label: "Rejected",
+                    value: metrics.rejected,
+                    color: "#DC2626",
+                    onClick: () => {
+                      setStageFilter("REJECTED");
+                      onChangeTab("sites");
+                    },
+                  },
+                ]}
+              />
+            </div>
 
-            <MiniRingKpiCard
-              metric={`₹${metrics.actualMonthlySaving.toLocaleString("en-IN")}`}
-              title="Actual Negotiated Saving / mo"
-              subtitle={`Lease-Left Saving: ₹${metrics.actualRemainingLeaseSaving.toLocaleString("en-IN")} • Avg ${metrics.avgApprovedPct}%`}
-              ringValue={`${metrics.approved}/${metrics.total}`}
-              ringPercent={
-                metrics.total > 0
-                  ? Math.round((metrics.approved / metrics.total) * 100)
-                  : 0
-              }
-              ringColor="#FF5800"
-              ringTrackColor="#FFAC80"
-              legends={[
-                {
-                  label: `BILLING BASIS 6×MO (₹${metrics.billingSixMonthBasis.toLocaleString("en-IN")})`,
-                  color: "#FF5800",
-                },
-                {
-                  label: `TOTAL INVOICED (₹${metrics.totalBillingAmount.toLocaleString("en-IN")})`,
-                  color: "#121214",
-                },
-              ]}
-              onAddClick={() => {
-                setStageFilter("APPROVED");
-                onChangeTab("sites");
-              }}
-            />
+            <div className="xl:col-span-5">
+              {(() => {
+                const totalLeaseSaving =
+                  metrics.actualRemainingLeaseSaving +
+                  metrics.projectedRemainingLeaseSaving;
+                const centerFormatted =
+                  totalLeaseSaving >= 100000
+                    ? `₹${(totalLeaseSaving / 100000).toFixed(2).replace(/\.00$/, "")}L`
+                    : totalLeaseSaving >= 1000
+                    ? `₹${Math.round(totalLeaseSaving / 1000)}k`
+                    : `₹${totalLeaseSaving.toLocaleString("en-IN")}`;
+                return (
+                  <StageDonutChart
+                    title="Total Savings Mix (Full Lease-Left)"
+                    subtitle={`Actual ₹${metrics.actualRemainingLeaseSaving.toLocaleString("en-IN")} + Projected ₹${metrics.projectedRemainingLeaseSaving.toLocaleString("en-IN")}`}
+                    badgeText="Total Savings"
+                    centerValue={centerFormatted}
+                    centerLabel="Total Saving"
+                    segments={[
+                      {
+                        label: "Actual Negotiated Saving",
+                        value: Math.max(0, metrics.actualRemainingLeaseSaving),
+                        displayValue: `₹${metrics.actualRemainingLeaseSaving.toLocaleString("en-IN")}`,
+                        color: "#FF5800",
+                        onClick: () => {
+                          setStageFilter("APPROVED");
+                          onChangeTab("sites");
+                        },
+                      },
+                      {
+                        label: "Projected Saving (Under Discussion)",
+                        value: Math.max(0, metrics.projectedRemainingLeaseSaving),
+                        displayValue: `₹${metrics.projectedRemainingLeaseSaving.toLocaleString("en-IN")}`,
+                        color: "#FFAC80",
+                        onClick: () => {
+                          setStageFilter("UNDER_DISCUSSION");
+                          onChangeTab("sites");
+                        },
+                      },
+                      {
+                        label: "Total Invoiced (Settlement)",
+                        value: Math.max(0, metrics.totalBillingAmount),
+                        displayValue: `₹${metrics.totalBillingAmount.toLocaleString("en-IN")}`,
+                        color: "#121214",
+                        onClick: () => onChangeTab("agreements"),
+                      },
+                    ]}
+                  />
+                );
+              })()}
+            </div>
 
-            <div className="h-full rounded-xl bg-[#121214] text-white p-4 flex flex-col justify-between shadow-sm portal-card-hover">
+            <div className="xl:col-span-3 h-full rounded-2xl bg-[#121214] text-white p-5 flex flex-col justify-between shadow-sm portal-card-hover">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
                   <Tag className="w-3.5 h-3.5 text-[#FF5800]" />
@@ -1227,78 +1261,7 @@ export function ClientPortalView({
             </div>
           </div>
 
-          {/* ROW 3: TWO CLEAN STATUS & SAVINGS DONUTS */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
-            <StageDonutChart
-              title="Store Status Breakdown"
-              subtitle="Click any stage to open those stores"
-              badgeText={`${metrics.total} Total Stores`}
-              centerValue={`${metrics.approved}/${metrics.total}`}
-              centerLabel="Approved"
-              segments={[
-                {
-                  label: "Approved (Negotiated)",
-                  value: metrics.approved,
-                  color: "#059669",
-                  onClick: () => {
-                    setStageFilter("APPROVED");
-                    onChangeTab("sites");
-                  },
-                },
-                {
-                  label: "Under Discussion",
-                  value: metrics.inDiscussion,
-                  color: "#F59E0B",
-                  onClick: () => {
-                    setStageFilter("UNDER_DISCUSSION");
-                    onChangeTab("sites");
-                  },
-                },
-                {
-                  label: "Rejected",
-                  value: metrics.rejected,
-                  color: "#DC2626",
-                  onClick: () => {
-                    setStageFilter("REJECTED");
-                    onChangeTab("sites");
-                  },
-                },
-              ]}
-            />
-
-            <StageDonutChart
-              title="Actual vs Projected Savings Mix"
-              subtitle="Monthly negotiated savings vs active discussion"
-              badgeText="Savings Impact"
-              centerValue={`₹${Math.round(
-                (metrics.actualMonthlySaving + metrics.projectedMonthlySaving) /
-                  1000
-              )}k`}
-              centerLabel="Total / mo"
-              segments={[
-                {
-                  label: "Actual Negotiated Saving",
-                  value: Math.max(0, metrics.actualMonthlySaving),
-                  displayValue: `₹${metrics.actualMonthlySaving.toLocaleString("en-IN")}/mo`,
-                  color: "#FF5800",
-                },
-                {
-                  label: "Projected Saving (Under Discussion)",
-                  value: Math.max(0, metrics.projectedMonthlySaving),
-                  displayValue: `₹${metrics.projectedMonthlySaving.toLocaleString("en-IN")}/mo`,
-                  color: "#FFAC80",
-                },
-                {
-                  label: "Approved Net Monthly Rent",
-                  value: Math.max(0, metrics.approvedNetRent),
-                  displayValue: `₹${metrics.approvedNetRent.toLocaleString("en-IN")}/mo`,
-                  color: "#121214",
-                },
-              ]}
-            />
-          </div>
-
-          {/* ROW 4: CLEAN PORTFOLIO TABLE WITH LEASE TERM, EFFECTIVE MONTH & BILLING BASIS */}
+          {/* ROW 3: CLEAN PORTFOLIO TABLE WITH LEASE TERM, EFFECTIVE MONTH & BILLING BASIS */}
           <div className="rounded-xl bg-white border border-[#E5E7EB] p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>

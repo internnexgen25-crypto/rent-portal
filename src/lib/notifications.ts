@@ -12,6 +12,20 @@ function inr(n: number): string {
   return `₹${n.toLocaleString("en-IN")}`;
 }
 
+function withAliases(user: {
+  email: string;
+  secondaryEmails?: string | null;
+}): string {
+  const list = [
+    user.email,
+    ...((user.secondaryEmails || "")
+      .split(/[,\s;]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)),
+  ];
+  return Array.from(new Set(list)).join(", ");
+}
+
 function trackLabel(c: NegotiationCase): string {
   return c.caseTrack === "LEASE_RENEWAL"
     ? "Lease Renewal"
@@ -44,11 +58,11 @@ export async function notifySiteSubmitted(
   if (submittedByRole === "CLIENT" && c.clientUserId) {
     const clientUser = await prisma.user.findUnique({
       where: { id: c.clientUserId },
-      select: { name: true, email: true },
+      select: { name: true, email: true, secondaryEmails: true },
     });
     if (clientUser) {
       await sendPortalEmail({
-        recipientEmail: clientUser.email,
+        recipientEmail: withAliases(clientUser),
         subject: `${tLabel} Submitted — ${c.propertyCode} (${c.clientName})`,
         template: {
           badgeText: `${tLabel} Submitted`,
@@ -158,11 +172,11 @@ export async function notifyVendorAssigned(c: NegotiationCase): Promise<void> {
   if (c.clientUserId) {
     const clientUser = await prisma.user.findUnique({
       where: { id: c.clientUserId },
-      select: { name: true, email: true },
+      select: { name: true, email: true, secondaryEmails: true },
     });
     if (clientUser) {
       await sendPortalEmail({
-        recipientEmail: clientUser.email,
+        recipientEmail: withAliases(clientUser),
         subject: `Request Under Review — ${c.propertyCode}`,
         template: {
           badgeText: "Under Review",
@@ -206,11 +220,11 @@ export async function notifyStageOutcome(c: NegotiationCase): Promise<void> {
   if (c.clientUserId) {
     const clientUser = await prisma.user.findUnique({
       where: { id: c.clientUserId },
-      select: { name: true, email: true },
+      select: { name: true, email: true, secondaryEmails: true },
     });
     if (clientUser) {
       await sendPortalEmail({
-        recipientEmail: clientUser.email,
+        recipientEmail: withAliases(clientUser),
         subject:
           c.stage === "APPROVED"
             ? `${tLabel} Approved — ${c.propertyCode} (${pct}% Cut)`
@@ -420,7 +434,7 @@ export async function notifyAgreementSentToClient(
   if (!c.clientUserId) return;
   const clientUser = await prisma.user.findUnique({
     where: { id: c.clientUserId },
-    select: { name: true, authorizedPerson: true, email: true },
+    select: { name: true, authorizedPerson: true, email: true, secondaryEmails: true },
   });
   if (!clientUser) return;
 
@@ -430,7 +444,7 @@ export async function notifyAgreementSentToClient(
   const isRenewal = c.caseTrack === "LEASE_RENEWAL";
 
   await sendPortalEmail({
-    recipientEmail: clientUser.email,
+    recipientEmail: withAliases(clientUser),
     subject: `Client Approval Needed: ${docLabel} Draft Ready — ${c.propertyCode}`,
     template: {
       badgeText: isRenewal
@@ -495,11 +509,11 @@ export async function notifyAgreementApprovedAndSent(
   if (c.clientUserId) {
     const clientUser = await prisma.user.findUnique({
       where: { id: c.clientUserId },
-      select: { name: true, authorizedPerson: true, email: true },
+      select: { name: true, authorizedPerson: true, email: true, secondaryEmails: true },
     });
     if (clientUser) {
       await sendPortalEmail({
-        recipientEmail: clientUser.email,
+        recipientEmail: withAliases(clientUser),
         subject: `Executed & Approved: ${docLabel} — ${c.propertyCode}`,
         attachments: pdfAttachments,
         template: {
@@ -799,7 +813,7 @@ export async function notifyLeaseRenewalApproaching(
     clientUserIds.length > 0
       ? await prisma.user.findMany({
           where: { id: { in: clientUserIds }, active: true },
-          select: { id: true, name: true, email: true },
+          select: { id: true, name: true, email: true, secondaryEmails: true },
         })
       : [];
 
@@ -839,41 +853,52 @@ export async function notifyLeaseRenewalApproaching(
     }
 
     if (report.smtpConfigured) {
-      try {
-        await sendPortalEmail({
-          recipientEmail: cu.email,
-          strict: true,
-          subject: isConfirmed
-            ? `[Renewal Confirmed] ${ownedNear[0].propertyCode} — Lease Renewal Initiated with Admin`
-            : `[Lease Renewal Near — Confirm With Admin] ${ownedNear.length} Store(s) Expiring Within 4 Months`,
-          template: {
-            badgeText: isConfirmed
-              ? "Lease Renewal Confirmed"
-              : "4-Month Lease Expiry Alert",
-            badgeTone: isConfirmed ? "green" : "orange",
-            headline: isConfirmed
-              ? "Lease Renewal Confirmed & Admin Notified"
-              : "Lease Renewal Approaching — Confirm With Admin",
-            recipientName: cu.name,
-            intro: isConfirmed
-              ? "Your lease renewal confirmation has been recorded and forwarded to the Rental Portal Admin & Legal Desk to begin landlord discussions and agreement drafting."
-              : "Your commercial lease agreement(s) below have less than 4 months (125 days) remaining before expiry. Please log in to your Client Portal and confirm lease renewal with Admin.",
-            rows: ownedNear.slice(0, 10).map((c) => ({
-              label: `${c.propertyCode} • ${c.clientName}`,
-              value: `Ends ${c.leaseEndDate || "Soon"} (${c.daysToExpiry ?? 0}d left) • Rent ${inr(c.currentRent)}/mo`,
-              highlight: true,
-            })),
-            footerText:
-              "Open Client Portal -> My Sites (or click Confirm Renewal in the popup) to lock in timely lease renewal.",
-          },
-        });
-        report.sent += 1;
-        report.recipients.push(`Client (${cu.email})`);
-      } catch (err) {
-        report.failed += 1;
-        report.errors.push(
-          `Client ${cu.email}: ${err instanceof Error ? err.message : "SMTP error"}`
-        );
+      const targetEmails = Array.from(
+        new Set([
+          cu.email,
+          ...((cu.secondaryEmails || "")
+            .split(/[,\s;]+/)
+            .map((s) => s.trim().toLowerCase())
+            .filter(Boolean)),
+        ])
+      );
+      for (const recipientEmail of targetEmails) {
+        try {
+          await sendPortalEmail({
+            recipientEmail,
+            strict: true,
+            subject: isConfirmed
+              ? `[Renewal Confirmed] ${ownedNear[0].propertyCode} — Lease Renewal Initiated with Admin`
+              : `[Lease Renewal Near — Confirm With Admin] ${ownedNear.length} Store(s) Expiring Within 4 Months`,
+            template: {
+              badgeText: isConfirmed
+                ? "Lease Renewal Confirmed"
+                : "4-Month Lease Expiry Alert",
+              badgeTone: isConfirmed ? "green" : "orange",
+              headline: isConfirmed
+                ? "Lease Renewal Confirmed & Admin Notified"
+                : "Lease Renewal Approaching — Confirm With Admin",
+              recipientName: cu.name,
+              intro: isConfirmed
+                ? "Your lease renewal confirmation has been recorded and forwarded to the Rental Portal Admin & Legal Desk to begin landlord discussions and agreement drafting."
+                : "Your commercial lease agreement(s) below have less than 4 months (125 days) remaining before expiry. Please log in to your Client Portal and confirm lease renewal with Admin.",
+              rows: ownedNear.slice(0, 10).map((c) => ({
+                label: `${c.propertyCode} • ${c.clientName}`,
+                value: `Ends ${c.leaseEndDate || "Soon"} (${c.daysToExpiry ?? 0}d left) • Rent ${inr(c.currentRent)}/mo`,
+                highlight: true,
+              })),
+              footerText:
+                "Open Client Portal -> My Sites (or click Confirm Renewal in the popup) to lock in timely lease renewal.",
+            },
+          });
+          report.sent += 1;
+          report.recipients.push(`Client (${recipientEmail})`);
+        } catch (err) {
+          report.failed += 1;
+          report.errors.push(
+            `Client ${recipientEmail}: ${err instanceof Error ? err.message : "SMTP error"}`
+          );
+        }
       }
     }
   }

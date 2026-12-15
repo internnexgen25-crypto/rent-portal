@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   createSessionToken,
+  findActiveUserByEmailOrAlias,
   isSecureCookieEnabled,
   SESSION_COOKIE,
   toPublicUser,
@@ -37,10 +38,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const email = parsed.data.email.trim().toLowerCase();
-  const user = await prisma.user.findFirst({
-    where: { email, active: true },
-  });
+  const user = await findActiveUserByEmailOrAlias(parsed.data.email);
 
   if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {
     return NextResponse.json(

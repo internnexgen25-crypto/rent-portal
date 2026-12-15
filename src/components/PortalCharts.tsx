@@ -252,7 +252,7 @@ export function VerticalRentColumnChart({
   const yTicks = [4, 3, 2, 1, 0].map((i) => i * step);
 
   return (
-    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between portal-card-hover">
+    <div className="h-full rounded-2xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between portal-card-hover">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-5 flex-wrap">
           <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
@@ -440,7 +440,7 @@ export function SavingsTrendAreaChart({
   );
 
   return (
-    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between portal-card-hover">
+    <div className="h-full rounded-2xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between portal-card-hover">
       <div className="flex items-center justify-between gap-2 mb-3">
         <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
         {badgeText && (
@@ -582,7 +582,7 @@ export function StageDonutChart({
     : undefined;
 
   return (
-    <div className="h-full rounded-xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between portal-card-hover">
+    <div className="h-full rounded-2xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between portal-card-hover">
       <div className="flex items-start justify-between gap-2 mb-4">
         <div>
           <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
