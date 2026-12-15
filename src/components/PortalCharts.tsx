@@ -582,23 +582,23 @@ export function StageDonutChart({
     : undefined;
 
   return (
-    <div className="h-full rounded-2xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col portal-card-hover">
+    <div className="h-full rounded-2xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(18,18,20,0.04)] p-5 flex flex-col overflow-hidden portal-card-hover">
       <div className="flex items-start justify-between gap-2 mb-4">
-        <div>
+        <div className="min-w-0">
           <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
           {subtitle && (
-            <p className="text-xs text-[#424242] mt-0.5">{subtitle}</p>
+            <p className="text-[11px] text-[#52525B] mt-0.5 leading-snug">{subtitle}</p>
           )}
         </div>
         {badgeText && (
-          <span className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 text-[11px] font-semibold text-[#424242] shrink-0">
+          <span className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 text-[10.5px] font-bold text-[#424242] shrink-0">
             {badgeText}
           </span>
         )}
       </div>
 
-      <div className="flex-1 flex flex-col sm:flex-row items-center justify-center gap-6">
-        <div className="relative w-40 h-40 shrink-0 flex items-center justify-center animate-donut-pop">
+      <div className="flex-1 flex flex-col sm:flex-row items-center justify-between gap-4 min-w-0">
+        <div className="relative w-32 h-32 sm:w-36 sm:h-36 shrink-0 flex items-center justify-center animate-donut-pop">
           <svg
             viewBox="0 0 140 140"
             className="w-full h-full -rotate-90"
@@ -643,19 +643,19 @@ export function StageDonutChart({
                 );
               })}
           </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
-            <span className="text-[15px] font-extrabold text-[#121214] tabular-nums leading-tight">
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
+            <span className="text-sm sm:text-[15px] font-extrabold text-[#121214] tabular-nums leading-tight">
               {hoveredSeg && total > 0
                 ? `${Math.round((hoveredSeg.value / total) * 100)}%`
                 : centerValue}
             </span>
-            <span className="text-[10px] font-semibold text-[#424242] mt-1 leading-tight line-clamp-2 max-w-[96px]">
+            <span className="text-[9.5px] font-semibold text-[#52525B] mt-1 leading-tight line-clamp-2 max-w-[84px]">
               {hoveredSeg ? hoveredSeg.label : centerLabel}
             </span>
           </div>
         </div>
 
-        <div className="flex-1 w-full space-y-2">
+        <div className="flex-1 w-full sm:w-auto min-w-0 space-y-1.5">
           {segments.map((seg) => {
             const Wrapper = seg.onClick ? "button" : "div";
             const pctShare =
@@ -668,7 +668,7 @@ export function StageDonutChart({
                   : {})}
                 onMouseEnter={() => setHoveredLabel(seg.label)}
                 onMouseLeave={() => setHoveredLabel(null)}
-                className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs transition ${
+                className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-[11.5px] transition ${
                   hoveredLabel === seg.label ? "bg-[#F4F5F7]" : ""
                 } ${seg.onClick ? "hover:bg-[#F4F5F7] cursor-pointer text-left" : ""}`}
               >
@@ -677,11 +677,11 @@ export function StageDonutChart({
                     className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: seg.color }}
                   />
-                  <span className="font-semibold text-[#424242] truncate">
+                  <span className="font-semibold text-[#424242] leading-tight">
                     {seg.label}
                   </span>
                 </div>
-                <span className="font-bold text-[#121214] tabular-nums shrink-0">
+                <span className="font-bold text-[#121214] tabular-nums shrink-0 whitespace-nowrap">
                   {seg.displayValue ?? seg.value}{" "}
                   <span className="text-[10px] font-mono text-[#52525B]">
                     ({pctShare}%)

@@ -1079,22 +1079,22 @@ export function ClientPortalView({
           {/* ROW 1: MERGED STORE STATUS & LIVE DESK | BLACK CHALK ACTUAL NEGOTIATED SAVING | SAVINGS MIX */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
             {/* LEFT: MERGED STORE STATUS BREAKDOWN + LIVE STATUS & APPROVALS */}
-            <div className="xl:col-span-4 h-full rounded-2xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between gap-4 portal-card-hover">
+            <div className="xl:col-span-4 h-full rounded-2xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between gap-4 overflow-hidden portal-card-hover">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-extrabold text-[#121214]">
                     Store Status &amp; Live Approvals
                   </h3>
-                  <p className="text-[11px] text-[#424242] mt-0.5">
+                  <p className="text-[11px] text-[#52525B] mt-0.5">
                     Click any stage to filter stores or view live updates
                   </p>
                 </div>
-                <span className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 text-[11px] font-bold text-[#121214] shrink-0">
+                <span className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 text-[10.5px] font-bold text-[#121214] shrink-0">
                   {metrics.total} Stores
                 </span>
               </div>
 
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
                 {(() => {
                   const r = 42;
                   const c = 2 * Math.PI * r;
@@ -1147,7 +1147,7 @@ export function ClientPortalView({
                         <span className="text-base font-extrabold text-[#121214] tabular-nums leading-none">
                           {metrics.approved}/{metrics.total}
                         </span>
-                        <span className="text-[9.5px] font-semibold text-[#424242] mt-0.5">
+                        <span className="text-[9.5px] font-semibold text-[#52525B] mt-0.5">
                           Approved
                         </span>
                       </div>
@@ -1155,20 +1155,20 @@ export function ClientPortalView({
                   );
                 })()}
 
-                <div className="flex-1 space-y-1.5 text-xs">
+                <div className="flex-1 min-w-0 space-y-1.5 text-xs">
                   <button
                     type="button"
                     onClick={() => {
                       setStageFilter("APPROVED");
                       onChangeTab("sites");
                     }}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 transition text-left"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-emerald-50 transition text-left"
                   >
                     <span className="inline-flex items-center gap-2 font-semibold text-[#121214]">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#059669]" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#059669] shrink-0" />
                       Approved
                     </span>
-                    <strong className="tabular-nums text-[#121214]">
+                    <strong className="tabular-nums text-[#121214] whitespace-nowrap">
                       {metrics.approved}{" "}
                       <span className="text-[10px] font-medium text-gray-500">
                         ({metrics.total ? Math.round((metrics.approved / metrics.total) * 100) : 0}%)
@@ -1181,13 +1181,13 @@ export function ClientPortalView({
                       setStageFilter("UNDER_DISCUSSION");
                       onChangeTab("sites");
                     }}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-amber-50 transition text-left"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-amber-50 transition text-left"
                   >
                     <span className="inline-flex items-center gap-2 font-semibold text-[#121214]">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] shrink-0" />
                       Under Discussion
                     </span>
-                    <strong className="tabular-nums text-[#121214]">
+                    <strong className="tabular-nums text-[#121214] whitespace-nowrap">
                       {metrics.inDiscussion}{" "}
                       <span className="text-[10px] font-medium text-gray-500">
                         ({metrics.total ? Math.round((metrics.inDiscussion / metrics.total) * 100) : 0}%)
@@ -1200,13 +1200,13 @@ export function ClientPortalView({
                       setStageFilter("REJECTED");
                       onChangeTab("sites");
                     }}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-red-50 transition text-left"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-red-50 transition text-left"
                   >
                     <span className="inline-flex items-center gap-2 font-semibold text-[#121214]">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#DC2626]" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#DC2626] shrink-0" />
                       Rejected
                     </span>
-                    <strong className="tabular-nums text-[#121214]">
+                    <strong className="tabular-nums text-[#121214] whitespace-nowrap">
                       {metrics.rejected}{" "}
                       <span className="text-[10px] font-medium text-gray-500">
                         ({metrics.total ? Math.round((metrics.rejected / metrics.total) * 100) : 0}%)
@@ -1216,7 +1216,7 @@ export function ClientPortalView({
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] p-3 space-y-2">
+              <div className="rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] border-l-[3px] border-l-[#FF5800] p-3 space-y-2">
                 <div className="text-[11px] text-[#424242] line-clamp-2 leading-snug">
                   {metrics.latestAudit ? (
                     <>
@@ -1262,42 +1262,41 @@ export function ClientPortalView({
                 setStageFilter("APPROVED");
                 onChangeTab("sites");
               }}
-              className="xl:col-span-4 h-full rounded-2xl bg-[#1A1B1E] text-white p-5 flex flex-col items-center justify-between shadow-lg border border-white/10 cursor-pointer transition-all duration-200 hover:border-[#FF5800]/60 hover:shadow-xl group"
+              className="xl:col-span-4 h-full rounded-2xl bg-gradient-to-br from-[#141519] via-[#1C1D22] to-[#111216] text-white p-5 flex flex-col items-center justify-between shadow-lg border border-white/10 cursor-pointer transition-all duration-200 hover:border-[#FF5800]/60 hover:shadow-xl group relative overflow-hidden"
             >
-              <div className="w-full flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,88,0,0.14),transparent_65%)]" />
+              <div className="relative z-10 w-full flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
                 <span className="inline-flex items-center gap-1.5">
                   <Tag className="w-3.5 h-3.5 text-[#FF5800]" />
                   Verified Savings
                 </span>
-                <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] text-white font-semibold">
+                <span className="rounded-full bg-white/10 border border-white/10 px-2.5 py-0.5 text-[10px] text-white font-semibold">
                   {metrics.approved} Approved Store(s)
                 </span>
               </div>
 
               {/* Hand-Drawn Chalk Circle SVG */}
-              <div className="relative w-64 h-44 flex items-center justify-center my-2">
+              <div className="relative z-10 w-64 h-44 flex items-center justify-center my-1">
                 <svg
                   viewBox="0 0 280 190"
-                  className="w-full h-full drop-shadow-[0_0_8px_rgba(255,255,255,0.12)]"
+                  className="w-full h-full drop-shadow-[0_0_12px_rgba(255,255,255,0.16)]"
                   aria-label="Actual Negotiated Saving Chalk Circle"
                 >
                   <defs>
                     <filter id="chalkTexture" x="-10%" y="-10%" width="120%" height="120%">
                       <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" result="noise" />
-                      <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
+                      <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G" />
                     </filter>
                   </defs>
-                  {/* Primary organic chalk brush stroke */}
                   <path
                     d="M 136 22 C 208 18, 256 54, 252 98 C 248 144, 194 170, 128 168 C 58 166, 20 132, 24 88 C 28 48, 72 28, 108 26"
                     fill="none"
                     stroke="#FFFFFF"
                     strokeWidth="7.5"
                     strokeLinecap="round"
-                    strokeOpacity="0.92"
+                    strokeOpacity="0.95"
                     filter="url(#chalkTexture)"
                   />
-                  {/* Secondary fine chalk dusty overstroke */}
                   <path
                     d="M 148 25 C 216 24, 258 60, 248 104 C 239 144, 186 167, 122 164 C 60 161, 26 128, 30 92"
                     fill="none"
@@ -1305,7 +1304,7 @@ export function ClientPortalView({
                     strokeWidth="2.5"
                     strokeLinecap="round"
                     strokeDasharray="10 4 3 5"
-                    strokeOpacity="0.55"
+                    strokeOpacity="0.58"
                     filter="url(#chalkTexture)"
                   />
                 </svg>
@@ -1323,11 +1322,11 @@ export function ClientPortalView({
                 </div>
               </div>
 
-              <div className="w-full pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] text-white/80">
-                <span>
+              <div className="relative z-10 w-full pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] text-white/80">
+                <span className="rounded-lg bg-white/10 px-2.5 py-1">
                   Monthly: <strong className="text-white">₹{metrics.actualMonthlySaving.toLocaleString("en-IN")}/mo</strong>
                 </span>
-                <span className="text-[#FFAC80] font-bold group-hover:text-white transition">
+                <span className="rounded-lg bg-[#FF5800]/20 text-[#FFAC80] px-2.5 py-1 font-bold group-hover:bg-[#FF5800] group-hover:text-white transition">
                   Avg {metrics.avgApprovedPct}% Cut →
                 </span>
               </div>
@@ -1344,13 +1343,13 @@ export function ClientPortalView({
                 return (
                   <StageDonutChart
                     title="Actual Negotiated Savings Mix"
-                    subtitle={`Actual ₹${metrics.actualRemainingLeaseSaving.toLocaleString("en-IN")} + Projected ₹${metrics.projectedRemainingLeaseSaving.toLocaleString("en-IN")} (Lease-Left)`}
-                    badgeText="Total Actual Saving"
+                    subtitle={`Actual ₹${metrics.actualRemainingLeaseSaving.toLocaleString("en-IN")} + Projected ₹${metrics.projectedRemainingLeaseSaving.toLocaleString("en-IN")}`}
+                    badgeText="Lease-Left"
                     centerValue={centerFormatted}
                     centerLabel="Actual Saving"
                     segments={[
                       {
-                        label: "Actual Negotiated Saving",
+                        label: "Actual Negotiated",
                         value: Math.max(0, metrics.actualRemainingLeaseSaving),
                         displayValue: `₹${metrics.actualRemainingLeaseSaving.toLocaleString("en-IN")}`,
                         color: "#FF5800",
@@ -1360,7 +1359,7 @@ export function ClientPortalView({
                         },
                       },
                       {
-                        label: "Projected Saving (Under Discussion)",
+                        label: "Projected (Discussion)",
                         value: Math.max(0, metrics.projectedRemainingLeaseSaving),
                         displayValue: `₹${metrics.projectedRemainingLeaseSaving.toLocaleString("en-IN")}`,
                         color: "#FFAC80",
@@ -1370,7 +1369,7 @@ export function ClientPortalView({
                         },
                       },
                       {
-                        label: "Total Invoiced (Settlement)",
+                        label: "Total Invoiced",
                         value: Math.max(0, metrics.totalBillingAmount),
                         displayValue: `₹${metrics.totalBillingAmount.toLocaleString("en-IN")}`,
                         color: "#121214",
