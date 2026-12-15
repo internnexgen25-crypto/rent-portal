@@ -3,6 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import {
   CASE_INCLUDE,
+  getAppSettings,
   mapBillRecord,
   mapCaseRecord,
   redactCaseForRole,
@@ -38,11 +39,18 @@ export async function GET(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  const appSettings = await getAppSettings();
   const pdfBytes = await generateBillPdf(
     mapBillRecord(bill),
     relatedCase
       ? redactCaseForRole(mapCaseRecord(relatedCase), user.role)
-      : undefined
+      : undefined,
+    {
+      companyName: appSettings.companyName,
+      companyGstin: appSettings.companyGstin,
+      companyAddress: appSettings.companyAddress,
+      bankDetails: appSettings.bankDetails,
+    }
   );
 
   return new NextResponse(Buffer.from(pdfBytes), {

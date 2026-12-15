@@ -454,10 +454,10 @@ export function AccountsBillsView({
           ringPercent={
             approvedPortfolioCases.length > 0
               ? Math.round(
-                  (approvedStoresWithoutInvoice.length /
-                    approvedPortfolioCases.length) *
-                    100
-                )
+                (approvedStoresWithoutInvoice.length /
+                  approvedPortfolioCases.length) *
+                100
+              )
               : 0
           }
           ringColor="#FF5800"
@@ -545,7 +545,7 @@ export function AccountsBillsView({
                     setLegalCharges(
                       String(
                         (settings?.defaultLegalCharges ?? 1800) *
-                          (consolidateIds.length || approvedStoresWithoutInvoice.length)
+                        (consolidateIds.length || approvedStoresWithoutInvoice.length)
                       )
                     );
                     setOtherCharges("0");
@@ -566,55 +566,55 @@ export function AccountsBillsView({
               const tTheme = getCaseTrackTheme(c.caseTrack);
               const checked = consolidateIds.includes(c.id);
               return (
-              <div
-                key={c.id}
-                className={`rounded-xl bg-[#FAFAFB] border border-[#E5E7EB] ${tTheme.borderClass} p-4 flex items-center justify-between gap-3`}
-              >
-                <div className="flex items-start gap-2.5">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(e) =>
-                      setConsolidateIds((prev) =>
-                        e.target.checked
-                          ? [...prev, c.id]
-                          : prev.filter((id) => id !== c.id)
-                      )
-                    }
-                    className="mt-1 accent-[#FF5800]"
-                    title="Select for consolidated invoice"
-                  />
-                  <div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className="font-mono text-xs font-bold"
-                        style={{ color: tTheme.hex }}
-                      >
-                        {c.propertyCode} • {c.approvedPercent ?? 0}% saved
-                      </span>
-                      <CaseTrackBadge
-                        track={c.caseTrack}
-                        daysToExpiry={c.daysToExpiry}
-                      />
-                    </div>
-                    <div className="font-bold text-[#18181B] text-sm mt-1">
-                      {c.clientName}
-                    </div>
-                    <div className="text-xs text-[#52525B]">
-                      Existing ₹{c.currentRent.toLocaleString("en-IN")} → Approved ₹
-                      {(c.agreedRent ?? c.targetRent).toLocaleString("en-IN")} • Portal Assigned: {formatDateIN(c.portalAssignedAt)}
+                <div
+                  key={c.id}
+                  className={`rounded-xl bg-[#FAFAFB] border border-[#E5E7EB] ${tTheme.borderClass} p-4 flex items-center justify-between gap-3`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setConsolidateIds((prev) =>
+                          e.target.checked
+                            ? [...prev, c.id]
+                            : prev.filter((id) => id !== c.id)
+                        )
+                      }
+                      className="mt-1 accent-[#FF5800]"
+                      title="Select for consolidated invoice"
+                    />
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="font-mono text-xs font-bold"
+                          style={{ color: tTheme.hex }}
+                        >
+                          {c.propertyCode} • {c.approvedPercent ?? 0}% saved
+                        </span>
+                        <CaseTrackBadge
+                          track={c.caseTrack}
+                          daysToExpiry={c.daysToExpiry}
+                        />
+                      </div>
+                      <div className="font-bold text-[#18181B] text-sm mt-1">
+                        {c.clientName}
+                      </div>
+                      <div className="text-xs text-[#52525B]">
+                        Existing ₹{c.currentRent.toLocaleString("en-IN")} → Approved ₹
+                        {(c.agreedRent ?? c.targetRent).toLocaleString("en-IN")} • Portal Assigned: {formatDateIN(c.portalAssignedAt)}
+                      </div>
                     </div>
                   </div>
+                  <button
+                    onClick={() => openCreateModal(c)}
+                    className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Make Invoice
+                  </button>
                 </div>
-                <button
-                  onClick={() => openCreateModal(c)}
-                  className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Make Invoice
-                </button>
-              </div>
-            );
+              );
             })}
           </div>
         </div>
@@ -639,11 +639,10 @@ export function AccountsBillsView({
               key={val}
               type="button"
               onClick={() => setStatusFilter(val)}
-              className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                statusFilter === val
-                  ? "bg-[#121214] text-white"
-                  : "bg-[#F4F5F7] text-[#424242] hover:text-[#121214]"
-              }`}
+              className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${statusFilter === val
+                ? "bg-[#121214] text-white"
+                : "bg-[#F4F5F7] text-[#424242] hover:text-[#121214]"
+                }`}
             >
               {lbl}
             </button>
@@ -701,35 +700,35 @@ export function AccountsBillsView({
               rate: string;
               total: string;
             }[] = [
-              {
-                title:
-                  b.serviceEventType === "LEASE_RENEWAL"
-                    ? `Lease Renewal Advisory Fee (${b.propertyCode})`
-                    : `Rent Negotiation Advisory Fee (${b.propertyCode})`,
-                bullet: matchedCase
-                  ? `Rent reduced ₹${matchedCase.currentRent.toLocaleString("en-IN")} → ₹${(matchedCase.agreedRent ?? matchedCase.targetRent).toLocaleString("en-IN")} (${remMos}m Lease-Left Save: ₹${leaseLeftSave.toLocaleString("en-IN")}) • Eff: ${revFromText}`
-                  : `Monthly rent saving ₹${b.monthlySavings.toLocaleString("en-IN")}/mo settled • Eff: ${revFromText}`,
-                qty:
-                  b.rateType === "SIX_MONTH_SAVINGS_FEE"
-                    ? "6 months"
-                    : siteQtyLabel,
-                rate:
-                  b.rateType === "SIX_MONTH_SAVINGS_FEE"
-                    ? `₹${b.monthlySavings.toLocaleString("en-IN")}/mo`
-                    : b.rateType === "ANNUAL_SAVINGS_PCT"
-                    ? `${b.rateValue}%/yr`
-                    : `₹${b.commissionAmount.toLocaleString("en-IN")}`,
-                total: `₹${b.commissionAmount.toLocaleString("en-IN")}`,
-              },
-              {
-                title: "Legal & Documentation Charges",
-                bullet:
-                  "Agreement / addendum drafting, compliance verification & portal execution",
-                qty: siteQtyLabel,
-                rate: "₹1,800/site",
-                total: `₹${legalAmt.toLocaleString("en-IN")}`,
-              },
-            ];
+                {
+                  title:
+                    b.serviceEventType === "LEASE_RENEWAL"
+                      ? `Lease Renewal Advisory Fee (${b.propertyCode})`
+                      : `Rent Negotiation Advisory Fee (${b.propertyCode})`,
+                  bullet: matchedCase
+                    ? `Rent reduced ₹${matchedCase.currentRent.toLocaleString("en-IN")} → ₹${(matchedCase.agreedRent ?? matchedCase.targetRent).toLocaleString("en-IN")} (${remMos}m Lease-Left Save: ₹${leaseLeftSave.toLocaleString("en-IN")}) • Eff: ${revFromText}`
+                    : `Monthly rent saving ₹${b.monthlySavings.toLocaleString("en-IN")}/mo settled • Eff: ${revFromText}`,
+                  qty:
+                    b.rateType === "SIX_MONTH_SAVINGS_FEE"
+                      ? "6 months"
+                      : siteQtyLabel,
+                  rate:
+                    b.rateType === "SIX_MONTH_SAVINGS_FEE"
+                      ? `₹${b.monthlySavings.toLocaleString("en-IN")}/mo`
+                      : b.rateType === "ANNUAL_SAVINGS_PCT"
+                        ? `${b.rateValue}%/yr`
+                        : `₹${b.commissionAmount.toLocaleString("en-IN")}`,
+                  total: `₹${b.commissionAmount.toLocaleString("en-IN")}`,
+                },
+                {
+                  title: "Legal & Documentation Charges",
+                  bullet:
+                    "Agreement / addendum drafting, compliance verification & portal execution",
+                  qty: siteQtyLabel,
+                  rate: "₹1,800/site",
+                  total: `₹${legalAmt.toLocaleString("en-IN")}`,
+                },
+              ];
             if ((b.otherCharges || 0) > 0) {
               invoiceRows.push({
                 title: "Other Approved Charges",
@@ -751,9 +750,9 @@ export function AccountsBillsView({
             const taxableBase = Math.max(
               0,
               b.commissionAmount +
-                legalAmt +
-                (b.otherCharges || 0) -
-                (b.discountAmount || 0)
+              legalAmt +
+              (b.otherCharges || 0) -
+              (b.discountAmount || 0)
             );
             invoiceRows.push({
               title: `GST @ ${b.gstPercent}%`,
@@ -763,248 +762,259 @@ export function AccountsBillsView({
               total: `₹${b.gstAmount.toLocaleString("en-IN")}`,
             });
             return (
-            <div
-              key={b.id}
-              className={`rounded-2xl bg-white border border-[#E5E7EB] ${
-                tTheme ? tTheme.borderClass : ""
-              } p-5 flex flex-col gap-4 hover:border-[#FF5800]/40 transition`}
-            >
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-lg font-mono text-xs font-bold bg-[#121214] text-[#FFAC80] px-2.5 py-0.5">
-                    {b.billNumber}
-                  </span>
-                  <span
-                    className="font-mono text-xs font-bold"
-                    style={{ color: tTheme?.hex || "#FF5800" }}
-                  >
-                    {b.propertyCode}
-                  </span>
-                  {b.isConsolidated && (
-                    <span className="rounded-full bg-purple-50 border border-purple-200 text-purple-700 px-2 py-0.5 text-[10px] font-bold">
-                      Consolidated ({b.consolidatedCaseIds?.length || 1} sites)
-                    </span>
-                  )}
-                  {matchedCase && (
-                    <CaseTrackBadge
-                      track={matchedCase.caseTrack}
-                      daysToExpiry={matchedCase.daysToExpiry}
-                    />
-                  )}
-                  <BillingStatusBadge status={b.status} />
-                </div>
+              <div
+                key={b.id}
+                className={`rounded-2xl bg-white border border-[#E5E7EB] ${tTheme ? tTheme.borderClass : ""
+                  } p-5 flex flex-col gap-4 hover:border-[#FF5800]/40 transition`}
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-lg font-mono text-xs font-bold bg-[#121214] text-[#FFAC80] px-2.5 py-0.5">
+                        {b.billNumber}
+                      </span>
+                      <span
+                        className="font-mono text-xs font-bold"
+                        style={{ color: tTheme?.hex || "#FF5800" }}
+                      >
+                        {b.propertyCode}
+                      </span>
+                      {b.isConsolidated && (
+                        <span className="rounded-full bg-purple-50 border border-purple-200 text-purple-700 px-2 py-0.5 text-[10px] font-bold">
+                          Consolidated ({b.consolidatedCaseIds?.length || 1} sites)
+                        </span>
+                      )}
+                      {matchedCase && (
+                        <CaseTrackBadge
+                          track={matchedCase.caseTrack}
+                          daysToExpiry={matchedCase.daysToExpiry}
+                        />
+                      )}
+                      <BillingStatusBadge status={b.status} />
+                    </div>
 
-                <h3 className="text-lg font-extrabold text-[#18181B]">
-                  {b.clientName}
-                </h3>
-
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#52525B]">
-                  {role !== "CLIENT" && <span>Vendor: {b.negotiatorName}</span>}
-                  {matchedCase && (
-                    <span>
-                      Portal Assigned:{" "}
+                    <h3 className="text-lg font-extrabold text-[#18181B]">
+                      {b.clientName}
+                    </h3>
+                    <div className="text-[11px] font-semibold text-[#52525B]">
+                      Issued by:{" "}
                       <strong className="text-[#18181B]">
-                        {formatDateIN(matchedCase.portalAssignedAt)}
-                      </strong>
-                    </span>
-                  )}
-                  <span>
-                    Basis:{" "}
-                    {b.rateType === "SIX_MONTH_SAVINGS_FEE"
-                      ? `Total Saving × 6 Mos (${b.rateValue}%)`
-                      : b.rateType === "ONE_MONTH_RENEWAL_FEE"
-                      ? `1-Mo Lease Renewal Fee (${b.rateValue}%)`
-                      : b.rateType === "FIXED_FEE"
-                      ? `Fixed ₹${b.rateValue}`
-                      : `${b.rateValue}% (${
-                          b.rateType === "ANNUAL_SAVINGS_PCT"
-                            ? "Annual"
-                            : "Monthly"
-                        } Savings)`}
-                  </span>
-                  <span>
-                    Revised From:{" "}
-                    <strong className="text-[#18181B]">
-                      {b.revisedRentFrom ||
-                        matchedCase?.revisedRentEffectiveDate ||
-                        "Immediate"}
-                    </strong>
-                  </span>
-                  {matchedCase && (() => {
-                    const mSave =
-                      matchedCase.savings?.monthlySavings ??
-                      Math.max(
-                        0,
-                        matchedCase.currentRent -
-                          (matchedCase.agreedRent ?? matchedCase.targetRent)
-                      );
-                    const remMos =
-                      matchedCase.savings?.remainingLeaseMonths ??
-                      matchedCase.leaseTermMonths ??
-                      36;
-                    const leaseLeftSave =
-                      matchedCase.savings?.remainingLeaseSavings ??
-                      mSave * remMos;
-                    return (
-                      <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-bold text-emerald-800">
-                        Rent ₹{matchedCase.currentRent.toLocaleString("en-IN")} → ₹
-                        {(matchedCase.agreedRent ?? matchedCase.targetRent).toLocaleString("en-IN")}
-                        {" • "}
-                        Save ₹{mSave.toLocaleString("en-IN")}/mo × {remMos}m left = ₹
-                        {leaseLeftSave.toLocaleString("en-IN")}
+                        {settings?.companyName || "S&S Enterprises"}
+                      </strong>{" "}
+                      • GSTIN:{" "}
+                      <span className="font-mono text-[#18181B]">
+                        {settings?.companyGstin || "27AFBFS3797J1ZE"}
+                      </span>{" "}
+                      •{" "}
+                      {settings?.companyAddress ||
+                        "1st Floor, C-102, Shreeji Arcade, Samel Pada, Near Raj Resort, Nallasopara West, Vasai Virar, Palghar, Maharashtra, 401203"}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#52525B]">
+                      {role !== "CLIENT" && <span>Vendor: {b.negotiatorName}</span>}
+                      {matchedCase && (
+                        <span>
+                          Portal Assigned:{" "}
+                          <strong className="text-[#18181B]">
+                            {formatDateIN(matchedCase.portalAssignedAt)}
+                          </strong>
+                        </span>
+                      )}
+                      <span>
+                        Basis:{" "}
+                        {b.rateType === "SIX_MONTH_SAVINGS_FEE"
+                          ? `Total Saving × 6 Mos (${b.rateValue}%)`
+                          : b.rateType === "ONE_MONTH_RENEWAL_FEE"
+                            ? `1-Mo Lease Renewal Fee (${b.rateValue}%)`
+                            : b.rateType === "FIXED_FEE"
+                              ? `Fixed ₹${b.rateValue}`
+                              : `${b.rateValue}% (${b.rateType === "ANNUAL_SAVINGS_PCT"
+                                ? "Annual"
+                                : "Monthly"
+                              } Savings)`}
                       </span>
-                    );
-                  })()}
-                  <span>GST: {b.gstPercent}%</span>
-                  <span className="inline-flex items-center gap-1 text-gray-500">
-                    <Clock className="w-3.5 h-3.5" />
-                    {formatDateIN(b.submittedAt)}
-                    {b.dueDate ? ` • Due ${formatDateIN(b.dueDate)}` : ""}
-                  </span>
-                </div>
-                {(b.payments && b.payments.length > 0) || (b.adjustments && b.adjustments.length > 0) ? (
-                  <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-semibold text-[#52525B]">
-                    <span className="rounded bg-emerald-50 text-emerald-700 px-2 py-0.5">
-                      Paid ₹{(b.paidAmount || 0).toLocaleString("en-IN")}
-                    </span>
-                    <span className="rounded bg-amber-50 text-amber-800 px-2 py-0.5">
-                      Outstanding ₹{balanceDue.toLocaleString("en-IN")}
-                    </span>
-                    {b.adjustments && b.adjustments.length > 0 && (
-                      <span className="rounded bg-blue-50 text-blue-700 px-2 py-0.5">
-                        {b.adjustments.length} Adjustment(s)
+                      <span>
+                        Revised From:{" "}
+                        <strong className="text-[#18181B]">
+                          {b.revisedRentFrom ||
+                            matchedCase?.revisedRentEffectiveDate ||
+                            "Immediate"}
+                        </strong>
                       </span>
-                    )}
+                      {matchedCase && (() => {
+                        const mSave =
+                          matchedCase.savings?.monthlySavings ??
+                          Math.max(
+                            0,
+                            matchedCase.currentRent -
+                            (matchedCase.agreedRent ?? matchedCase.targetRent)
+                          );
+                        const remMos =
+                          matchedCase.savings?.remainingLeaseMonths ??
+                          matchedCase.leaseTermMonths ??
+                          36;
+                        const leaseLeftSave =
+                          matchedCase.savings?.remainingLeaseSavings ??
+                          mSave * remMos;
+                        return (
+                          <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-bold text-emerald-800">
+                            Rent ₹{matchedCase.currentRent.toLocaleString("en-IN")} → ₹
+                            {(matchedCase.agreedRent ?? matchedCase.targetRent).toLocaleString("en-IN")}
+                            {" • "}
+                            Save ₹{mSave.toLocaleString("en-IN")}/mo × {remMos}m left = ₹
+                            {leaseLeftSave.toLocaleString("en-IN")}
+                          </span>
+                        );
+                      })()}
+                      <span>GST: {b.gstPercent}%</span>
+                      <span className="inline-flex items-center gap-1 text-gray-500">
+                        <Clock className="w-3.5 h-3.5" />
+                        {formatDateIN(b.submittedAt)}
+                        {b.dueDate ? ` • Due ${formatDateIN(b.dueDate)}` : ""}
+                      </span>
+                    </div>
+                    {(b.payments && b.payments.length > 0) || (b.adjustments && b.adjustments.length > 0) ? (
+                      <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-semibold text-[#52525B]">
+                        <span className="rounded bg-emerald-50 text-emerald-700 px-2 py-0.5">
+                          Paid ₹{(b.paidAmount || 0).toLocaleString("en-IN")}
+                        </span>
+                        <span className="rounded bg-amber-50 text-amber-800 px-2 py-0.5">
+                          Outstanding ₹{balanceDue.toLocaleString("en-IN")}
+                        </span>
+                        {b.adjustments && b.adjustments.length > 0 && (
+                          <span className="rounded bg-blue-50 text-blue-700 px-2 py-0.5">
+                            {b.adjustments.length} Adjustment(s)
+                          </span>
+                        )}
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
-              </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-t border-[#E5E7EB] lg:border-t-0 pt-3 lg:pt-0">
-                <div className="rounded-xl bg-[#FAFAFB] px-4 py-2.5 text-left sm:text-right border border-[#E5E7EB]">
-                  <div className="text-[11px] text-[#52525B]">
-                    Fee ₹{b.commissionAmount.toLocaleString("en-IN")} + Legal ₹
-                    {(b.legalCharges ?? b.conveyanceFee).toLocaleString("en-IN")}
-                    {(b.otherCharges || 0) > 0 ? ` + Other ₹${b.otherCharges?.toLocaleString("en-IN")}` : ""}
-                    {(b.discountAmount || 0) > 0 ? ` - Disc ₹${b.discountAmount?.toLocaleString("en-IN")}` : ""}
-                    {" "} + GST ₹{b.gstAmount.toLocaleString("en-IN")}
-                  </div>
-                  <div className="text-xl font-extrabold text-[#18181B] tabular-nums flex items-center sm:justify-end gap-0.5">
-                    <IndianRupee className="w-4 h-4 text-[#F15A24]" />
-                    {b.totalBillAmount.toLocaleString("en-IN")}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-t border-[#E5E7EB] lg:border-t-0 pt-3 lg:pt-0">
+                    <div className="rounded-xl bg-[#FAFAFB] px-4 py-2.5 text-left sm:text-right border border-[#E5E7EB]">
+                      <div className="text-[11px] text-[#52525B]">
+                        Fee ₹{b.commissionAmount.toLocaleString("en-IN")} + Legal ₹
+                        {(b.legalCharges ?? b.conveyanceFee).toLocaleString("en-IN")}
+                        {(b.otherCharges || 0) > 0 ? ` + Other ₹${b.otherCharges?.toLocaleString("en-IN")}` : ""}
+                        {(b.discountAmount || 0) > 0 ? ` - Disc ₹${b.discountAmount?.toLocaleString("en-IN")}` : ""}
+                        {" "} + GST ₹{b.gstAmount.toLocaleString("en-IN")}
+                      </div>
+                      <div className="text-xl font-extrabold text-[#18181B] tabular-nums flex items-center sm:justify-end gap-0.5">
+                        <IndianRupee className="w-4 h-4 text-[#F15A24]" />
+                        {b.totalBillAmount.toLocaleString("en-IN")}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={`/api/bills/${b.id}/pdf`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-xl px-3 py-2 text-xs font-bold bg-[#F3F4F6] border border-[#E5E7EB] hover:border-[#18181B] text-[#18181B] inline-flex items-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-[#F15A24]" />
+                        Invoice PDF
+                      </a>
+                      {!readOnly && b.status !== "PAID" && b.status !== "CANCELLED" && (
+                        <>
+                          <button
+                            onClick={() => openEditRateModal(b)}
+                            className="rounded-xl bg-white border border-[#E5E7EB] hover:border-[#F15A24] text-[#18181B] px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <Calculator className="w-3.5 h-3.5 text-[#F15A24]" />
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => {
+                              setPaymentBill(b);
+                              setPayAmount(String(balanceDue || b.totalBillAmount));
+                            }}
+                            className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            Payment
+                          </button>
+                          <button
+                            onClick={() => setAdjustBill(b)}
+                            className="rounded-xl bg-[#F4F5F7] hover:bg-[#E5E7EB] text-[#121214] px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <BadgePercent className="w-3.5 h-3.5" />
+                            Credit Note
+                          </button>
+                        </>
+                      )}
+                      {!readOnly && (b.status === "AUTO_SUBMITTED" || b.status === "DRAFT") && (
+                        <button
+                          disabled={updatingId === b.id}
+                          onClick={() => handleStatusChange(b.id, "SENT")}
+                          className="rounded-xl bg-[#18181B] hover:bg-black text-white px-3 py-2 text-xs font-bold"
+                        >
+                          Mark Sent
+                        </button>
+                      )}
+                      {!readOnly && b.status !== "PAID" && b.status !== "CANCELLED" && (
+                        <button
+                          disabled={updatingId === b.id}
+                          onClick={() => handleStatusChange(b.id, "PAID")}
+                          className="rounded-xl bg-[#059669] hover:bg-emerald-700 text-white px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Paid
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={`/api/bills/${b.id}/pdf`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-xl px-3 py-2 text-xs font-bold bg-[#F3F4F6] border border-[#E5E7EB] hover:border-[#18181B] text-[#18181B] inline-flex items-center gap-1.5"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-[#F15A24]" />
-                    Invoice PDF
-                  </a>
-                  {!readOnly && b.status !== "PAID" && b.status !== "CANCELLED" && (
-                    <>
-                      <button
-                        onClick={() => openEditRateModal(b)}
-                        className="rounded-xl bg-white border border-[#E5E7EB] hover:border-[#F15A24] text-[#18181B] px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
-                      >
-                        <Calculator className="w-3.5 h-3.5 text-[#F15A24]" />
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => {
-                          setPaymentBill(b);
-                          setPayAmount(String(balanceDue || b.totalBillAmount));
-                        }}
-                        className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
-                      >
-                        <CreditCard className="w-3.5 h-3.5" />
-                        Payment
-                      </button>
-                      <button
-                        onClick={() => setAdjustBill(b)}
-                        className="rounded-xl bg-[#F4F5F7] hover:bg-[#E5E7EB] text-[#121214] px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
-                      >
-                        <BadgePercent className="w-3.5 h-3.5" />
-                        Credit Note
-                      </button>
-                    </>
-                  )}
-                  {!readOnly && (b.status === "AUTO_SUBMITTED" || b.status === "DRAFT") && (
-                    <button
-                      disabled={updatingId === b.id}
-                      onClick={() => handleStatusChange(b.id, "SENT")}
-                      className="rounded-xl bg-[#18181B] hover:bg-black text-white px-3 py-2 text-xs font-bold"
-                    >
-                      Mark Sent
-                    </button>
-                  )}
-                  {!readOnly && b.status !== "PAID" && b.status !== "CANCELLED" && (
-                    <button
-                      disabled={updatingId === b.id}
-                      onClick={() => handleStatusChange(b.id, "PAID")}
-                      className="rounded-xl bg-[#059669] hover:bg-emerald-700 text-white px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Paid
-                    </button>
-                  )}
-                </div>
-              </div>
-              </div>
-
-              {/* Clean Blue-Header Zebra-Striped Invoice Table */}
-              <div className="overflow-x-auto rounded-xl border border-[#D1D5DB]">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-[#2563EB] text-white">
-                      <th className="py-2.5 px-4 font-semibold text-center sm:text-left">
-                        Service Description
-                      </th>
-                      <th className="py-2.5 px-3 font-semibold text-center whitespace-nowrap">
-                        Months/Qty
-                      </th>
-                      <th className="py-2.5 px-3 font-semibold text-center whitespace-nowrap">
-                        Rate
-                      </th>
-                      <th className="py-2.5 px-4 font-semibold text-center sm:text-right whitespace-nowrap">
-                        Total
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {invoiceRows.map((row, idx) => (
-                      <tr
-                        key={row.title}
-                        className={idx % 2 === 0 ? "bg-[#DADCE0]/70" : "bg-[#F5F6F8]"}
-                      >
-                        <td className="py-3 px-4 align-middle">
-                          <div className="font-semibold text-[#18181B]">
-                            {row.title}
-                          </div>
-                          <ul className="list-disc pl-5 mt-1 text-[11px] text-[#3F3F46]">
-                            <li>{row.bullet}</li>
-                          </ul>
-                        </td>
-                        <td className="py-3 px-3 text-center align-middle font-medium text-[#18181B] whitespace-nowrap">
-                          {row.qty}
-                        </td>
-                        <td className="py-3 px-3 text-center align-middle font-medium text-[#18181B] tabular-nums whitespace-nowrap">
-                          {row.rate}
-                        </td>
-                        <td className="py-3 px-4 text-center sm:text-right align-middle font-bold text-[#18181B] tabular-nums whitespace-nowrap">
-                          {row.total}
-                        </td>
+                {/* Clean Blue-Header Zebra-Striped Invoice Table */}
+                <div className="overflow-x-auto rounded-xl border border-[#D1D5DB]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#2563EB] text-white">
+                        <th className="py-2.5 px-4 font-semibold text-center sm:text-left">
+                          Service Description
+                        </th>
+                        <th className="py-2.5 px-3 font-semibold text-center whitespace-nowrap">
+                          Months/Qty
+                        </th>
+                        <th className="py-2.5 px-3 font-semibold text-center whitespace-nowrap">
+                          Rate
+                        </th>
+                        <th className="py-2.5 px-4 font-semibold text-center sm:text-right whitespace-nowrap">
+                          Total
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {invoiceRows.map((row, idx) => (
+                        <tr
+                          key={row.title}
+                          className={idx % 2 === 0 ? "bg-[#DADCE0]/70" : "bg-[#F5F6F8]"}
+                        >
+                          <td className="py-3 px-4 align-middle">
+                            <div className="font-semibold text-[#18181B]">
+                              {row.title}
+                            </div>
+                            <ul className="list-disc pl-5 mt-1 text-[11px] text-[#3F3F46]">
+                              <li>{row.bullet}</li>
+                            </ul>
+                          </td>
+                          <td className="py-3 px-3 text-center align-middle font-medium text-[#18181B] whitespace-nowrap">
+                            {row.qty}
+                          </td>
+                          <td className="py-3 px-3 text-center align-middle font-medium text-[#18181B] tabular-nums whitespace-nowrap">
+                            {row.rate}
+                          </td>
+                          <td className="py-3 px-4 text-center sm:text-right align-middle font-bold text-[#18181B] tabular-nums whitespace-nowrap">
+                            {row.total}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
-          );
+            );
           })
         )}
       </div>
@@ -1022,8 +1032,8 @@ export function AccountsBillsView({
                   {consolidateOpen
                     ? `Consolidated Invoice (${consolidateIds.length} Sites)`
                     : creatingForCase
-                    ? `Make Invoice — ${creatingForCase.propertyCode}`
-                    : `Edit Invoice — ${editingBill?.billNumber}`}
+                      ? `Make Invoice — ${creatingForCase.propertyCode}`
+                      : `Edit Invoice — ${editingBill?.billNumber}`}
                 </h3>
               </div>
               <button

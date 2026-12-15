@@ -357,9 +357,9 @@ model AppSettings {
   followUpReminderDays        Int      @default(3)
   slaDiscussionHours          Int      @default(48)
   slaCloseDays                Int      @default(8)
-  companyName                 String   @default("Rental Portal Advisory Services")
-  companyGstin                String   @default("27AAACR1234F1Z5")
-  companyAddress              String   @default("Commercial Lease Desk, Mumbai, Maharashtra 400097")
+  companyName                 String   @default("S&S Enterprises")
+  companyGstin                String   @default("27AFBFS3797J1ZE")
+  companyAddress              String   @default("1st Floor, C-102, Shreeji Arcade, Samel Pada, Near Raj Resort, Nallasopara West, Vasai Virar, Palghar, Maharashtra, 401203")
   bankDetails                 String   @default("ICICI BANK - MALAD WEST | A/C: 195905005170 | IFSC: ICIC0001959")
   updatedBy                   String   @default("System")
   updatedAt                   DateTime @updatedAt

@@ -251,9 +251,17 @@ export async function generateContractPdf(
   return doc.save();
 }
 
+export interface BillIssuerDetails {
+  companyName?: string;
+  companyGstin?: string;
+  companyAddress?: string;
+  bankDetails?: string;
+}
+
 export async function generateBillPdf(
   bill: AutoBill,
-  c?: NegotiationCase
+  c?: NegotiationCase,
+  issuer?: BillIssuerDetails
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const page = doc.addPage([595.28, 841.89]);
@@ -274,11 +282,17 @@ export async function generateBillPdf(
     borderWidth: 1,
   });
 
-  let y = height - 56;
-  page.drawText("RENTAL PORTAL LEASE ADVISORY SERVICES", {
+  const compName = (issuer?.companyName || "S&S Enterprises").toUpperCase();
+  const compGstin = issuer?.companyGstin || "27AFBFS3797J1ZE";
+  const compAddr =
+    issuer?.companyAddress ||
+    "1st Floor, C-102, Shreeji Arcade, Samel Pada, Near Raj Resort, Nallasopara West, Vasai Virar, Palghar, Maharashtra, 401203";
+
+  let y = height - 54;
+  page.drawText(sanitizePdfText(compName), {
     x: margin + 12,
     y,
-    size: 11.5,
+    size: 13.5,
     font: fontBold,
     color: INK,
   });
@@ -289,22 +303,27 @@ export async function generateBillPdf(
     font: fontBold,
     color: ORANGE,
   });
-  y -= 14;
-  page.drawText("Commercial Lease Rent Reduction & Legal Documentation Desk", {
-    x: margin + 12,
-    y,
-    size: 8,
-    font: fontRegular,
-    color: GRAPHITE,
-  });
-  y -= 11;
-  page.drawText("Mumbai, Maharashtra 400097, India | GSTIN: On Registered Tax Record", {
-    x: margin + 12,
-    y,
-    size: 8,
-    font: fontRegular,
-    color: GRAPHITE,
-  });
+  y -= 13;
+  page.drawText(
+    sanitizePdfText(`Partnership • Rental Portal Owner & Lease Desk | GSTIN: ${compGstin}`),
+    {
+      x: margin + 12,
+      y,
+      size: 8,
+      font: fontBold,
+      color: GRAPHITE,
+    }
+  );
+  for (const addrLine of wrapTextLines(compAddr, 74).slice(0, 2)) {
+    y -= 10.5;
+    page.drawText(addrLine, {
+      x: margin + 12,
+      y,
+      size: 7.7,
+      font: fontRegular,
+      color: GRAPHITE,
+    });
+  }
 
   y -= 12;
   page.drawLine({
@@ -360,7 +379,7 @@ export async function generateBillPdf(
   const billClientTitle = c?.clientAccount?.name || bill.clientName;
   const billAddrLines = wrapTextLines(
     c?.clientAccount?.registeredAddress ||
-      `${c?.propertyAddress || "-"} ${c?.city || ""} ${c?.state || ""} ${c?.pincode || ""}`,
+    `${c?.propertyAddress || "-"} ${c?.city || ""} ${c?.state || ""} ${c?.pincode || ""}`,
     42
   ).slice(0, 3);
   const shipAddrLines = wrapTextLines(
@@ -471,34 +490,34 @@ export async function generateBillPdf(
     rate: string;
     total: string;
   }[] = [
-    {
-      title: feeTitle,
-      bullet: feeBullet,
-      qty:
-        bill.rateType === "SIX_MONTH_SAVINGS_FEE"
-          ? "6 months"
-          : bill.isConsolidated
+      {
+        title: feeTitle,
+        bullet: feeBullet,
+        qty:
+          bill.rateType === "SIX_MONTH_SAVINGS_FEE"
+            ? "6 months"
+            : bill.isConsolidated
+              ? `${bill.consolidatedCaseIds?.length || 1} sites`
+              : "1 site",
+        rate:
+          bill.rateType === "SIX_MONTH_SAVINGS_FEE"
+            ? `${formatINR(bill.monthlySavings)}/mo`
+            : bill.rateType === "ANNUAL_SAVINGS_PCT"
+              ? `${bill.rateValue}%/yr`
+              : `${formatINR(bill.commissionAmount)}`,
+        total: formatINR(bill.commissionAmount),
+      },
+      {
+        title: "Legal & Documentation Charges",
+        bullet:
+          "Lease addendum / renewal drafting, compliance & portal execution",
+        qty: bill.isConsolidated
           ? `${bill.consolidatedCaseIds?.length || 1} sites`
           : "1 site",
-      rate:
-        bill.rateType === "SIX_MONTH_SAVINGS_FEE"
-          ? `${formatINR(bill.monthlySavings)}/mo`
-          : bill.rateType === "ANNUAL_SAVINGS_PCT"
-          ? `${bill.rateValue}%/yr`
-          : `${formatINR(bill.commissionAmount)}`,
-      total: formatINR(bill.commissionAmount),
-    },
-    {
-      title: "Legal & Documentation Charges",
-      bullet:
-        "Lease addendum / renewal drafting, compliance & portal execution",
-      qty: bill.isConsolidated
-        ? `${bill.consolidatedCaseIds?.length || 1} sites`
-        : "1 site",
-      rate: `${formatINR(1800)}/site`,
-      total: formatINR(legalFee),
-    },
-  ];
+        rate: `${formatINR(1800)}/site`,
+        total: formatINR(legalFee),
+      },
+    ];
 
   if (otherCharges > 0) {
     tableItems.push({
@@ -658,8 +677,18 @@ export async function generateBillPdf(
   page.drawText(sanitizePdfText(`2. Revised rent applicability verified effective from: ${revFrom}.`), { x: margin + 10, y: totBottom - 39, size: 7.5, font: fontRegular, color: GRAPHITE });
 
   page.drawRectangle({ x: width - margin - 145, y: 66, width: 132, height: 46, borderColor: BORDER, borderWidth: 0.8 });
+  page.drawText(sanitizePdfText(`For ${issuer?.companyName || "S&S Enterprises"}`).slice(0, 22), {
+    x: width - margin - 136,
+    y: 98,
+    size: 7.6,
+    font: fontBold,
+    color: GRAPHITE,
+  });
   page.drawText("Authorized Signature", { x: width - margin - 126, y: 74, size: 8, font: fontBold, color: INK });
-  page.drawText("Generated electronically by Rental Portal Billing Desk.", { x: margin, y: 28, size: 7.5, font: fontRegular, color: GRAPHITE });
+  page.drawText(
+    sanitizePdfText(`Generated electronically by ${issuer?.companyName || "S&S Enterprises"} (GSTIN: ${compGstin}).`),
+    { x: margin, y: 28, size: 7.5, font: fontRegular, color: GRAPHITE }
+  );
 
   return doc.save();
 }
@@ -708,10 +737,10 @@ export async function generateLegalAgreementPdf(
     resolvedType === "LEASE_RENEWAL_AGREEMENT"
       ? "COMMERCIAL LEASE RENEWAL AGREEMENT & ADDENDUM"
       : resolvedType === "LEAVE_AND_LICENSE_AGREEMENT"
-      ? "COMMERCIAL LEAVE & LICENSE AGREEMENT"
-      : resolvedType === "SUPPLEMENTAL_LEASE_AMENDMENT"
-      ? "SUPPLEMENTAL LEASE & RENT AMENDMENT DEED"
-      : "COMMERCIAL RENT REDUCTION ADDENDUM DEED";
+        ? "COMMERCIAL LEAVE & LICENSE AGREEMENT"
+        : resolvedType === "SUPPLEMENTAL_LEASE_AMENDMENT"
+          ? "SUPPLEMENTAL LEASE & RENT AMENDMENT DEED"
+          : "COMMERCIAL RENT REDUCTION ADDENDUM DEED";
 
   let y: number;
 
@@ -735,8 +764,7 @@ export async function generateLegalAgreementPdf(
     y -= 14;
     page.drawText(
       sanitizePdfText(
-        `Ref: ${c.propertyCode} | Track: ${
-          c.caseTrack === "LEASE_RENEWAL" ? "Lease Renewal" : "Rent Negotiation"
+        `Ref: ${c.propertyCode} | Track: ${c.caseTrack === "LEASE_RENEWAL" ? "Lease Renewal" : "Rent Negotiation"
         } | Governing Law: Transfer of Property Act, 1882 / Registration Act, 1908`
       ),
       {
@@ -912,8 +940,8 @@ export async function generateLegalAgreementPdf(
   page.drawText(
     sanitizePdfText(
       c.clientAccount?.authorizedPerson ||
-        c.clientAccount?.name ||
-        "Authorized Corporate Signatory"
+      c.clientAccount?.name ||
+      "Authorized Corporate Signatory"
     ),
     { x: 312, y, size: 9.2, font: fontBold, color: INK }
   );
@@ -1154,8 +1182,8 @@ export async function generatePortfolioSummaryPdf(params: {
       ? isApp
         ? "Approved"
         : isRej
-        ? "Rejected"
-        : "Under Discussion"
+          ? "Rejected"
+          : "Under Discussion"
       : c.stage.replace(/_/g, " ");
     const rev = isApp ? c.agreedRent ?? c.currentRent : c.proposedRent ?? c.targetRent;
     const saveMo = Math.max(0, c.currentRent - rev);
@@ -1163,8 +1191,8 @@ export async function generatePortfolioSummaryPdf(params: {
     const feedback = isRej
       ? c.declineReason || c.description || "Landlord Not Ready"
       : c.agreementStatus !== "NONE"
-      ? `Doc: ${DOCUMENT_STATUS_LABELS[c.agreementStatus] || c.agreementStatus}`
-      : c.description || "-";
+        ? `Doc: ${DOCUMENT_STATUS_LABELS[c.agreementStatus] || c.agreementStatus}`
+        : c.description || "-";
 
     page.drawText(sanitizePdfText(`${c.propertyCode} - ${c.clientName}`).slice(0, 26), { x: 40, y, size: 7.8, font: fontBold, color: INK });
     page.drawText(
