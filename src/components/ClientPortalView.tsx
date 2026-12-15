@@ -1121,22 +1121,18 @@ export function ClientPortalView({
 
             <div className="xl:col-span-5">
               {(() => {
-                const totalLeaseSaving =
-                  metrics.actualRemainingLeaseSaving +
-                  metrics.projectedRemainingLeaseSaving;
+                const actualTotal = metrics.actualRemainingLeaseSaving;
                 const centerFormatted =
-                  totalLeaseSaving >= 100000
-                    ? `₹${(totalLeaseSaving / 100000).toFixed(2).replace(/\.00$/, "")}L`
-                    : totalLeaseSaving >= 1000
-                    ? `₹${Math.round(totalLeaseSaving / 1000)}k`
-                    : `₹${totalLeaseSaving.toLocaleString("en-IN")}`;
+                  actualTotal >= 10000000
+                    ? `₹${(actualTotal / 10000000).toFixed(2).replace(/\.00$/, "")}Cr`
+                    : `₹${actualTotal.toLocaleString("en-IN")}`;
                 return (
                   <StageDonutChart
-                    title="Total Savings Mix (Full Lease-Left)"
-                    subtitle={`Actual ₹${metrics.actualRemainingLeaseSaving.toLocaleString("en-IN")} + Projected ₹${metrics.projectedRemainingLeaseSaving.toLocaleString("en-IN")}`}
-                    badgeText="Total Savings"
+                    title="Actual Negotiated Savings Mix"
+                    subtitle={`Actual ₹${metrics.actualRemainingLeaseSaving.toLocaleString("en-IN")} + Projected ₹${metrics.projectedRemainingLeaseSaving.toLocaleString("en-IN")} (Lease-Left)`}
+                    badgeText="Total Actual Saving"
                     centerValue={centerFormatted}
-                    centerLabel="Total Saving"
+                    centerLabel="Actual Saving"
                     segments={[
                       {
                         label: "Actual Negotiated Saving",

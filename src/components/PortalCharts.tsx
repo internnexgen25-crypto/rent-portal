@@ -582,7 +582,7 @@ export function StageDonutChart({
     : undefined;
 
   return (
-    <div className="h-full rounded-2xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col justify-between portal-card-hover">
+    <div className="h-full rounded-2xl bg-white border border-[#E5E7EB] shadow-[0_1px_3px_rgba(18,18,20,0.04)] p-5 flex flex-col portal-card-hover">
       <div className="flex items-start justify-between gap-2 mb-4">
         <div>
           <h3 className="text-sm font-extrabold text-[#121214]">{title}</h3>
@@ -597,8 +597,8 @@ export function StageDonutChart({
         )}
       </div>
 
-      <div className="flex flex-col sm:flex-row items-center gap-6">
-        <div className="relative w-36 h-36 shrink-0 flex items-center justify-center animate-donut-pop">
+      <div className="flex-1 flex flex-col sm:flex-row items-center justify-center gap-6">
+        <div className="relative w-40 h-40 shrink-0 flex items-center justify-center animate-donut-pop">
           <svg
             viewBox="0 0 140 140"
             className="w-full h-full -rotate-90"
@@ -643,13 +643,13 @@ export function StageDonutChart({
                 );
               })}
           </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
-            <span className="text-lg font-extrabold text-[#121214] tabular-nums leading-none">
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
+            <span className="text-[15px] font-extrabold text-[#121214] tabular-nums leading-tight">
               {hoveredSeg && total > 0
                 ? `${Math.round((hoveredSeg.value / total) * 100)}%`
                 : centerValue}
             </span>
-            <span className="text-[10px] font-semibold text-[#424242] mt-1 leading-tight line-clamp-2">
+            <span className="text-[10px] font-semibold text-[#424242] mt-1 leading-tight line-clamp-2 max-w-[96px]">
               {hoveredSeg ? hoveredSeg.label : centerLabel}
             </span>
           </div>
