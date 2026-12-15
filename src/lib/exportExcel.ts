@@ -1,5 +1,9 @@
 import { AutoBill, NegotiationCase, PublicUser, UserRole } from "@/types/portal";
 import { DOCUMENT_STATUS_LABELS, BILLING_STATUS_LABELS } from "@/lib/constants";
+import {
+  enhanceWorkbookWithStylesAndCharts,
+  SheetStylePlan,
+} from "@/lib/excelZipStyler";
 
 export type ReportPreset =
   | "ALL_WORKBOOK"
@@ -36,54 +40,137 @@ function mapStageLabel(stage: NegotiationCase["stage"], isClient: boolean): stri
   return stage.replace(/_/g, " ");
 }
 
-function applySheetFormatting(
-  XLSX: typeof import("xlsx"),
-  rows: Record<string, string | number>[],
-  currencyCols: string[] = []
-) {
+function colLetter(idx: number): string {
+  let s = "";
+  let n = idx + 1;
+  while (n > 0) {
+    const r = (n - 1) % 26;
+    s = String.fromCharCode(65 + r) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
+
+const CURRENCY_COLS = new Set([
+  "Existing Monthly Rent",
+  "Proposed Monthly Rent",
+  "Revised Monthly Rent",
+  "Revised / Target Rent",
+  "Monthly Saving",
+  "Monthly Savings",
+  "Projected Monthly Savings",
+  "Annual Savings",
+  "36-Mo Lease Savings",
+  "Realized Savings To Date",
+  "1-Mo Existing Rent",
+  "1-Mo Revised Rent",
+  "36-Mo Existing Rent",
+  "36-Mo Revised Rent",
+  "Projected 36-Mo Savings",
+  "6-Mo Saving Fee",
+  "Legal & Doc Charges",
+  "GST Amount",
+  "Total Invoice",
+  "Paid Amount",
+  "Outstanding Balance",
+  "Monthly Savings Secured",
+  "Previous Rent",
+  "Renewed Rent",
+]);
+
+function createBrandedTableSheet(params: {
+  XLSX: typeof import("xlsx");
+  sheetIndex: number;
+  title: string;
+  subtitle: string;
+  rows: Record<string, string | number>[];
+  hasTotalsRow?: boolean;
+}) {
+  const { XLSX, sheetIndex, title, subtitle, rows, hasTotalsRow = false } = params;
   const safeRows = rows.length > 0 ? rows : [{ Info: "No matching records in this view" }];
-  const ws = XLSX.utils.json_to_sheet(safeRows);
   const keys = Object.keys(safeRows[0]);
+  const colCount = Math.max(4, keys.length);
+
+  // Build AOA with Row 1 Title, Row 2 Subtitle, Row 3 Column Headers, Row 4+ Data
+  const aoa: (string | number)[][] = [
+    [title, ...Array(colCount - 1).fill("")],
+    [subtitle, ...Array(colCount - 1).fill("")],
+    keys,
+    ...safeRows.map((r) => keys.map((k) => r[k] ?? "")),
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!merges"] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: colCount - 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: colCount - 1 } },
+  ];
 
   ws["!cols"] = keys.map((k) => {
     const maxLen = Math.max(
       k.length,
       ...safeRows.map((r) => String(r[k] ?? "").length)
     );
-    return { wch: Math.min(40, Math.max(14, maxLen + 3)) };
+    return { wch: Math.min(40, Math.max(15, maxLen + 4)) };
   });
 
-  // Freeze top header row and enable autofilter
-  const rangeRef = ws["!ref"];
-  if (rangeRef) {
-    ws["!autofilter"] = { ref: rangeRef };
-    ws["!views"] = [{ state: "frozen", ySplit: 1 }];
-    const range = XLSX.utils.decode_range(rangeRef);
-    for (let C = range.s.c; C <= range.e.c; C++) {
-      const colName = keys[C];
-      if (!currencyCols.includes(colName)) continue;
-      for (let R = 1; R <= range.e.r; R++) {
-        const cellAddr = XLSX.utils.encode_cell({ c: C, r: R });
-        const cell = ws[cellAddr];
-        if (cell && typeof cell.v === "number") {
-          cell.t = "n";
-          cell.z = '"₹"#,##0';
+  // Freeze top 3 rows (Banner + Subtitle + Header) & add AutoFilter on header row 3
+  ws["!views"] = [{ state: "frozen", ySplit: 3 }];
+  const lastRowNum = 3 + safeRows.length;
+  const lastHeaderCol = colLetter(keys.length - 1);
+  ws["!autofilter"] = { ref: `A3:${lastHeaderCol}${lastRowNum}` };
+
+  const currencyCols = new Set<string>();
+  const cellOverrides = new Map<string, number>();
+
+  keys.forEach((k, cIdx) => {
+    const cl = colLetter(cIdx);
+    if (CURRENCY_COLS.has(k)) currencyCols.add(cl);
+
+    safeRows.forEach((r, rowOffset) => {
+      const excelRow = 4 + rowOffset;
+      const coord = `${cl}${excelRow}`;
+      const valStr = String(r[k] ?? "").toLowerCase();
+
+      if (k === "Status" || k === "Document Status") {
+        if (valStr.includes("approved") || valStr.includes("executed") || valStr === "paid") {
+          cellOverrides.set(coord, 10);
+        } else if (valStr.includes("rejected") || valStr.includes("cancelled") || valStr.includes("overdue")) {
+          cellOverrides.set(coord, 12);
+        } else if (valStr && valStr !== "—") {
+          cellOverrides.set(coord, 11);
+        }
+      } else if (k === "Track") {
+        if (valStr.includes("renewal")) {
+          cellOverrides.set(coord, 13);
+        } else if (valStr.includes("negotiation")) {
+          cellOverrides.set(coord, 2);
         }
       }
-    }
-  }
-  return ws;
+    });
+  });
+
+  const totalsRows = hasTotalsRow && safeRows.length > 1 ? [lastRowNum] : [];
+
+  const plan: SheetStylePlan = {
+    sheetIndex,
+    bannerRows: [1, 2],
+    headerRows: [3],
+    totalsRows,
+    currencyCols,
+    cellOverrides,
+  };
+
+  return { ws, plan };
 }
 
-export async function exportPortfolioExcel(params: {
+export async function buildPortfolioExcelBytes(params: {
   cases: NegotiationCase[];
   role: UserRole;
   bills?: AutoBill[];
   vendors?: PublicUser[];
   preset?: ReportPreset;
   ownerName?: string;
-  fileName?: string;
-}): Promise<void> {
+}): Promise<Uint8Array> {
   const {
     cases,
     role,
@@ -91,12 +178,152 @@ export async function exportPortfolioExcel(params: {
     vendors = [],
     preset = "ALL_WORKBOOK",
     ownerName = "Rental Portal",
-    fileName,
   } = params;
   const XLSX = await import("xlsx");
   const isClient = role === "CLIENT";
   const billByCaseId = new Map(bills.map((b) => [b.caseId, b]));
+  const generatedStr = fmtDmy(new Date().toISOString());
 
+  const underDiscussion = cases.filter(
+    (c) => c.stage !== "APPROVED" && c.stage !== "REJECTED"
+  );
+  const approved = cases.filter((c) => c.stage === "APPROVED");
+  const rejected = cases.filter((c) => c.stage === "REJECTED");
+  const renewals = cases.filter(
+    (c) => c.caseTrack === "LEASE_RENEWAL" || (c.renewals && c.renewals.length > 0)
+  );
+  const upcomingExpiry = cases
+    .filter((c) => typeof c.daysToExpiry === "number" && c.daysToExpiry <= 180)
+    .sort((a, b) => (a.daysToExpiry ?? 999) - (b.daysToExpiry ?? 999));
+
+  const sumActualMo = approved.reduce((acc, c) => acc + (c.savings?.monthlySavings ?? 0), 0);
+  const sumProjMo = underDiscussion.reduce(
+    (acc, c) => acc + (c.savings?.projectedMonthlySavings ?? 0),
+    0
+  );
+  const sumRealized = approved.reduce((acc, c) => acc + (c.savings?.realizedSavingsToDate ?? 0), 0);
+  const sumBilledTotal = bills
+    .filter((b) => b.status !== "CANCELLED")
+    .reduce((acc, b) => acc + b.totalBillAmount, 0);
+  const sumPaidTotal = bills.reduce((acc, b) => acc + (b.paidAmount ?? 0), 0);
+
+  const wb = XLSX.utils.book_new();
+  const sheetPlans: SheetStylePlan[] = [];
+
+  // ==================== SHEET 1: EXECUTIVE SUMMARY + NATIVE CHARTS ====================
+  const kpiRows: { section: string; metric: string; val: number; isInr: boolean; note: string }[] = [
+    { section: "Portfolio", metric: "Total Portfolio Sites", val: cases.length, isInr: false, note: "Active sites in portal" },
+    { section: "Status Split", metric: "Under Discussion Sites", val: underDiscussion.length, isInr: false, note: "Negotiation / renewal active" },
+    { section: "Status Split", metric: "Approved Sites", val: approved.length, isInr: false, note: "Confirmed rent/terms" },
+    { section: "Status Split", metric: "Rejected Sites", val: rejected.length, isInr: false, note: "Landlord feedback logged" },
+    { section: "Renewals", metric: "Lease Renewal Sites", val: renewals.length, isInr: false, note: `${upcomingExpiry.length} expiring within 180d` },
+    { section: "Savings", metric: "Approved Monthly Savings", val: sumActualMo, isInr: true, note: "Verified monthly cut" },
+    { section: "Savings", metric: "Approved Annual Savings", val: sumActualMo * 12, isInr: true, note: "12-month annualized" },
+    { section: "Savings", metric: "36-Month Negotiated Savings", val: sumActualMo * 36, isInr: true, note: "36 × 1 month saving" },
+    { section: "Projected", metric: "Projected Monthly Savings", val: sumProjMo, isInr: true, note: "Under discussion targets" },
+    { section: "Projected", metric: "Projected 36-Month Savings", val: sumProjMo * 36, isInr: true, note: "36-mo potential" },
+    { section: "Realized", metric: "Realized Savings To Date", val: sumRealized, isInr: true, note: "Effective-date prorated" },
+    { section: "Billing", metric: "6-Month Settlement Basis (×6)", val: sumActualMo * 6, isInr: true, note: "Service fee formula" },
+    { section: "Billing", metric: "Total Billed Amount (incl. GST)", val: sumBilledTotal, isInr: true, note: `${bills.length} invoice(s)` },
+    { section: "Billing", metric: "Collected / Paid Amount", val: sumPaidTotal, isInr: true, note: "Payments received" },
+    { section: "Billing", metric: "Outstanding Balance", val: Math.max(0, sumBilledTotal - sumPaidTotal), isInr: true, note: "Balance due" },
+  ];
+
+  // Build Sheet 1 AOA layout carefully matching Chart coordinates!
+  // Rows 1..2: Title & Subtitle Banners (A1:D1, A2:D2)
+  // Row 3: Blank spacer
+  // Row 4: KPI Header (A4:D4), Rows 5..19: 15 KPI metrics
+  // Row 20: Status Chart Table Header ("Stage", "Sites")
+  // Rows 21..23: Under Discussion, Approved, Rejected -> Chart 1 Doughnut ($A$21:$B$23)
+  // Row 25: Store Chart Section Title
+  // Row 26: Store Chart Header ("Site Code", "Existing Monthly Rent", "Revised / Target Rent", "Monthly Saving")
+  // Rows 27..: Store rows -> Chart 2 & Chart 3
+  const execAoa: (string | number)[][] = [
+    ["RENTAL PORTAL — EXECUTIVE PORTFOLIO & SAVINGS REPORT", "", "", ""],
+    [`Client / Portal: ${ownerName}  |  View: ${role}  |  Generated: ${generatedStr}`, "", "", ""],
+    [],
+    ["Category", "Executive Metric", "Value / Amount", "Notes"],
+    ...kpiRows.map((k) => [k.section, k.metric, k.val, k.note]),
+    ["Portfolio Status", "Site Count", "Status Share", "Chart 1 Source"],
+    ["Under Discussion", underDiscussion.length, cases.length ? `${Math.round((underDiscussion.length / cases.length) * 100)}%` : "0%", "Amber"],
+    ["Approved", approved.length, cases.length ? `${Math.round((approved.length / cases.length) * 100)}%` : "0%", "Green"],
+    ["Rejected", rejected.length, cases.length ? `${Math.round((rejected.length / cases.length) * 100)}%` : "0%", "Red"],
+    [],
+    ["STORE RENT & SAVINGS CHART COMPARISON (TOP STORES)", "", "", ""],
+    ["Site ID", "Existing Monthly Rent", "Revised / Target Rent", "Monthly Saving"],
+  ];
+
+  const chartSites = cases.slice(0, 14);
+  if (chartSites.length === 0) {
+    execAoa.push(["NO-SITES", 0, 0, 0]);
+  } else {
+    for (const c of chartSites) {
+      const rev =
+        c.stage === "APPROVED"
+          ? c.agreedRent ?? c.currentRent
+          : c.proposedRent ?? c.targetRent;
+      const sav =
+        c.stage === "APPROVED"
+          ? Math.max(0, c.currentRent - rev)
+          : Math.max(0, c.currentRent - rev);
+      execAoa.push([c.propertyCode, c.currentRent, rev, sav]);
+    }
+  }
+
+  const siteChartStartRow = 27;
+  const siteChartEndRow = 26 + Math.max(1, chartSites.length);
+
+  const execWs = XLSX.utils.aoa_to_sheet(execAoa);
+  execWs["!merges"] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 12 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 12 } },
+    { s: { r: 24, c: 0 }, e: { r: 24, c: 3 } },
+  ];
+  execWs["!cols"] = [
+    { wch: 24 },
+    { wch: 36 },
+    { wch: 22 },
+    { wch: 28 },
+    { wch: 4 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+  ];
+  execWs["!views"] = [{ state: "frozen", ySplit: 2 }];
+
+  const execOverrides = new Map<string, number>();
+  kpiRows.forEach((k, idx) => {
+    const rNum = 5 + idx;
+    execOverrides.set(`B${rNum}`, 15);
+    execOverrides.set(`C${rNum}`, k.isInr ? (rNum % 2 === 0 ? 7 : 6) : rNum % 2 === 0 ? 5 : 4);
+  });
+  execOverrides.set("A21", 11);
+  execOverrides.set("A22", 10);
+  execOverrides.set("A23", 12);
+
+  for (let r = siteChartStartRow; r <= siteChartEndRow; r++) {
+    const z = r % 2 === 0;
+    execOverrides.set(`B${r}`, z ? 7 : 6);
+    execOverrides.set(`C${r}`, z ? 7 : 6);
+    execOverrides.set(`D${r}`, z ? 7 : 6);
+  }
+
+  XLSX.utils.book_append_sheet(wb, execWs, "Executive Summary");
+  sheetPlans.push({
+    sheetIndex: 1,
+    bannerRows: [1, 2, 25],
+    headerRows: [4, 20, 26],
+    totalsRows: [],
+    currencyCols: new Set(),
+    cellOverrides: execOverrides,
+  });
+
+  // ==================== SHEETS 2..10 HELPER ====================
   const buildSiteRow = (c: NegotiationCase): Record<string, string | number> => {
     const isApproved = c.stage === "APPROVED";
     const isRejected = c.stage === "REJECTED";
@@ -115,7 +342,7 @@ export async function exportPortfolioExcel(params: {
       Status: mapStageLabel(c.stage, isClient),
       "Rental Portal Assigned Date": fmtDmy(c.portalAssignedAt || c.createdAt),
       ...(isClient
-        ? { "Desk Assigned Date": fmtDmy(c.vendorAssignedAt) }
+        ? {}
         : {
             "Client Company": c.clientAccount?.name || "Admin Direct",
             "Assigned Vendor": c.assignedNegotiator,
@@ -154,84 +381,33 @@ export async function exportPortfolioExcel(params: {
     return row;
   };
 
-  const currencyCols = [
-    "Existing Monthly Rent",
-    "Proposed Monthly Rent",
-    "Revised Monthly Rent",
-    "Monthly Savings",
-    "Projected Monthly Savings",
-    "Annual Savings",
-    "36-Mo Lease Savings",
-    "Realized Savings To Date",
-    "1-Mo Existing Rent",
-    "1-Mo Revised Rent",
-    "36-Mo Existing Rent",
-    "36-Mo Revised Rent",
-    "Projected 36-Mo Savings",
-    "6-Mo Saving Fee",
-    "Legal & Doc Charges",
-    "GST Amount",
-    "Total Invoice",
-    "Paid Amount",
-    "Outstanding Balance",
-    "Monthly Savings Secured",
-    "Previous Rent",
-    "Renewed Rent",
-  ];
+  let nextSheetIndex = 2;
+  const appendBrandedSheet = (
+    name: string,
+    title: string,
+    rows: Record<string, string | number>[],
+    hasTotalsRow = false
+  ) => {
+    const built = createBrandedTableSheet({
+      XLSX,
+      sheetIndex: nextSheetIndex,
+      title,
+      subtitle: `${ownerName}  |  Generated: ${generatedStr}  |  Records: ${
+        hasTotalsRow && rows.length > 0 ? rows.length - 1 : rows.length
+      }`,
+      rows,
+      hasTotalsRow,
+    });
+    XLSX.utils.book_append_sheet(wb, built.ws, name);
+    sheetPlans.push(built.plan);
+    nextSheetIndex += 1;
+  };
 
-  const wb = XLSX.utils.book_new();
-
-  // Filter pools
-  const underDiscussion = cases.filter(
-    (c) => c.stage !== "APPROVED" && c.stage !== "REJECTED"
-  );
-  const approved = cases.filter((c) => c.stage === "APPROVED");
-  const rejected = cases.filter((c) => c.stage === "REJECTED");
-  const renewals = cases.filter(
-    (c) => c.caseTrack === "LEASE_RENEWAL" || (c.renewals && c.renewals.length > 0)
-  );
-  const upcomingExpiry = cases
-    .filter((c) => typeof c.daysToExpiry === "number" && c.daysToExpiry <= 180)
-    .sort((a, b) => (a.daysToExpiry ?? 999) - (b.daysToExpiry ?? 999));
-
-  const sumActualMo = approved.reduce((acc, c) => acc + (c.savings?.monthlySavings ?? 0), 0);
-  const sumProjMo = underDiscussion.reduce(
-    (acc, c) => acc + (c.savings?.projectedMonthlySavings ?? 0),
-    0
-  );
-  const sumRealized = approved.reduce((acc, c) => acc + (c.savings?.realizedSavingsToDate ?? 0), 0);
-  const sumBilledTotal = bills.reduce((acc, b) => acc + b.totalBillAmount, 0);
-  const sumPaidTotal = bills.reduce((acc, b) => acc + (b.paidAmount ?? 0), 0);
-
-  // Sheet 1: Executive Summary
-  const execRows: Record<string, string | number>[] = [
-    { Section: "Organization / Portal", Metric: ownerName, Amount_Or_Count: fmtDmy(new Date().toISOString()) },
-    { Section: "Portfolio Totals", Metric: "Total Portfolio Sites", Amount_Or_Count: cases.length },
-    { Section: "Status Split", Metric: "Under Discussion Sites", Amount_Or_Count: underDiscussion.length },
-    { Section: "Status Split", Metric: "Approved Sites", Amount_Or_Count: approved.length },
-    { Section: "Status Split", Metric: "Rejected Sites", Amount_Or_Count: rejected.length },
-    { Section: "Renewals & Docs", Metric: "Lease Renewal Sites", Amount_Or_Count: renewals.length },
-    { Section: "Renewals & Docs", Metric: "Upcoming Expiries (<=180d)", Amount_Or_Count: upcomingExpiry.length },
-    { Section: "Savings (INR)", Metric: "Approved Monthly Savings (INR)", Amount_Or_Count: sumActualMo },
-    { Section: "Savings (INR)", Metric: "Approved Annual Savings (INR)", Amount_Or_Count: sumActualMo * 12 },
-    { Section: "Savings (INR)", Metric: "36-Month Negotiated Savings (INR)", Amount_Or_Count: sumActualMo * 36 },
-    { Section: "Savings (INR)", Metric: "Projected Monthly Savings (Under Discussion)", Amount_Or_Count: sumProjMo },
-    { Section: "Savings (INR)", Metric: "Projected 36-Month Savings", Amount_Or_Count: sumProjMo * 36 },
-    { Section: "Savings (INR)", Metric: "Realized Savings To Date (Effective Date)", Amount_Or_Count: sumRealized },
-    { Section: "Billing (INR)", Metric: "6-Month Settlement Basis (Actual x 6)", Amount_Or_Count: sumActualMo * 6 },
-    { Section: "Billing (INR)", Metric: "Total Billed Amount (incl. GST)", Amount_Or_Count: sumBilledTotal },
-    { Section: "Billing (INR)", Metric: "Total Paid Amount", Amount_Or_Count: sumPaidTotal },
-    { Section: "Billing (INR)", Metric: "Outstanding Balance", Amount_Or_Count: Math.max(0, sumBilledTotal - sumPaidTotal) },
-  ];
-  XLSX.utils.book_append_sheet(
-    wb,
-    applySheetFormatting(XLSX, execRows),
-    "Executive Summary"
-  );
-
-  const appendSitesSheet = (sheetName: string, subset: NegotiationCase[]) => {
+  const appendSitesSheet = (sheetName: string, title: string, subset: NegotiationCase[]) => {
     const mapped = subset.map(buildSiteRow);
+    let hasTot = false;
     if (mapped.length > 0) {
+      hasTot = true;
       const totExisting = subset.reduce((s, c) => s + c.currentRent, 0);
       const totMo = subset.reduce((s, c) => s + (c.savings?.monthlySavings ?? 0), 0);
       const totProj = subset.reduce((s, c) => s + (c.savings?.projectedMonthlySavings ?? 0), 0);
@@ -250,14 +426,9 @@ export async function exportPortfolioExcel(params: {
         "Realized Savings To Date": totReal,
       });
     }
-    XLSX.utils.book_append_sheet(
-      wb,
-      applySheetFormatting(XLSX, mapped, currencyCols),
-      sheetName
-    );
+    appendBrandedSheet(sheetName, title, mapped, hasTot);
   };
 
-  // Sheet 2..5
   const primaryPool =
     preset === "UNDER_DISCUSSION"
       ? underDiscussion
@@ -273,10 +444,10 @@ export async function exportPortfolioExcel(params: {
       ? upcomingExpiry
       : cases;
 
-  appendSitesSheet("All Sites", primaryPool);
-  appendSitesSheet("Under Discussion", underDiscussion);
-  appendSitesSheet("Approved Sites", approved);
-  appendSitesSheet("Rejected Sites", rejected);
+  appendSitesSheet("All Sites", "ALL PORTFOLIO SITES & RENT SUMMARY", primaryPool);
+  appendSitesSheet("Under Discussion", "UNDER DISCUSSION & LIVE NEGOTIATIONS", underDiscussion);
+  appendSitesSheet("Approved Sites", "APPROVED SITES & NEGOTIATED SAVINGS", approved);
+  appendSitesSheet("Rejected Sites", "REJECTED SITES & LANDLORD FEEDBACK", rejected);
 
   // Sheet 6: Savings Analysis
   const savingsRows = cases.map((c) => {
@@ -300,11 +471,7 @@ export async function exportPortfolioExcel(params: {
       "Realized Savings To Date": s?.realizedSavingsToDate ?? 0,
     };
   });
-  XLSX.utils.book_append_sheet(
-    wb,
-    applySheetFormatting(XLSX, savingsRows, currencyCols),
-    "Savings Analysis"
-  );
+  appendBrandedSheet("Savings Analysis", "36-MONTH & EFFECTIVE-DATE SAVINGS BREAKDOWN", savingsRows);
 
   // Sheet 7: Lease Renewals
   const renewalRows = renewals.map((c) => {
@@ -325,11 +492,7 @@ export async function exportPortfolioExcel(params: {
       "Renewal Workflow Status": latest?.status ?? c.agreementStatus,
     };
   });
-  XLSX.utils.book_append_sheet(
-    wb,
-    applySheetFormatting(XLSX, renewalRows, currencyCols),
-    "Lease Renewals"
-  );
+  appendBrandedSheet("Lease Renewals", "LEASE RENEWAL PIPELINE & EXPIRY HORIZON", renewalRows);
 
   // Sheet 8: Agreements and Addendums
   const agRows = cases.map((c) => ({
@@ -345,11 +508,7 @@ export async function exportPortfolioExcel(params: {
     "Effective Date": c.agreementEffectiveDate || c.revisedRentEffectiveDate || "—",
     "Uploaded Docs": c.documents?.length ?? 0,
   }));
-  XLSX.utils.book_append_sheet(
-    wb,
-    applySheetFormatting(XLSX, agRows),
-    "Agreements and Addendums"
-  );
+  appendBrandedSheet("Agreements and Addendums", "LEGAL AGREEMENTS & ADDENDUMS STATUS", agRows);
 
   // Sheet 9: Billing Summary
   const billingRows = bills.map((b) => ({
@@ -367,11 +526,7 @@ export async function exportPortfolioExcel(params: {
     "Paid Amount": b.paidAmount ?? 0,
     "Outstanding Balance": Math.max(0, b.totalBillAmount - (b.paidAmount ?? 0)),
   }));
-  XLSX.utils.book_append_sheet(
-    wb,
-    applySheetFormatting(XLSX, billingRows, currencyCols),
-    "Billing Summary"
-  );
+  appendBrandedSheet("Billing Summary", "SERVICE FEE (×6 MOS) & TAX INVOICE LEDGER", billingRows);
 
   // Sheet 10: Vendor Performance (ADMIN ONLY!)
   if (!isClient) {
@@ -407,15 +562,45 @@ export async function exportPortfolioExcel(params: {
         "Total Follow-Ups / Calls": assigned.reduce((s, c) => s + (c.callLogs?.length ?? 0), 0),
       };
     });
-    XLSX.utils.book_append_sheet(
-      wb,
-      applySheetFormatting(XLSX, vendorRows, currencyCols),
-      "Vendor Performance"
-    );
+    appendBrandedSheet("Vendor Performance", "VENDOR SLA & COMPLETION SCORECARD (ADMIN)", vendorRows);
   }
 
+  const rawBytes = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  return enhanceWorkbookWithStylesAndCharts({
+    rawXlsxBytes: new Uint8Array(rawBytes),
+    sheetPlans,
+    statusEndRow: 23,
+    siteChartStartRow,
+    siteChartEndRow,
+  });
+}
+
+export async function exportPortfolioExcel(params: {
+  cases: NegotiationCase[];
+  role: UserRole;
+  bills?: AutoBill[];
+  vendors?: PublicUser[];
+  preset?: ReportPreset;
+  ownerName?: string;
+  fileName?: string;
+}): Promise<void> {
+  const { preset = "ALL_WORKBOOK", role, fileName } = params;
+  const bytes = await buildPortfolioExcelBytes(params);
   const outName =
     fileName ||
-    `rental-portal-${preset.toLowerCase()}-${isClient ? "client" : "admin"}.xlsx`;
-  XLSX.writeFile(wb, outName);
+    `rental-portal-${preset.toLowerCase()}-${role === "CLIENT" ? "client" : "admin"}.xlsx`;
+
+  const bufCopy = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(bufCopy).set(bytes);
+  const blob = new Blob([bufCopy], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = outName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
