@@ -8,6 +8,9 @@ const GRAPHITE = rgb(82 / 255, 82 / 255, 91 / 255); // #52525B
 const CLOUD = rgb(243 / 255, 244 / 255, 246 / 255); // #F3F4F6
 const PEACH = rgb(255 / 255, 200 / 255, 178 / 255);
 const BORDER = rgb(209 / 255, 213 / 255, 219 / 255);
+const INVOICE_BLUE = rgb(37 / 255, 99 / 255, 235 / 255); // #2563EB
+const ZEBRA_GREY = rgb(218 / 255, 220 / 255, 224 / 255); // #DADCE0
+const ZEBRA_LIGHT = rgb(245 / 255, 246 / 255, 248 / 255); // #F5F6F8
 
 function fmtShortDate(iso?: string): string {
   if (!iso) return "-";
@@ -399,96 +402,201 @@ export async function generateBillPdf(
   page.drawLine({ start: { x: margin, y: subjBottom }, end: { x: width - margin, y: subjBottom }, thickness: 0.9, color: INK });
 
   const thY = subjBottom;
-  page.drawRectangle({ x: margin, y: thY - 22, width: boxW, height: 22, color: INK });
-  const cols = {
-    idx: margin + 6,
-    desc: margin + 22,
-    hsn: margin + 204,
-    qty: margin + 252,
-    rate: margin + 296,
-    cgst: margin + 356,
-    sgst: margin + 412,
-    amt: margin + 470,
+  page.drawRectangle({
+    x: margin,
+    y: thY - 26,
+    width: boxW,
+    height: 26,
+    color: INVOICE_BLUE,
+  });
+  const colPos = {
+    desc: margin + 12,
+    qty: margin + 278,
+    rate: margin + 356,
+    total: margin + 446,
   };
-  page.drawText("#", { x: cols.idx, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
-  page.drawText("Item & Description", { x: cols.desc, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
-  page.drawText("HSN/SAC", { x: cols.hsn, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
-  page.drawText("Qty", { x: cols.qty, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
-  page.drawText("Rate", { x: cols.rate, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
-  page.drawText("CGST 9%", { x: cols.cgst, y: thY - 14, size: 7.8, font: fontBold, color: PEACH });
-  page.drawText("SGST 9%", { x: cols.sgst, y: thY - 14, size: 7.8, font: fontBold, color: PEACH });
-  page.drawText("Amount", { x: cols.amt, y: thY - 14, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
+  page.drawText("Service Description", {
+    x: colPos.desc,
+    y: thY - 16,
+    size: 8.8,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText("Months/Qty", {
+    x: colPos.qty,
+    y: thY - 16,
+    size: 8.8,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText("Rate", {
+    x: colPos.rate,
+    y: thY - 16,
+    size: 8.8,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText("Total", {
+    x: colPos.total,
+    y: thY - 16,
+    size: 8.8,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
 
   const legalFee = bill.legalCharges ?? bill.conveyanceFee ?? 1800;
+  const otherCharges = bill.otherCharges ?? 0;
+  const discountAmt = bill.discountAmount ?? 0;
   const gstHalfPct = bill.gstPercent / 2;
-  const feeCgst = Math.round((bill.commissionAmount * gstHalfPct) / 100);
-  const feeSgst = Math.round((bill.commissionAmount * gstHalfPct) / 100);
-  const legCgst = Math.round((legalFee * gstHalfPct) / 100);
-  const legSgst = Math.round((legalFee * gstHalfPct) / 100);
-
-  const item1Desc =
-    bill.rateType === "SIX_MONTH_SAVINGS_FEE"
-      ? `Rent Saving Fee (Saving x 6 Mos: ${formatINR(bill.monthlySavings)} x 6)`
-      : bill.rateType === "ANNUAL_SAVINGS_PCT"
-      ? `Service Fee (${bill.rateValue}% of Annual Saving)`
-      : bill.rateType === "MONTHLY_SAVINGS_PCT"
-      ? `Service Fee (${bill.rateValue}% of Monthly Saving)`
-      : "Fixed Advisory Settlement Fee";
-
-  const rowsData = [
-    {
-      num: "1",
-      title: item1Desc,
-      sub: `Store ${bill.propertyCode} | Revised Rent Effective: ${revFrom}`,
-      hsn: "997212",
-      qty: bill.rateType === "SIX_MONTH_SAVINGS_FEE" ? "6 Mos" : "1.00",
-      rate:
-        bill.rateType === "SIX_MONTH_SAVINGS_FEE"
-          ? bill.monthlySavings.toLocaleString("en-IN")
-          : bill.commissionAmount.toLocaleString("en-IN"),
-      cgst: feeCgst.toLocaleString("en-IN"),
-      sgst: feeSgst.toLocaleString("en-IN"),
-      amt: bill.commissionAmount.toLocaleString("en-IN"),
-    },
-    {
-      num: "2",
-      title: "Legal & Document Charges",
-      sub: "Agreement / Addendum Drafting, Stamp & Compliance Check",
-      hsn: "998211",
-      qty: "1.00",
-      rate: legalFee.toLocaleString("en-IN"),
-      cgst: legCgst.toLocaleString("en-IN"),
-      sgst: legSgst.toLocaleString("en-IN"),
-      amt: legalFee.toLocaleString("en-IN"),
-    },
-  ];
-
-  let ry = thY - 36;
-  for (const r of rowsData) {
-    page.drawText(r.num, { x: cols.idx, y: ry, size: 8, font: fontBold, color: INK });
-    page.drawText(sanitizePdfText(r.title).slice(0, 38), { x: cols.desc, y: ry, size: 8.2, font: fontBold, color: INK });
-    page.drawText(sanitizePdfText(r.sub).slice(0, 42), { x: cols.desc, y: ry - 11, size: 7.2, font: fontRegular, color: GRAPHITE });
-    page.drawText(r.hsn, { x: cols.hsn, y: ry, size: 8, font: fontRegular, color: INK });
-    page.drawText(r.qty, { x: cols.qty, y: ry, size: 8, font: fontRegular, color: INK });
-    page.drawText(r.rate, { x: cols.rate, y: ry, size: 8, font: fontRegular, color: INK });
-    page.drawText(r.cgst, { x: cols.cgst, y: ry, size: 8, font: fontRegular, color: INK });
-    page.drawText(r.sgst, { x: cols.sgst, y: ry, size: 8, font: fontRegular, color: INK });
-    page.drawText(r.amt, { x: cols.amt, y: ry, size: 8.2, font: fontBold, color: INK });
-    ry -= 32;
-    page.drawLine({ start: { x: margin, y: ry + 8 }, end: { x: width - margin, y: ry + 8 }, thickness: 0.6, color: BORDER });
-  }
-
-  const totTop = ry + 8;
-  const rightBoxX = margin + boxW * 0.56;
-  const subTotal = bill.commissionAmount + legalFee;
-  const cgstTotal = Math.round(bill.gstAmount / 2);
-  const sgstTotal = bill.gstAmount - cgstTotal;
-
   const remMonths = c?.savings?.remainingLeaseMonths ?? c?.leaseTermMonths ?? 36;
   const remSavingTotal =
     c?.savings?.remainingLeaseSavings ?? bill.monthlySavings * remMonths;
   const existingRentVal = c?.currentRent ?? 0;
-  const revisedRentVal = c?.agreedRent ?? Math.max(0, existingRentVal - bill.monthlySavings);
+  const revisedRentVal =
+    c?.agreedRent ?? Math.max(0, existingRentVal - bill.monthlySavings);
+
+  const feeTitle =
+    bill.serviceEventType === "LEASE_RENEWAL"
+      ? `Lease Renewal Advisory Fee (${bill.propertyCode})`
+      : `Rent Negotiation Advisory Fee (${bill.propertyCode})`;
+  const feeBullet =
+    existingRentVal > 0
+      ? `Rent ${formatINR(existingRentVal)} -> ${formatINR(revisedRentVal)} (${remMonths}m save: ${formatINR(remSavingTotal)}) | Eff: ${revFrom}`
+      : `Store ${bill.clientName} | Lease-Left Save: ${formatINR(remSavingTotal)} | Eff: ${revFrom}`;
+
+  const tableItems: {
+    title: string;
+    bullet: string;
+    qty: string;
+    rate: string;
+    total: string;
+  }[] = [
+    {
+      title: feeTitle,
+      bullet: feeBullet,
+      qty:
+        bill.rateType === "SIX_MONTH_SAVINGS_FEE"
+          ? "6 months"
+          : bill.isConsolidated
+          ? `${bill.consolidatedCaseIds?.length || 1} sites`
+          : "1 site",
+      rate:
+        bill.rateType === "SIX_MONTH_SAVINGS_FEE"
+          ? `${formatINR(bill.monthlySavings)}/mo`
+          : bill.rateType === "ANNUAL_SAVINGS_PCT"
+          ? `${bill.rateValue}%/yr`
+          : `${formatINR(bill.commissionAmount)}`,
+      total: formatINR(bill.commissionAmount),
+    },
+    {
+      title: "Legal & Documentation Charges",
+      bullet:
+        "Lease addendum / renewal drafting, compliance & portal execution",
+      qty: bill.isConsolidated
+        ? `${bill.consolidatedCaseIds?.length || 1} sites`
+        : "1 site",
+      rate: `${formatINR(1800)}/site`,
+      total: formatINR(legalFee),
+    },
+  ];
+
+  if (otherCharges > 0) {
+    tableItems.push({
+      title: "Other Approved Administrative Charges",
+      bullet: "Additional approved stamp duty / coordination charges",
+      qty: "1 unit",
+      rate: formatINR(otherCharges),
+      total: formatINR(otherCharges),
+    });
+  }
+  if (discountAmt > 0) {
+    tableItems.push({
+      title: "Commercial Discount / Adjustment",
+      bullet: "Approved fee concession applied to taxable total",
+      qty: "1",
+      rate: `-${formatINR(discountAmt)}`,
+      total: `-${formatINR(discountAmt)}`,
+    });
+  }
+  const taxableSubtotal = Math.max(
+    0,
+    bill.commissionAmount + legalFee + otherCharges - discountAmt
+  );
+  tableItems.push({
+    title: `Goods & Services Tax (GST @ ${bill.gstPercent}%)`,
+    bullet: `CGST ${gstHalfPct}% + SGST ${gstHalfPct}% on taxable value ${formatINR(taxableSubtotal)}`,
+    qty: `${bill.gstPercent}%`,
+    rate: formatINR(taxableSubtotal),
+    total: formatINR(bill.gstAmount),
+  });
+
+  const rowH = 38;
+  let ry = thY - 26;
+  tableItems.forEach((item, idx) => {
+    const rowTop = ry;
+    const rowBottom = ry - rowH;
+    page.drawRectangle({
+      x: margin,
+      y: rowBottom,
+      width: boxW,
+      height: rowH,
+      color: idx % 2 === 0 ? ZEBRA_GREY : ZEBRA_LIGHT,
+    });
+    page.drawText(sanitizePdfText(item.title).slice(0, 48), {
+      x: colPos.desc,
+      y: rowTop - 14,
+      size: 8.6,
+      font: fontBold,
+      color: INK,
+    });
+    page.drawCircle({
+      x: colPos.desc + 10,
+      y: rowTop - 25.5,
+      size: 1.5,
+      color: INK,
+    });
+    page.drawText(sanitizePdfText(item.bullet).slice(0, 52), {
+      x: colPos.desc + 18,
+      y: rowTop - 28,
+      size: 7.4,
+      font: fontRegular,
+      color: GRAPHITE,
+    });
+    page.drawText(sanitizePdfText(item.qty), {
+      x: colPos.qty,
+      y: rowTop - 21,
+      size: 8.4,
+      font: fontRegular,
+      color: INK,
+    });
+    page.drawText(sanitizePdfText(item.rate), {
+      x: colPos.rate,
+      y: rowTop - 21,
+      size: 8.4,
+      font: fontRegular,
+      color: INK,
+    });
+    page.drawText(sanitizePdfText(item.total), {
+      x: colPos.total,
+      y: rowTop - 21,
+      size: 8.6,
+      font: fontBold,
+      color: INK,
+    });
+    ry = rowBottom;
+  });
+
+  const totTop = ry;
+  const rightBoxX = margin + boxW * 0.56;
+  const subTotal = taxableSubtotal;
+  const cgstTotal = Math.round(bill.gstAmount / 2);
+  const sgstTotal = bill.gstAmount - cgstTotal;
+  page.drawLine({
+    start: { x: margin, y: totTop },
+    end: { x: width - margin, y: totTop },
+    thickness: 0.9,
+    color: INK,
+  });
 
   let tyLeft = totTop - 16;
   page.drawText("Verified Rent Savings Unlocked:", { x: margin + 10, y: tyLeft, size: 8.2, font: fontBold, color: ORANGE });

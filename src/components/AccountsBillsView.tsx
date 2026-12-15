@@ -679,13 +679,97 @@ export function AccountsBillsView({
               ? getCaseTrackTheme(matchedCase.caseTrack)
               : null;
             const balanceDue = Math.max(0, b.totalBillAmount - (b.paidAmount || 0));
+            const remMos =
+              matchedCase?.savings?.remainingLeaseMonths ??
+              matchedCase?.leaseTermMonths ??
+              36;
+            const leaseLeftSave =
+              matchedCase?.savings?.remainingLeaseSavings ??
+              b.monthlySavings * remMos;
+            const legalAmt = b.legalCharges ?? b.conveyanceFee;
+            const revFromText =
+              b.revisedRentFrom ||
+              matchedCase?.revisedRentEffectiveDate ||
+              "Immediate";
+            const siteQtyLabel = b.isConsolidated
+              ? `${b.consolidatedCaseIds?.length || 1} sites`
+              : "1 site";
+            const invoiceRows: {
+              title: string;
+              bullet: string;
+              qty: string;
+              rate: string;
+              total: string;
+            }[] = [
+              {
+                title:
+                  b.serviceEventType === "LEASE_RENEWAL"
+                    ? `Lease Renewal Advisory Fee (${b.propertyCode})`
+                    : `Rent Negotiation Advisory Fee (${b.propertyCode})`,
+                bullet: matchedCase
+                  ? `Rent reduced ₹${matchedCase.currentRent.toLocaleString("en-IN")} → ₹${(matchedCase.agreedRent ?? matchedCase.targetRent).toLocaleString("en-IN")} (${remMos}m Lease-Left Save: ₹${leaseLeftSave.toLocaleString("en-IN")}) • Eff: ${revFromText}`
+                  : `Monthly rent saving ₹${b.monthlySavings.toLocaleString("en-IN")}/mo settled • Eff: ${revFromText}`,
+                qty:
+                  b.rateType === "SIX_MONTH_SAVINGS_FEE"
+                    ? "6 months"
+                    : siteQtyLabel,
+                rate:
+                  b.rateType === "SIX_MONTH_SAVINGS_FEE"
+                    ? `₹${b.monthlySavings.toLocaleString("en-IN")}/mo`
+                    : b.rateType === "ANNUAL_SAVINGS_PCT"
+                    ? `${b.rateValue}%/yr`
+                    : `₹${b.commissionAmount.toLocaleString("en-IN")}`,
+                total: `₹${b.commissionAmount.toLocaleString("en-IN")}`,
+              },
+              {
+                title: "Legal & Documentation Charges",
+                bullet:
+                  "Agreement / addendum drafting, compliance verification & portal execution",
+                qty: siteQtyLabel,
+                rate: "₹1,800/site",
+                total: `₹${legalAmt.toLocaleString("en-IN")}`,
+              },
+            ];
+            if ((b.otherCharges || 0) > 0) {
+              invoiceRows.push({
+                title: "Other Approved Charges",
+                bullet: "Additional approved stamp duty / documentation charges",
+                qty: "1",
+                rate: `₹${(b.otherCharges || 0).toLocaleString("en-IN")}`,
+                total: `₹${(b.otherCharges || 0).toLocaleString("en-IN")}`,
+              });
+            }
+            if ((b.discountAmount || 0) > 0) {
+              invoiceRows.push({
+                title: "Commercial Discount / Adjustment",
+                bullet: "Agreed fee concession deducted from taxable subtotal",
+                qty: "—",
+                rate: `-₹${(b.discountAmount || 0).toLocaleString("en-IN")}`,
+                total: `-₹${(b.discountAmount || 0).toLocaleString("en-IN")}`,
+              });
+            }
+            const taxableBase = Math.max(
+              0,
+              b.commissionAmount +
+                legalAmt +
+                (b.otherCharges || 0) -
+                (b.discountAmount || 0)
+            );
+            invoiceRows.push({
+              title: `GST @ ${b.gstPercent}%`,
+              bullet: `CGST ${b.gstPercent / 2}% + SGST ${b.gstPercent / 2}% on taxable value ₹${taxableBase.toLocaleString("en-IN")}`,
+              qty: `${b.gstPercent}%`,
+              rate: `₹${taxableBase.toLocaleString("en-IN")}`,
+              total: `₹${b.gstAmount.toLocaleString("en-IN")}`,
+            });
             return (
             <div
               key={b.id}
               className={`rounded-2xl bg-white border border-[#E5E7EB] ${
                 tTheme ? tTheme.borderClass : ""
-              } p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-[#FF5800]/40 transition`}
+              } p-5 flex flex-col gap-4 hover:border-[#FF5800]/40 transition`}
             >
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-lg font-mono text-xs font-bold bg-[#121214] text-[#FFAC80] px-2.5 py-0.5">
@@ -869,6 +953,55 @@ export function AccountsBillsView({
                     </button>
                   )}
                 </div>
+              </div>
+              </div>
+
+              {/* Clean Blue-Header Zebra-Striped Invoice Table */}
+              <div className="overflow-x-auto rounded-xl border border-[#D1D5DB]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#2563EB] text-white">
+                      <th className="py-2.5 px-4 font-semibold text-center sm:text-left">
+                        Service Description
+                      </th>
+                      <th className="py-2.5 px-3 font-semibold text-center whitespace-nowrap">
+                        Months/Qty
+                      </th>
+                      <th className="py-2.5 px-3 font-semibold text-center whitespace-nowrap">
+                        Rate
+                      </th>
+                      <th className="py-2.5 px-4 font-semibold text-center sm:text-right whitespace-nowrap">
+                        Total
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoiceRows.map((row, idx) => (
+                      <tr
+                        key={row.title}
+                        className={idx % 2 === 0 ? "bg-[#DADCE0]/70" : "bg-[#F5F6F8]"}
+                      >
+                        <td className="py-3 px-4 align-middle">
+                          <div className="font-semibold text-[#18181B]">
+                            {row.title}
+                          </div>
+                          <ul className="list-disc pl-5 mt-1 text-[11px] text-[#3F3F46]">
+                            <li>{row.bullet}</li>
+                          </ul>
+                        </td>
+                        <td className="py-3 px-3 text-center align-middle font-medium text-[#18181B] whitespace-nowrap">
+                          {row.qty}
+                        </td>
+                        <td className="py-3 px-3 text-center align-middle font-medium text-[#18181B] tabular-nums whitespace-nowrap">
+                          {row.rate}
+                        </td>
+                        <td className="py-3 px-4 text-center sm:text-right align-middle font-bold text-[#18181B] tabular-nums whitespace-nowrap">
+                          {row.total}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           );
