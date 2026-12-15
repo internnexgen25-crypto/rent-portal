@@ -4,7 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { CASE_INCLUDE, mapCaseRecord, redactCaseForRole } from "@/lib/store";
 import { evaluateCaseSla } from "@/lib/sla";
 import { isSmtpConfigured } from "@/lib/mailer";
-import { notifySlaHeatReport } from "@/lib/notifications";
+import {
+  notifyLeaseRenewalApproaching,
+  notifySlaHeatReport,
+} from "@/lib/notifications";
 
 export interface PortalAlertItem {
   id: string;
@@ -71,6 +74,24 @@ export async function GET() {
   }
 
   for (const c of cases) {
+    if (
+      user.role === "ADMIN" &&
+      c.stage !== "REJECTED" &&
+      typeof c.daysToExpiry === "number" &&
+      c.daysToExpiry <= 125 &&
+      !c.leaseRenewalEnabled
+    ) {
+      alerts.push({
+        id: `lease-near-${c.id}`,
+        severity: "CRITICAL",
+        category: "SLA_DUE",
+        title: `${c.propertyCode} — Lease Renewal Near (${c.daysToExpiry}d left, < 4 mos)`,
+        detail: `${c.clientName} lease ends ${c.leaseEndDate || "soon"}. Confirm Lease Renewal initiation now.`,
+        propertyCode: c.propertyCode,
+        caseId: c.id,
+        timestamp: c.updatedAt,
+      });
+    }
     if (user.role === "ADMIN" && c.agreementStatus === "PENDING_ADMIN") {
       alerts.push({
         id: `ag-pend-${c.id}`,
@@ -132,12 +153,21 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const body = await req.json().catch(() => null);
   const rows = await prisma.negotiationCase.findMany({
     include: CASE_INCLUDE,
     orderBy: { updatedAt: "desc" },
   });
   const cases = rows.map(mapCaseRecord);
-  const report = await notifySlaHeatReport(cases);
+
+  const report =
+    body?.mode === "LEASE_RENEWAL_CONFIRM"
+      ? await notifyLeaseRenewalApproaching(cases, body?.caseId)
+      : await notifySlaHeatReport(cases);
+
+  if (body?.mode !== "LEASE_RENEWAL_CONFIRM") {
+    await notifyLeaseRenewalApproaching(cases).catch(() => null);
+  }
 
   if (!report.smtpConfigured) {
     return NextResponse.json(

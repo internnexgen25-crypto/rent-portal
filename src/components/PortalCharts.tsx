@@ -814,24 +814,33 @@ export function ZomatoSiteTracker({
     c.agreementEffectiveDate ||
     (isApproved ? "Immediate" : "Upon Approval");
   const leaseMonths = c.leaseTermMonths || 36;
+  const remMonths = c.savings?.remainingLeaseMonths ?? leaseMonths;
+  const remTotalSaving = isApproved
+    ? c.savings?.remainingLeaseSavings ?? monthlySaving * remMonths
+    : c.savings?.projectedRemainingLeaseSavings ?? monthlySaving * remMonths;
   const estBill = monthlySaving * 6 + (isApproved ? 1800 : 0);
 
   return (
     <div
-      className={`rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] ${
-        compact ? "p-3 space-y-2.5" : "p-4 space-y-3.5"
+      className={`rounded-2xl bg-[#F8F9FA] border border-[#E5E7EB] transition-all duration-200 hover:shadow-sm ${
+        compact ? "p-3.5 space-y-2.5" : "p-4 space-y-3.5"
       }`}
     >
-      {/* Top Bar: Lease Duration, Effective Month & Billing Basis */}
+      {/* Top Bar: Lease Duration, Months Left, Effective Month & Lease-Left Total */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-md bg-white border border-[#E5E7EB] px-2 py-0.5 font-bold text-[#121214]">
-            Lease: {leaseMonths} Months
+          <span className="rounded-lg bg-white border border-[#E5E7EB] px-2.5 py-0.5 font-bold text-[#121214]">
+            Lease: {leaseMonths}m ({remMonths}m Left)
           </span>
-          <span className="rounded-md bg-white border border-[#E5E7EB] px-2 py-0.5 font-bold text-[#FF5800]">
+          <span className="rounded-lg bg-white border border-[#E5E7EB] px-2.5 py-0.5 font-bold text-[#FF5800]">
             Revised Rent From: {isApproved ? effectiveFrom : "Upon Approval"}
           </span>
-          <span className="rounded-md bg-white border border-[#E5E7EB] px-2 py-0.5 font-semibold text-[#424242]">
+          <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-bold text-emerald-800 tabular-nums">
+            {isApproved ? "Lease-Left Saving" : "Proj. Lease Saving"}: ₹
+            {remTotalSaving.toLocaleString("en-IN")} ({remMonths}m × ₹
+            {monthlySaving.toLocaleString("en-IN")})
+          </span>
+          <span className="rounded-lg bg-white border border-[#E5E7EB] px-2.5 py-0.5 font-semibold text-[#424242]">
             Portal Assigned: {shortDate(c.portalAssignedAt || c.createdAt) || "Recent"}
           </span>
         </div>

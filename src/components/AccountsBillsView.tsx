@@ -747,6 +747,31 @@ export function AccountsBillsView({
                         "Immediate"}
                     </strong>
                   </span>
+                  {matchedCase && (() => {
+                    const mSave =
+                      matchedCase.savings?.monthlySavings ??
+                      Math.max(
+                        0,
+                        matchedCase.currentRent -
+                          (matchedCase.agreedRent ?? matchedCase.targetRent)
+                      );
+                    const remMos =
+                      matchedCase.savings?.remainingLeaseMonths ??
+                      matchedCase.leaseTermMonths ??
+                      36;
+                    const leaseLeftSave =
+                      matchedCase.savings?.remainingLeaseSavings ??
+                      mSave * remMos;
+                    return (
+                      <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-bold text-emerald-800">
+                        Rent ₹{matchedCase.currentRent.toLocaleString("en-IN")} → ₹
+                        {(matchedCase.agreedRent ?? matchedCase.targetRent).toLocaleString("en-IN")}
+                        {" • "}
+                        Save ₹{mSave.toLocaleString("en-IN")}/mo × {remMos}m left = ₹
+                        {leaseLeftSave.toLocaleString("en-IN")}
+                      </span>
+                    );
+                  })()}
                   <span>GST: {b.gstPercent}%</span>
                   <span className="inline-flex items-center gap-1 text-gray-500">
                     <Clock className="w-3.5 h-3.5" />

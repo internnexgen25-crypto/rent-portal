@@ -60,6 +60,8 @@ const CURRENCY_COLS = new Set([
   "Monthly Savings",
   "Projected Monthly Savings",
   "Annual Savings",
+  "Total Remaining Lease Savings",
+  "Projected Remaining Lease Savings",
   "36-Mo Lease Savings",
   "Realized Savings To Date",
   "1-Mo Existing Rent",
@@ -87,7 +89,10 @@ function createBrandedTableSheet(params: {
   hasTotalsRow?: boolean;
 }) {
   const { XLSX, sheetIndex, title, subtitle, rows, hasTotalsRow = false } = params;
-  const safeRows = rows.length > 0 ? rows : [{ Info: "No matching records in this view" }];
+  const safeRows =
+    rows.length > 0
+      ? rows
+      : [{ "Site ID": "—", "Site Name": "No matching records in this view", Status: "—", Remarks: "—" }];
   const keys = Object.keys(safeRows[0]);
   const colCount = Math.max(4, keys.length);
 
@@ -201,6 +206,20 @@ export async function buildPortfolioExcelBytes(params: {
     (acc, c) => acc + (c.savings?.projectedMonthlySavings ?? 0),
     0
   );
+  const sumRemainingActual = approved.reduce(
+    (acc, c) =>
+      acc +
+      (c.savings?.remainingLeaseSavings ??
+        (c.savings?.monthlySavings ?? 0) * (c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36)),
+    0
+  );
+  const sumRemainingProj = underDiscussion.reduce(
+    (acc, c) =>
+      acc +
+      (c.savings?.projectedRemainingLeaseSavings ??
+        (c.savings?.projectedMonthlySavings ?? 0) * (c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36)),
+    0
+  );
   const sumRealized = approved.reduce((acc, c) => acc + (c.savings?.realizedSavingsToDate ?? 0), 0);
   const sumBilledTotal = bills
     .filter((b) => b.status !== "CANCELLED")
@@ -219,9 +238,10 @@ export async function buildPortfolioExcelBytes(params: {
     { section: "Renewals", metric: "Lease Renewal Sites", val: renewals.length, isInr: false, note: `${upcomingExpiry.length} expiring within 180d` },
     { section: "Savings", metric: "Approved Monthly Savings", val: sumActualMo, isInr: true, note: "Verified monthly cut" },
     { section: "Savings", metric: "Approved Annual Savings", val: sumActualMo * 12, isInr: true, note: "12-month annualized" },
-    { section: "Savings", metric: "36-Month Negotiated Savings", val: sumActualMo * 36, isInr: true, note: "36 × 1 month saving" },
+    { section: "Savings", metric: "Total Lease-Left Savings (Months Left)", val: sumRemainingActual, isInr: true, note: "Monthly Saved × Remaining Lease Months" },
+    { section: "Savings", metric: "36-Month Reference Savings", val: sumActualMo * 36, isInr: true, note: "36-month standard ref" },
     { section: "Projected", metric: "Projected Monthly Savings", val: sumProjMo, isInr: true, note: "Under discussion targets" },
-    { section: "Projected", metric: "Projected 36-Month Savings", val: sumProjMo * 36, isInr: true, note: "36-mo potential" },
+    { section: "Projected", metric: "Projected Lease-Left Savings", val: sumRemainingProj, isInr: true, note: "Projected × Remaining Lease Months" },
     { section: "Realized", metric: "Realized Savings To Date", val: sumRealized, isInr: true, note: "Effective-date prorated" },
     { section: "Billing", metric: "6-Month Settlement Basis (×6)", val: sumActualMo * 6, isInr: true, note: "Service fee formula" },
     { section: "Billing", metric: "Total Billed Amount (incl. GST)", val: sumBilledTotal, isInr: true, note: `${bills.length} invoice(s)` },
@@ -239,8 +259,8 @@ export async function buildPortfolioExcelBytes(params: {
   // Row 26: Store Chart Header ("Site Code", "Existing Monthly Rent", "Revised / Target Rent", "Monthly Saving")
   // Rows 27..: Store rows -> Chart 2 & Chart 3
   const execAoa: (string | number)[][] = [
-    ["RENTAL PORTAL — EXECUTIVE PORTFOLIO & SAVINGS REPORT", "", "", ""],
-    [`Client / Portal: ${ownerName}  |  View: ${role}  |  Generated: ${generatedStr}`, "", "", ""],
+    ["RENTAL PORTAL — EXECUTIVE PORTFOLIO & SAVINGS REPORT", ...Array(12).fill("")],
+    [`Client / Portal: ${ownerName}  |  View: ${role}  |  Generated: ${generatedStr}`, ...Array(12).fill("")],
     [],
     ["Category", "Executive Metric", "Value / Amount", "Notes"],
     ...kpiRows.map((k) => [k.section, k.metric, k.val, k.note]),
@@ -358,6 +378,11 @@ export async function buildPortfolioExcelBytes(params: {
       "Monthly Savings": monthlySave,
       "Projected Monthly Savings": projSave,
       "Annual Savings": monthlySave * 12,
+      "Months Left On Lease": s?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36,
+      "Total Remaining Lease Savings":
+        s?.remainingLeaseSavings ?? monthlySave * (s?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36),
+      "Projected Remaining Lease Savings":
+        s?.projectedRemainingLeaseSavings ?? projSave * (s?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36),
       "36-Mo Lease Savings": monthlySave * 36,
       "Realized Savings To Date": s?.realizedSavingsToDate ?? 0,
       "Revised Rent Effective Date": c.revisedRentEffectiveDate || c.agreementEffectiveDate || "—",
@@ -411,6 +436,13 @@ export async function buildPortfolioExcelBytes(params: {
       const totExisting = subset.reduce((s, c) => s + c.currentRent, 0);
       const totMo = subset.reduce((s, c) => s + (c.savings?.monthlySavings ?? 0), 0);
       const totProj = subset.reduce((s, c) => s + (c.savings?.projectedMonthlySavings ?? 0), 0);
+      const totRem = subset.reduce(
+        (s, c) =>
+          s +
+          (c.savings?.remainingLeaseSavings ??
+            (c.savings?.monthlySavings ?? 0) * (c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36)),
+        0
+      );
       const totReal = subset.reduce((s, c) => s + (c.savings?.realizedSavingsToDate ?? 0), 0);
       mapped.push({
         "Site ID": "TOTAL",
@@ -422,6 +454,7 @@ export async function buildPortfolioExcelBytes(params: {
         "Monthly Savings": totMo,
         "Projected Monthly Savings": totProj,
         "Annual Savings": totMo * 12,
+        "Total Remaining Lease Savings": totRem,
         "36-Mo Lease Savings": totMo * 36,
         "Realized Savings To Date": totReal,
       });
@@ -464,6 +497,8 @@ export async function buildPortfolioExcelBytes(params: {
       "Annual Savings": s?.annualSavings ?? 0,
       "Lease Months": s?.leaseDurationMonths ?? 36,
       "Remaining Months": s?.remainingLeaseMonths ?? 0,
+      "Total Remaining Lease Savings": s?.remainingLeaseSavings ?? 0,
+      "Projected Remaining Lease Savings": s?.projectedRemainingLeaseSavings ?? 0,
       "36-Mo Existing Rent": s?.thirtySixMonthExistingRent ?? c.currentRent * 36,
       "36-Mo Revised Rent": s?.thirtySixMonthRevisedRent ?? (c.agreedRent ?? c.currentRent) * 36,
       "36-Mo Lease Savings": s?.thirtySixMonthSavings ?? 0,

@@ -739,8 +739,16 @@ export function SiteDetailView({
                 <span>36-Month Revised Rent Total:</span>
                 <strong>₹{s.thirtySixMonthRevisedRent.toLocaleString("en-IN")}</strong>
               </div>
-              <div className="flex justify-between py-1.5 text-emerald-700 font-extrabold">
-                <span>Total Savings for 36 Months:</span>
+              <div className="flex justify-between py-1.5 bg-emerald-50/70 px-2.5 rounded-xl border border-emerald-200 text-emerald-800 font-extrabold">
+                <span>Total Remaining Lease Saving ({s.remainingLeaseMonths}m Left × ₹{s.monthlySavings.toLocaleString("en-IN")}):</span>
+                <span>₹{s.remainingLeaseSavings.toLocaleString("en-IN")}</span>
+              </div>
+              <div className="flex justify-between py-1.5 text-emerald-700 font-bold">
+                <span>Projected Total ({s.remainingLeaseMonths}m Left):</span>
+                <span>₹{s.projectedRemainingLeaseSavings.toLocaleString("en-IN")}</span>
+              </div>
+              <div className="flex justify-between py-1.5 text-[#52525B] font-semibold">
+                <span>36-Month Benchmark Reference:</span>
                 <span>₹{s.thirtySixMonthSavings.toLocaleString("en-IN")}</span>
               </div>
             </div>

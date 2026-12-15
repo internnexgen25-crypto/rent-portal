@@ -157,16 +157,27 @@ export function computeSavingsBreakdown(params: {
   let remainingLeaseMonths = leaseDurationMonths;
   const endObj = parseFlexibleDate(params.leaseEndDate);
   if (endObj) {
+    const effAnchor =
+      parseFlexibleDate(params.revisedRentEffectiveDate) ||
+      parseFlexibleDate(params.agreementEffectiveDate);
+    const startRef =
+      effAnchor && effAnchor.getTime() > now.getTime() ? effAnchor : now;
     const monthsDiff =
-      (endObj.getUTCFullYear() - now.getUTCFullYear()) * 12 +
-      (endObj.getUTCMonth() - now.getUTCMonth());
-    remainingLeaseMonths = Math.max(0, monthsDiff);
+      (endObj.getUTCFullYear() - startRef.getUTCFullYear()) * 12 +
+      (endObj.getUTCMonth() - startRef.getUTCMonth()) +
+      (endObj.getUTCDate() >= startRef.getUTCDate() ? 0 : 0);
+    // Include current month if lease ends later in month than start day
+    const dayBonus = endObj.getUTCDate() > startRef.getUTCDate() ? 1 : 0;
+    remainingLeaseMonths = Math.max(0, monthsDiff + dayBonus);
   }
 
   const thirtySixMonthExistingRent = oneMonthExistingRent * 36;
   const thirtySixMonthRevisedRent = oneMonthRevisedRent * 36;
   const thirtySixMonthSavings = monthlySavings * 36;
   const projectedThirtySixMonthSavings = projectedMonthlySavings * 36;
+  const remainingLeaseSavings = monthlySavings * remainingLeaseMonths;
+  const projectedRemainingLeaseSavings =
+    projectedMonthlySavings * remainingLeaseMonths;
 
   const approvedSavingsTotal = monthlySavings * leaseDurationMonths;
   const { realizedSavings, isEffectiveNow } = computeRealizedSavingsToDate({
@@ -200,6 +211,8 @@ export function computeSavingsBreakdown(params: {
     thirtySixMonthRevisedRent,
     thirtySixMonthSavings,
     projectedThirtySixMonthSavings,
+    remainingLeaseSavings,
+    projectedRemainingLeaseSavings,
     approvedSavingsTotal,
     realizedSavingsToDate: realizedSavings,
     billedSavingsBasis: params.billedCommissionAmount ?? 0,

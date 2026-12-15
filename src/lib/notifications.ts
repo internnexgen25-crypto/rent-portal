@@ -758,3 +758,68 @@ export async function notifySlaHeatReport(
 
   return report;
 }
+
+export async function notifyLeaseRenewalApproaching(
+  cases: NegotiationCase[],
+  specificCaseId?: string
+): Promise<NotificationDeliveryReport> {
+  const nearExpiry = cases.filter((c) => {
+    if (specificCaseId && c.id !== specificCaseId) return false;
+    if (c.stage === "REJECTED") return false;
+    return typeof c.daysToExpiry === "number" && c.daysToExpiry <= 125;
+  });
+
+  const report: NotificationDeliveryReport = {
+    smtpConfigured: isSmtpConfigured(),
+    criticalCount: nearExpiry.length,
+    hotCount: 0,
+    warmCount: 0,
+    pendingAgreementsCount: 0,
+    sent: 0,
+    failed: 0,
+    recipients: [],
+    errors: [],
+  };
+
+  if (nearExpiry.length === 0) return report;
+
+  const admins = await getActiveUsersByRole("ADMIN");
+  if (!report.smtpConfigured) {
+    report.errors.push("SMTP not configured.");
+    return report;
+  }
+
+  for (const admin of admins) {
+    try {
+      await sendPortalEmail({
+        recipientEmail: admin.email,
+        strict: true,
+        subject: `[Lease Renewal Near — Confirm Action] ${nearExpiry.length} Site(s) Within 4 Months of Lease End`,
+        template: {
+          badgeText: "4-Month Pre-Expiry Alert",
+          badgeTone: "orange",
+          headline: "Lease Renewal Approaching — Admin Confirmation Needed",
+          recipientName: admin.name,
+          intro:
+            "The following commercial site(s) have less than 4 months (125 days) remaining before Lease End Date. Please confirm Lease Renewal workflow in the Admin Portal.",
+          rows: nearExpiry.slice(0, 10).map((c) => ({
+            label: `${c.propertyCode} • ${c.clientName}`,
+            value: `Ends ${c.leaseEndDate || "Soon"} (${c.daysToExpiry ?? 0}d left) • Rent ${inr(c.currentRent)}/mo`,
+            highlight: true,
+          })),
+          footerText:
+            "Open Admin Portal to confirm and initiate Lease Renewal discussion & draft agreement.",
+        },
+      });
+      report.sent += 1;
+      report.recipients.push(`Admin (${admin.email})`);
+    } catch (err) {
+      report.failed += 1;
+      report.errors.push(
+        `Admin ${admin.email}: ${err instanceof Error ? err.message : "SMTP error"}`
+      );
+    }
+  }
+
+  return report;
+}

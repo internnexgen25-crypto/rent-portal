@@ -33,6 +33,8 @@ import {
   Printer,
   Settings,
   RefreshCw,
+  Calendar,
+  TrendingUp,
 } from "lucide-react";
 import { parseSiteExcelBuffer } from "@/lib/siteExcel";
 import { exportPortfolioExcel, ReportPreset } from "@/lib/exportExcel";
@@ -210,6 +212,8 @@ export function AdminDashboard({
   const [deletingSite, setDeletingSite] = useState(false);
   const [sendingSlaEmails, setSendingSlaEmails] = useState(false);
   const [slaEmailStatus, setSlaEmailStatus] = useState<string | null>(null);
+  const [renewalPopupDismissed, setRenewalPopupDismissed] = useState(false);
+  const [confirmingRenewalId, setConfirmingRenewalId] = useState<string | null>(null);
 
   const clients = useMemo(
     () => users.filter((u) => u.role === "CLIENT"),
@@ -384,8 +388,47 @@ export function AdminDashboard({
     const approvedAwaitingDraftCount = cases.filter(
       (c) => c.stage === "APPROVED" && c.agreementStatus === "NONE"
     ).length;
-    const unbilledApprovedCount = cases.filter(
+    const unbilledApprovedCases = cases.filter(
       (c) => c.stage === "APPROVED" && !c.billId
+    );
+    const unbilledApprovedCount = unbilledApprovedCases.length;
+    const unbilledEstimatedRevenue = unbilledApprovedCases.reduce((s, c) => {
+      const mSave = Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent));
+      return s + Math.round((mSave * 6 + 1800) * 1.18);
+    }, 0);
+    const actualRemainingLeaseSavings = approvedCases.reduce((acc, c) => {
+      const remMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
+      const monthly = Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent));
+      return acc + (c.savings?.remainingLeaseSavings ?? monthly * remMonths);
+    }, 0);
+    const projectedRemainingLeaseSavings = cases
+      .filter(
+        (c) =>
+          c.stage === "NOT_ASSIGNED" ||
+          c.stage === "ASSIGNED" ||
+          c.stage === "IN_DISCUSSION"
+      )
+      .reduce((acc, c) => {
+        const remMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
+        const refRent =
+          c.agreedRent && c.agreedRent < c.currentRent ? c.agreedRent : c.targetRent;
+        const monthly = Math.max(0, c.currentRent - refRent);
+        return acc + (c.savings?.projectedRemainingLeaseSavings ?? monthly * remMonths);
+      }, 0);
+    const nearExpiryRenewalsPending = cases
+      .filter(
+        (c) =>
+          c.stage !== "REJECTED" &&
+          typeof c.daysToExpiry === "number" &&
+          c.daysToExpiry <= 125 &&
+          !c.leaseRenewalEnabled
+      )
+      .sort((a, b) => (a.daysToExpiry ?? 999) - (b.daysToExpiry ?? 999));
+    const nearExpiryAllCount = cases.filter(
+      (c) =>
+        c.stage !== "REJECTED" &&
+        typeof c.daysToExpiry === "number" &&
+        c.daysToExpiry <= 125
     ).length;
 
     const negCases = cases.filter((c) => c.caseTrack === "RENT_NEGOTIATION");
@@ -604,6 +647,11 @@ export function AdminDashboard({
       pendingAgreementsCount,
       approvedAwaitingDraftCount,
       unbilledApprovedCount,
+      unbilledEstimatedRevenue,
+      actualRemainingLeaseSavings,
+      projectedRemainingLeaseSavings,
+      nearExpiryRenewalsPending,
+      nearExpiryAllCount,
       negTrackStats,
       renTrackStats,
       statePortfolioTop,
@@ -958,6 +1006,38 @@ export function AdminDashboard({
     }
   };
 
+  const handleConfirmLeaseRenewal = async (c: NegotiationCase) => {
+    setConfirmingRenewalId(c.id);
+    try {
+      const patchRes = await fetch(`/api/cases/${c.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          caseTrack: "LEASE_RENEWAL",
+          leaseRenewalEnabled: true,
+        }),
+      });
+      if (!patchRes.ok) {
+        showToast("Could not confirm lease renewal on site.");
+        return;
+      }
+      await fetch("/api/alerts/sla", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          caseId: c.id,
+          mode: "LEASE_RENEWAL_CONFIRM",
+        }),
+      });
+      await onRefresh();
+      showToast(
+        `Lease renewal confirmed & email alert dispatched for ${c.propertyCode}.`
+      );
+    } finally {
+      setConfirmingRenewalId(null);
+    }
+  };
+
   const inspectPreviewPct =
     selectedCase && Number(editAgreedRent) > 0 && selectedCase.currentRent > 0
       ? Number(
@@ -1099,6 +1179,16 @@ export function AdminDashboard({
                   {analytics.lockedCount} Locked Desks
                 </button>
               )}
+              {analytics.nearExpiryRenewalsPending.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setRenewalPopupDismissed(false)}
+                  className="rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 text-[11px] font-bold transition inline-flex items-center gap-1.5 shadow-sm animate-pulse"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  {analytics.nearExpiryRenewalsPending.length} Lease Expiring ≤4m
+                </button>
+              )}
               {criticalSlaTotal + hotSlaTotal > 0 && (
                 <button
                   type="button"
@@ -1206,7 +1296,7 @@ export function AdminDashboard({
             />
 
             <SignalActionKpiCard
-              eyebrow={`Secured across ${analytics.approved} approved store(s) • ${analytics.unbilledApprovedCount} awaiting invoice`}
+              eyebrow={`Secured across ${analytics.approved} approved • ${analytics.actualRemainingLeaseSavings > 0 ? `₹${analytics.actualRemainingLeaseSavings.toLocaleString("en-IN")} Lease-Left Saved` : `${analytics.unbilledApprovedCount} awaiting bill`}`}
               amount={`₹${analytics.monthlySavings.toLocaleString("en-IN")}`}
               unit={`/mo (₹${Math.round(analytics.annualSavings / 1000).toLocaleString("en-IN")}k/yr)`}
               ctaLabel={
@@ -1217,6 +1307,81 @@ export function AdminDashboard({
               onClick={() => onChangeSubView("agreements")}
               tone="orange"
             />
+          </div>
+
+          {/* ROW 1A-GROWTH: BUSINESS GROWTH & VALUE-ADD PIPELINE CARDS */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <button
+              type="button"
+              onClick={() =>
+                analytics.nearExpiryRenewalsPending.length > 0
+                  ? setRenewalPopupDismissed(false)
+                  : onChangeSubView("lease-renewal")
+              }
+              className="text-left rounded-2xl bg-white border border-amber-200 hover:border-amber-400 p-4 transition-all duration-200 hover:shadow-md flex items-start justify-between gap-3 group"
+            >
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">
+                  <Calendar className="w-3 h-3" />4-Month Pre-Expiry Desk
+                </div>
+                <div className="text-base font-extrabold text-[#121214]">
+                  {analytics.nearExpiryAllCount} Stores Near Lease End
+                </div>
+                <div className="text-[11px] text-[#52525B]">
+                  {analytics.nearExpiryRenewalsPending.length > 0
+                    ? `${analytics.nearExpiryRenewalsPending.length} awaiting Admin confirmation & email alert`
+                    : "All pre-expiry stores tracked for renewal retention"}
+                </div>
+              </div>
+              <span className="rounded-xl bg-amber-100 text-amber-800 px-2.5 py-1 text-[11px] font-bold group-hover:bg-amber-600 group-hover:text-white transition shrink-0">
+                Review →
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeStageFilter("APPROVED");
+                onChangeSubView("cases");
+              }}
+              className="text-left rounded-2xl bg-white border border-emerald-200 hover:border-emerald-400 p-4 transition-all duration-200 hover:shadow-md flex items-start justify-between gap-3 group"
+            >
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
+                  <IndianRupee className="w-3 h-3" />Unbilled Fee Revenue
+                </div>
+                <div className="text-base font-extrabold text-[#121214] tabular-nums">
+                  ₹{analytics.unbilledEstimatedRevenue.toLocaleString("en-IN")} Ready to Bill
+                </div>
+                <div className="text-[11px] text-[#52525B]">
+                  {analytics.unbilledApprovedCount} approved store(s) eligible for 6-mo fee + ₹1,800 legal + GST
+                </div>
+              </div>
+              <span className="rounded-xl bg-emerald-100 text-emerald-800 px-2.5 py-1 text-[11px] font-bold group-hover:bg-emerald-600 group-hover:text-white transition shrink-0">
+                Bill Now →
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onChangeSubView("savings")}
+              className="text-left rounded-2xl bg-white border border-[#E5E7EB] hover:border-[#FF5800] p-4 transition-all duration-200 hover:shadow-md flex items-start justify-between gap-3 group"
+            >
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#FF5800] bg-[#FFF3ED] px-2.5 py-0.5 rounded-full">
+                  <TrendingUp className="w-3 h-3" />Full Lease-Left Value
+                </div>
+                <div className="text-base font-extrabold text-[#121214] tabular-nums">
+                  ₹{analytics.actualRemainingLeaseSavings.toLocaleString("en-IN")} Unlocked
+                </div>
+                <div className="text-[11px] text-[#52525B] tabular-nums">
+                  + ₹{analytics.projectedRemainingLeaseSavings.toLocaleString("en-IN")} active pipeline remaining-lease potential
+                </div>
+              </div>
+              <span className="rounded-xl bg-[#FFF3ED] text-[#FF5800] px-2.5 py-1 text-[11px] font-bold group-hover:bg-[#FF5800] group-hover:text-white transition shrink-0">
+                Matrix →
+              </span>
+            </button>
           </div>
 
           {/* ROW 1B: ONE-SIGHT ANIMATED 5-STAGE DEAL PIPELINE FUNNEL */}
@@ -1899,15 +2064,18 @@ export function AdminDashboard({
                           <div className="text-gray-400">Not finalized</div>
                         )}
                         <div className="text-[10px] font-bold text-[#121214] mt-0.5">
-                          36m: ₹
+                          Lease Left ({c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36}m): ₹
                           {(
+                            (c.stage === "APPROVED"
+                              ? c.savings?.remainingLeaseSavings
+                              : c.savings?.projectedRemainingLeaseSavings) ??
                             Math.max(
                               0,
                               c.currentRent -
                                 (c.stage === "APPROVED" && c.agreedRent
                                   ? c.agreedRent
                                   : c.targetRent)
-                            ) * 36
+                            ) * (c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36)
                           ).toLocaleString("en-IN")}
                         </div>
                         {c.stage === "APPROVED" && (
@@ -2845,7 +3013,7 @@ export function AdminDashboard({
                   <th className="py-2.5 px-3">Portal Assigned</th>
                   <th className="py-2.5 px-3">Existing</th>
                   <th className="py-2.5 px-3">Revised</th>
-                  <th className="py-2.5 px-3">Monthly / 36-Mo Save</th>
+                  <th className="py-2.5 px-3">Monthly / Lease-Left Save</th>
                   <th className="py-2.5 px-3">Realized To-Date</th>
                   <th className="py-2.5 px-3">6-Mo Service Fee</th>
                 </tr>
@@ -2873,7 +3041,11 @@ export function AdminDashboard({
                       <td className="py-2.5 px-3 tabular-nums">
                         <div>₹{(sv?.monthlySavings ?? 0).toLocaleString("en-IN")}/mo</div>
                         <div className="text-[10px] text-emerald-700 font-bold">
-                          36m: ₹{(sv?.thirtySixMonthSavings ?? 0).toLocaleString("en-IN")}
+                          {sv?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36}m Left: ₹
+                          {(sv?.remainingLeaseSavings ?? sv?.projectedRemainingLeaseSavings ?? 0).toLocaleString("en-IN")}
+                        </div>
+                        <div className="text-[9.5px] text-gray-500">
+                          36m Ref: ₹{(sv?.thirtySixMonthSavings ?? 0).toLocaleString("en-IN")}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 tabular-nums font-extrabold">
@@ -3729,15 +3901,15 @@ export function AdminDashboard({
                   </div>
                   <div>
                     <label className="block font-bold text-drox-graphite mb-1">
-                      Saved % &amp; 36-Mo Impact
+                      Saved % &amp; Lease-Left ({selectedCase.savings?.remainingLeaseMonths ?? selectedCase.leaseTermMonths ?? 36}m) Impact
                     </label>
                     <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 font-extrabold text-emerald-700 tabular-nums">
-                      {inspectPreviewPct}% (36m: ₹
+                      {inspectPreviewPct}% (Lease-Left: ₹
                       {(
                         Math.max(
                           0,
                           selectedCase.currentRent - (Number(editAgreedRent) || 0)
-                        ) * 36
+                        ) * (selectedCase.savings?.remainingLeaseMonths ?? selectedCase.leaseTermMonths ?? 36)
                       ).toLocaleString("en-IN")}
                       )
                     </div>
@@ -3939,6 +4111,71 @@ export function AdminDashboard({
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {analytics.nearExpiryRenewalsPending.length > 0 && !renewalPopupDismissed && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-amber-300 overflow-hidden animate-fade-up">
+            <div className="px-5 py-4 bg-gradient-to-r from-[#121214] to-amber-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Calendar className="w-5 h-5 text-amber-300" />
+                <div>
+                  <h3 className="text-sm font-extrabold">
+                    Lease Renewal Approaching (≤ 4 Months Left)
+                  </h3>
+                  <p className="text-[11px] text-white/80">
+                    Please confirm lease renewal initiation — email notification will be dispatched automatically.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRenewalPopupDismissed(true)}
+                className="p-1.5 rounded-lg hover:bg-white/15"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 max-h-[60vh] overflow-y-auto">
+              {analytics.nearExpiryRenewalsPending.map((c) => (
+                <div
+                  key={c.id}
+                  className="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5 text-xs">
+                    <div className="font-extrabold text-[#121214] flex items-center gap-2">
+                      <span className="font-mono text-amber-800">{c.propertyCode}</span>
+                      <span>— {c.clientName}</span>
+                    </div>
+                    <div className="text-[11px] text-[#52525B]">
+                      {c.city} • Expiry: <strong className="text-red-700">{c.leaseEndDate || "Approaching"}</strong>{" "}
+                      ({c.daysToExpiry} days left) • Current Rent: <strong>₹{c.currentRent.toLocaleString("en-IN")}/mo</strong>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={confirmingRenewalId === c.id}
+                    onClick={() => void handleConfirmLeaseRenewal(c)}
+                    className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-3.5 py-2 text-xs font-bold shrink-0 transition disabled:opacity-60"
+                  >
+                    {confirmingRenewalId === c.id
+                      ? "Confirming & Emailing..."
+                      : "Confirm Renewal & Send Email"}
+                  </button>
+                </div>
+              ))}
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
+                <button
+                  type="button"
+                  onClick={() => setRenewalPopupDismissed(true)}
+                  className="px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-bold text-[#424242] hover:text-[#121214]"
+                >
+                  Remind Me Later
+                </button>
               </div>
             </div>
           </div>

@@ -192,6 +192,18 @@ export function ClientPortalView({
         ),
       0
     );
+    const projectedRemainingLeaseSaving = underDiscussionCases.reduce((s, c) => {
+      const remMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
+      const targetOrDiscuss =
+        c.agreedRent && c.agreedRent < c.currentRent ? c.agreedRent : c.targetRent;
+      const monthly = Math.max(0, c.currentRent - targetOrDiscuss);
+      return s + (c.savings?.projectedRemainingLeaseSavings ?? monthly * remMonths);
+    }, 0);
+    const actualRemainingLeaseSaving = approvedCases.reduce((s, c) => {
+      const remMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
+      const monthly = Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent));
+      return s + (c.savings?.remainingLeaseSavings ?? monthly * remMonths);
+    }, 0);
 
     const avgApprovedPct =
       approvedCases.length > 0
@@ -296,9 +308,11 @@ export function ClientPortalView({
       projectedMonthlySaving,
       projectedAnnualSaving: projectedMonthlySaving * 12,
       projectedThirtySixSaving: projectedMonthlySaving * 36,
+      projectedRemainingLeaseSaving,
       actualMonthlySaving,
       actualAnnualSaving: actualMonthlySaving * 12,
       actualThirtySixSaving: actualMonthlySaving * 36,
+      actualRemainingLeaseSaving,
       totalRealizedSavings,
       billingSixMonthBasis: actualMonthlySaving * 6,
       totalBillingAmount,
@@ -505,6 +519,10 @@ export function ClientPortalView({
       : c.targetRent;
     const savingAmount = Math.max(0, c.currentRent - revisedRent);
     const sixMonthBillingSaving = savingAmount * 6;
+    const remLeaseMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
+    const remainingLeaseTotalSaving = isApproved
+      ? c.savings?.remainingLeaseSavings ?? savingAmount * remLeaseMonths
+      : c.savings?.projectedRemainingLeaseSavings ?? savingAmount * remLeaseMonths;
     const thirtySixMonthSaving = savingAmount * 36;
     const clientStageLabel = isApproved
       ? "Approved"
@@ -577,7 +595,10 @@ export function ClientPortalView({
               {savingAmount.toLocaleString("en-IN")}/mo
             </div>
             <div className="text-[10px] font-bold text-[#121214] tabular-nums">
-              36-Mo (36×1m): ₹{thirtySixMonthSaving.toLocaleString("en-IN")}
+              Lease Left ({remLeaseMonths}m): ₹{remainingLeaseTotalSaving.toLocaleString("en-IN")}
+            </div>
+            <div className="text-[9.5px] text-gray-500 tabular-nums">
+              36-Mo Ref: ₹{thirtySixMonthSaving.toLocaleString("en-IN")}
             </div>
           </div>
         </div>
@@ -948,7 +969,7 @@ export function ClientPortalView({
             <MiniRingKpiCard
               metric={`₹${metrics.projectedMonthlySaving.toLocaleString("en-IN")}`}
               title="Projected Saving (Under Discussion)"
-              subtitle={`36-Mo Projected: ₹${metrics.projectedThirtySixSaving.toLocaleString("en-IN")} • ${metrics.inDiscussion} active`}
+              subtitle={`Lease-Left Total: ₹${metrics.projectedRemainingLeaseSaving.toLocaleString("en-IN")} • ${metrics.inDiscussion} active`}
               ringValue={String(metrics.inDiscussion)}
               ringPercent={
                 metrics.total > 0
@@ -976,7 +997,7 @@ export function ClientPortalView({
             <MiniRingKpiCard
               metric={`₹${metrics.actualMonthlySaving.toLocaleString("en-IN")}`}
               title="Actual Negotiated Saving / mo"
-              subtitle={`36-Mo Term (36×1m): ₹${metrics.actualThirtySixSaving.toLocaleString("en-IN")} • Avg ${metrics.avgApprovedPct}%`}
+              subtitle={`Lease-Left Saving: ₹${metrics.actualRemainingLeaseSaving.toLocaleString("en-IN")} • Avg ${metrics.avgApprovedPct}%`}
               ringValue={`${metrics.approved}/${metrics.total}`}
               ringPercent={
                 metrics.total > 0
@@ -1219,7 +1240,7 @@ export function ClientPortalView({
                       <th className="py-2.5 px-3">Portal Date / Lease Term</th>
                       <th className="py-2.5 px-3">Track</th>
                       <th className="py-2.5 px-3">Existing → Revised</th>
-                      <th className="py-2.5 px-3">Effective From / 36-Mo Save</th>
+                      <th className="py-2.5 px-3">Effective From / Lease-Left Save</th>
                       <th className="py-2.5 px-3">Billing (×6m + ₹1,800)</th>
                       <th className="py-2.5 px-3">Status &amp; Agreement</th>
                     </tr>
@@ -1232,7 +1253,10 @@ export function ClientPortalView({
                       const revised =
                         isApproved && c.agreedRent ? c.agreedRent : c.targetRent;
                       const saving = Math.max(0, c.currentRent - revised);
-                      const thirtySix = saving * 36;
+                      const remMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
+                      const leaseLeftSave = isApproved
+                        ? c.savings?.remainingLeaseSavings ?? saving * remMonths
+                        : c.savings?.projectedRemainingLeaseSavings ?? saving * remMonths;
                       const effFrom =
                         c.revisedRentEffectiveDate ||
                         c.agreementEffectiveDate ||
@@ -1284,8 +1308,8 @@ export function ClientPortalView({
                               From: {isApproved ? effFrom : "Upon Approval"}
                             </div>
                             <div className="font-bold text-emerald-700">
-                              ₹{saving.toLocaleString("en-IN")}/mo • 36m: ₹
-                              {thirtySix.toLocaleString("en-IN")}
+                              ₹{saving.toLocaleString("en-IN")}/mo • {remMonths}m Left: ₹
+                              {leaseLeftSave.toLocaleString("en-IN")}
                             </div>
                           </td>
                           <td className="py-2.5 px-3 text-[11px] tabular-nums">

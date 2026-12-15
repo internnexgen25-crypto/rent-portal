@@ -278,6 +278,8 @@ export interface SavingsBreakdown {
   thirtySixMonthRevisedRent: number;
   thirtySixMonthSavings: number;
   projectedThirtySixMonthSavings: number;
+  remainingLeaseSavings: number;
+  projectedRemainingLeaseSavings: number;
   approvedSavingsTotal: number;
   realizedSavingsToDate: number;
   billedSavingsBasis: number;

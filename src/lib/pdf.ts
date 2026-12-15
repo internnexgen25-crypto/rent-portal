@@ -191,11 +191,14 @@ export async function generateContractPdf(
   }
 
   y -= 8;
-  drawSectionTitle("2. COMMERCIAL RENT TERMS & 36-MONTH IMPACT");
+  drawSectionTitle("2. COMMERCIAL RENT TERMS & REMAINING LEASE IMPACT");
   const agreed = c.agreedRent ?? c.targetRent;
   const monthlySaving = Math.max(0, c.currentRent - agreed);
   const sixMonthSaving = monthlySaving * 6;
   const annualSaving = monthlySaving * 12;
+  const remMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
+  const remainingLeaseSaving =
+    c.savings?.remainingLeaseSavings ?? monthlySaving * remMonths;
   const thirtySixMonthSaving = monthlySaving * 36;
   const pctApproved =
     c.approvedPercent ??
@@ -214,8 +217,8 @@ export async function generateContractPdf(
     `${formatINR(monthlySaving)}/mo | ${formatINR(annualSaving)}/yr`
   );
   drawRow(
-    "36-Month Total Saving:",
-    `${formatINR(thirtySixMonthSaving)} (36 x ${formatINR(monthlySaving)})`
+    "Lease-Left Total Saving:",
+    `${formatINR(remainingLeaseSaving)} (${remMonths} mos left x ${formatINR(monthlySaving)}) | 36-Mo Ref: ${formatINR(thirtySixMonthSaving)}`
   );
   drawRow(
     "Billing Formula Basis:",
@@ -482,18 +485,42 @@ export async function generateBillPdf(
   const cgstTotal = Math.round(bill.gstAmount / 2);
   const sgstTotal = bill.gstAmount - cgstTotal;
 
+  const remMonths = c?.savings?.remainingLeaseMonths ?? c?.leaseTermMonths ?? 36;
+  const remSavingTotal =
+    c?.savings?.remainingLeaseSavings ?? bill.monthlySavings * remMonths;
+  const existingRentVal = c?.currentRent ?? 0;
+  const revisedRentVal = c?.agreedRent ?? Math.max(0, existingRentVal - bill.monthlySavings);
+
   let tyLeft = totTop - 16;
-  page.drawText("Total In Words:", { x: margin + 10, y: tyLeft, size: 8, font: fontRegular, color: GRAPHITE });
+  page.drawText("Verified Rent Savings Unlocked:", { x: margin + 10, y: tyLeft, size: 8.2, font: fontBold, color: ORANGE });
+  tyLeft -= 11;
+  if (existingRentVal > 0) {
+    page.drawText(
+      sanitizePdfText(
+        `Before: ${formatINR(existingRentVal)}/mo -> Revised: ${formatINR(revisedRentVal)}/mo | Save: ${formatINR(bill.monthlySavings)}/mo`
+      ).slice(0, 56),
+      { x: margin + 10, y: tyLeft, size: 7.8, font: fontBold, color: INK }
+    );
+    tyLeft -= 11;
+  }
+  page.drawText(
+    sanitizePdfText(
+      `Lease Left: ${remMonths} mos | Total Lease Saving: ${formatINR(remSavingTotal)}`
+    ).slice(0, 56),
+    { x: margin + 10, y: tyLeft, size: 7.8, font: fontRegular, color: INK }
+  );
   tyLeft -= 12;
+  page.drawText("Total In Words:", { x: margin + 10, y: tyLeft, size: 8, font: fontRegular, color: GRAPHITE });
+  tyLeft -= 11;
   for (const wLine of wrapTextLines(numberToIndianWords(bill.totalBillAmount), 42)) {
     page.drawText(wLine, { x: margin + 10, y: tyLeft, size: 8.2, font: fontBold, color: INK });
     tyLeft -= 11;
   }
-  tyLeft -= 6;
+  tyLeft -= 5;
   page.drawText("Settlement Notes & Revised Rent Trigger:", { x: margin + 10, y: tyLeft, size: 7.8, font: fontBold, color: GRAPHITE });
   tyLeft -= 11;
   page.drawText(
-    sanitizePdfText(`Revised Rent Effective From: ${revFrom} | Portal Ref: ${bill.propertyCode}`).slice(0, 52),
+    sanitizePdfText(`Revised Rent Effective From: ${revFrom} | Portal Ref: ${bill.propertyCode}`).slice(0, 54),
     { x: margin + 10, y: tyLeft, size: 7.8, font: fontRegular, color: INK }
   );
   if (bill.invoiceNotes) {

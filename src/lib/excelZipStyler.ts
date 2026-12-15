@@ -225,8 +225,8 @@ export function createEnterpriseStylesXml(): string {
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
   <cellXfs count="16">
-    <!-- 0: Default -->
-    <xf numFmtId="0" fontId="0" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1"><alignment vertical="center"/></xf>
+    <!-- 0: Pure Normal Default -->
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
     <!-- 1: Title Banner (#121214, White 14pt bold) -->
     <xf numFmtId="0" fontId="1" fillId="2" borderId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
     <!-- 2: Sub-Banner (#FFF3ED, Orange-Dark 10pt bold) -->
@@ -259,6 +259,8 @@ export function createEnterpriseStylesXml(): string {
     <xf numFmtId="0" fontId="4" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
   </cellXfs>
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+  <dxfs count="0"/>
+  <tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/>
 </styleSheet>`;
 }
 
@@ -276,12 +278,15 @@ export function createExecutiveChartsXml(params: {
   const { statusEndRow, siteChartStartRow, siteChartEndRow } = params;
   const safeSiteEnd = Math.max(siteChartStartRow, siteChartEndRow);
 
-  // Doughnut Chart: Site Status Distribution (Cols E..J, Rows 3..18)
+  // Doughnut Chart: Site Status Distribution (ECMA-376 strictly ordered)
   const chart1Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:date1904 val="0"/>
   <c:lang val="en-IN"/>
+  <c:roundedCorners val="0"/>
   <c:chart>
     <c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr b="1" sz="1200"><a:solidFill><a:srgbClr val="121214"/></a:solidFill></a:defRPr></a:pPr><a:r><a:t>Portfolio Status Distribution</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>
+    <c:autoTitleDeleted val="0"/>
     <c:plotArea>
       <c:layout/>
       <c:doughnutChart>
@@ -295,22 +300,34 @@ export function createExecutiveChartsXml(params: {
           <c:cat><c:strRef><c:f>'Executive Summary'!$A$21:$A$${statusEndRow}</c:f></c:strRef></c:cat>
           <c:val><c:numRef><c:f>'Executive Summary'!$B$21:$B$${statusEndRow}</c:f></c:numRef></c:val>
         </c:ser>
-        <c:dLbls><c:showVal val="1"/><c:showPercent val="1"/><c:showCatName val="0"/><c:showSerName val="0"/></c:dLbls>
+        <c:dLbls>
+          <c:showLegendKey val="0"/>
+          <c:showVal val="1"/>
+          <c:showCatName val="0"/>
+          <c:showSerName val="0"/>
+          <c:showPercent val="1"/>
+          <c:showBubbleSize val="0"/>
+        </c:dLbls>
+        <c:firstSliceAng val="0"/>
         <c:holeSize val="55"/>
       </c:doughnutChart>
     </c:plotArea>
     <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
     <c:plotVisOnly val="1"/>
+    <c:dispBlanksAs val="gap"/>
   </c:chart>
   <c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="E5E7EB"/></a:solidFill></a:ln></c:spPr>
 </c:chartSpace>`;
 
-  // Clustered Column Chart: Before Rent vs Revised / Target Rent
+  // Clustered Column Chart: Before Rent vs Revised / Target Rent (ECMA-376 strictly ordered)
   const chart2Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:date1904 val="0"/>
   <c:lang val="en-IN"/>
+  <c:roundedCorners val="0"/>
   <c:chart>
     <c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr b="1" sz="1200"><a:solidFill><a:srgbClr val="121214"/></a:solidFill></a:defRPr></a:pPr><a:r><a:t>Existing Rent vs Revised / Target Rent (INR)</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>
+    <c:autoTitleDeleted val="0"/>
     <c:plotArea>
       <c:layout/>
       <c:barChart>
@@ -319,6 +336,7 @@ export function createExecutiveChartsXml(params: {
           <c:idx val="0"/><c:order val="0"/>
           <c:tx><c:v>Existing Monthly Rent</c:v></c:tx>
           <c:spPr><a:solidFill><a:srgbClr val="18181B"/></a:solidFill></c:spPr>
+          <c:invertIfNegative val="0"/>
           <c:cat><c:strRef><c:f>'Executive Summary'!$A$${siteChartStartRow}:$A$${safeSiteEnd}</c:f></c:strRef></c:cat>
           <c:val><c:numRef><c:f>'Executive Summary'!$B$${siteChartStartRow}:$B$${safeSiteEnd}</c:f></c:numRef></c:val>
         </c:ser>
@@ -326,26 +344,54 @@ export function createExecutiveChartsXml(params: {
           <c:idx val="1"/><c:order val="1"/>
           <c:tx><c:v>Revised / Target Rent</c:v></c:tx>
           <c:spPr><a:solidFill><a:srgbClr val="FF5800"/></a:solidFill></c:spPr>
+          <c:invertIfNegative val="0"/>
           <c:cat><c:strRef><c:f>'Executive Summary'!$A$${siteChartStartRow}:$A$${safeSiteEnd}</c:f></c:strRef></c:cat>
           <c:val><c:numRef><c:f>'Executive Summary'!$C$${siteChartStartRow}:$C$${safeSiteEnd}</c:f></c:numRef></c:val>
         </c:ser>
+        <c:gapWidth val="150"/>
         <c:axId val="1001"/><c:axId val="1002"/>
       </c:barChart>
-      <c:catAx><c:axId val="1001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="1002"/></c:catAx>
-      <c:valAx><c:axId val="1002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="1001"/></c:valAx>
+      <c:catAx>
+        <c:axId val="1001"/>
+        <c:scaling><c:orientation val="minMax"/></c:scaling>
+        <c:delete val="0"/>
+        <c:axPos val="b"/>
+        <c:numFmt formatCode="General" sourceLinked="1"/>
+        <c:tickLblPos val="nextTo"/>
+        <c:crossAx val="1002"/>
+        <c:crosses val="autoZero"/>
+        <c:auto val="1"/>
+        <c:lblAlgn val="ctr"/>
+      </c:catAx>
+      <c:valAx>
+        <c:axId val="1002"/>
+        <c:scaling><c:orientation val="minMax"/></c:scaling>
+        <c:delete val="0"/>
+        <c:axPos val="l"/>
+        <c:majorGridlines/>
+        <c:numFmt formatCode="#,##0" sourceLinked="0"/>
+        <c:tickLblPos val="nextTo"/>
+        <c:crossAx val="1001"/>
+        <c:crosses val="autoZero"/>
+        <c:crossBetween val="between"/>
+      </c:valAx>
     </c:plotArea>
     <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
     <c:plotVisOnly val="1"/>
+    <c:dispBlanksAs val="gap"/>
   </c:chart>
   <c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="E5E7EB"/></a:solidFill></a:ln></c:spPr>
 </c:chartSpace>`;
 
-  // Bar Chart: Monthly Savings per Store
+  // Bar Chart: Monthly Savings per Store (ECMA-376 strictly ordered)
   const chart3Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:date1904 val="0"/>
   <c:lang val="en-IN"/>
+  <c:roundedCorners val="0"/>
   <c:chart>
     <c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr b="1" sz="1200"><a:solidFill><a:srgbClr val="121214"/></a:solidFill></a:defRPr></a:pPr><a:r><a:t>Monthly Rent Savings by Store (INR)</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>
+    <c:autoTitleDeleted val="0"/>
     <c:plotArea>
       <c:layout/>
       <c:barChart>
@@ -354,49 +400,74 @@ export function createExecutiveChartsXml(params: {
           <c:idx val="0"/><c:order val="0"/>
           <c:tx><c:v>Monthly Saving (INR)</c:v></c:tx>
           <c:spPr><a:solidFill><a:srgbClr val="059669"/></a:solidFill></c:spPr>
+          <c:invertIfNegative val="0"/>
           <c:cat><c:strRef><c:f>'Executive Summary'!$A$${siteChartStartRow}:$A$${safeSiteEnd}</c:f></c:strRef></c:cat>
           <c:val><c:numRef><c:f>'Executive Summary'!$D$${siteChartStartRow}:$D$${safeSiteEnd}</c:f></c:numRef></c:val>
         </c:ser>
+        <c:gapWidth val="150"/>
         <c:axId val="2001"/><c:axId val="2002"/>
       </c:barChart>
-      <c:catAx><c:axId val="2001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="2002"/></c:catAx>
-      <c:valAx><c:axId val="2002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:majorGridlines/><c:crossAx val="2001"/></c:valAx>
+      <c:catAx>
+        <c:axId val="2001"/>
+        <c:scaling><c:orientation val="minMax"/></c:scaling>
+        <c:delete val="0"/>
+        <c:axPos val="l"/>
+        <c:numFmt formatCode="General" sourceLinked="1"/>
+        <c:tickLblPos val="nextTo"/>
+        <c:crossAx val="2002"/>
+        <c:crosses val="autoZero"/>
+        <c:auto val="1"/>
+        <c:lblAlgn val="ctr"/>
+      </c:catAx>
+      <c:valAx>
+        <c:axId val="2002"/>
+        <c:scaling><c:orientation val="minMax"/></c:scaling>
+        <c:delete val="0"/>
+        <c:axPos val="b"/>
+        <c:majorGridlines/>
+        <c:numFmt formatCode="#,##0" sourceLinked="0"/>
+        <c:tickLblPos val="nextTo"/>
+        <c:crossAx val="2001"/>
+        <c:crosses val="autoZero"/>
+        <c:crossBetween val="between"/>
+      </c:valAx>
     </c:plotArea>
     <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
     <c:plotVisOnly val="1"/>
+    <c:dispBlanksAs val="gap"/>
   </c:chart>
   <c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="E5E7EB"/></a:solidFill></a:ln></c:spPr>
 </c:chartSpace>`;
 
   const drawingXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <xdr:twoCellAnchor>
+  <xdr:twoCellAnchor editAs="oneCell">
     <xdr:from><xdr:col>5</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>3</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
     <xdr:to><xdr:col>12</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>18</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
     <xdr:graphicFrame macro="">
-      <xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="StatusChart"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>
+      <xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="StatusChart"/><xdr:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></xdr:cNvGraphicFramePr></xdr:nvGraphicFramePr>
       <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>
-      <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId1"/></a:graphicData></a:graphic>
+      <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/></a:graphicData></a:graphic>
     </xdr:graphicFrame>
     <xdr:clientData/>
   </xdr:twoCellAnchor>
-  <xdr:twoCellAnchor>
+  <xdr:twoCellAnchor editAs="oneCell">
     <xdr:from><xdr:col>5</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>19</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
     <xdr:to><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>35</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
     <xdr:graphicFrame macro="">
-      <xdr:nvGraphicFramePr><xdr:cNvPr id="3" name="RentComparisonChart"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>
+      <xdr:nvGraphicFramePr><xdr:cNvPr id="3" name="RentComparisonChart"/><xdr:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></xdr:cNvGraphicFramePr></xdr:nvGraphicFramePr>
       <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>
-      <xdr:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId2"/></a:graphicData></a:graphic>
+      <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId2"/></a:graphicData></a:graphic>
     </xdr:graphicFrame>
     <xdr:clientData/>
   </xdr:twoCellAnchor>
-  <xdr:twoCellAnchor>
+  <xdr:twoCellAnchor editAs="oneCell">
     <xdr:from><xdr:col>5</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>36</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
     <xdr:to><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>52</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
     <xdr:graphicFrame macro="">
-      <xdr:nvGraphicFramePr><xdr:cNvPr id="4" name="MonthlySavingsChart"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>
+      <xdr:nvGraphicFramePr><xdr:cNvPr id="4" name="MonthlySavingsChart"/><xdr:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></xdr:cNvGraphicFramePr></xdr:nvGraphicFramePr>
       <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>
-      <xdr:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId3"/></a:graphicData></a:graphic>
+      <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId3"/></a:graphicData></a:graphic>
     </xdr:graphicFrame>
     <xdr:clientData/>
   </xdr:twoCellAnchor>
@@ -440,6 +511,7 @@ function applyStylesToSheetXml(
       const isZebra = rowNum % 2 === 0;
       const isCurCol = plan.currencyCols.has(col);
 
+      const isStringCell = attrs.includes('t="str"') || attrs.includes('t="s"');
       let sIdx = 4;
       const override = plan.cellOverrides.get(coord);
       if (override !== undefined) {
@@ -453,8 +525,8 @@ function applyStylesToSheetXml(
       } else if (headerSet.has(rowNum)) {
         sIdx = 3;
       } else if (totalsSet.has(rowNum)) {
-        sIdx = isCurCol ? 9 : 8;
-      } else if (isCurCol) {
+        sIdx = isCurCol && !isStringCell ? 9 : 8;
+      } else if (isCurCol && !isStringCell) {
         sIdx = isZebra ? 7 : 6;
       } else {
         sIdx = isZebra ? 5 : 4;
