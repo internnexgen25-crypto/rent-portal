@@ -48,6 +48,7 @@ import {
 } from "./StatusBadge";
 import { PortalModal } from "./PortalModal";
 import {
+  AnimatedSavingNumber,
   ClientStatusTimelineChart,
   SavingsTrendAreaChart,
   StageDonutChart,
@@ -145,6 +146,7 @@ export function ClientPortalView({
   const [confirmingRenewalId, setConfirmingRenewalId] = useState<string | null>(
     null
   );
+  const [chalkReplayKey, setChalkReplayKey] = useState(0);
 
   const nearExpiryConfirmNeeded = useMemo(
     () =>
@@ -1256,15 +1258,16 @@ export function ClientPortalView({
               </div>
             </div>
 
-            {/* CENTER: BLACK CHALKBOARD CARD WITH HAND-DRAWN CHALK CIRCLE */}
+            {/* CENTER: BLACK CHALKBOARD CARD WITH ANIMATED HAND-DRAWN CHALK CIRCLE & ROTATING NUMBER */}
             <div
               onClick={() => {
                 setStageFilter("APPROVED");
                 onChangeTab("sites");
               }}
+              onMouseEnter={() => setChalkReplayKey((k) => k + 1)}
               className="xl:col-span-4 h-full rounded-2xl bg-gradient-to-br from-[#141519] via-[#1C1D22] to-[#111216] text-white p-5 flex flex-col items-center justify-between shadow-lg border border-white/10 cursor-pointer transition-all duration-200 hover:border-[#FF5800]/60 hover:shadow-xl group relative overflow-hidden"
             >
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,88,0,0.14),transparent_65%)]" />
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,88,0,0.16),transparent_65%)]" />
               <div className="relative z-10 w-full flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
                 <span className="inline-flex items-center gap-1.5">
                   <Tag className="w-3.5 h-3.5 text-[#FF5800]" />
@@ -1275,11 +1278,12 @@ export function ClientPortalView({
                 </span>
               </div>
 
-              {/* Hand-Drawn Chalk Circle SVG */}
+              {/* Animated Hand-Drawn Chalk Circle SVG */}
               <div className="relative z-10 w-64 h-44 flex items-center justify-center my-1">
                 <svg
+                  key={`chalk-svg-${chalkReplayKey}`}
                   viewBox="0 0 280 190"
-                  className="w-full h-full drop-shadow-[0_0_12px_rgba(255,255,255,0.16)]"
+                  className="w-full h-full drop-shadow-[0_0_12px_rgba(255,255,255,0.18)]"
                   aria-label="Actual Negotiated Saving Chalk Circle"
                 >
                   <defs>
@@ -1288,6 +1292,20 @@ export function ClientPortalView({
                       <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G" />
                     </filter>
                   </defs>
+                  {/* Subtle rotating chalk-dust orbital ring */}
+                  <ellipse
+                    cx="140"
+                    cy="95"
+                    rx="124"
+                    ry="80"
+                    fill="none"
+                    stroke="#FFAC80"
+                    strokeWidth="1.5"
+                    strokeDasharray="6 14 2 10"
+                    strokeOpacity="0.4"
+                    className="animate-chalk-orbit"
+                  />
+                  {/* Primary organic chalk brush draw-in */}
                   <path
                     d="M 136 22 C 208 18, 256 54, 252 98 C 248 144, 194 170, 128 168 C 58 166, 20 132, 24 88 C 28 48, 72 28, 108 26"
                     fill="none"
@@ -1296,16 +1314,18 @@ export function ClientPortalView({
                     strokeLinecap="round"
                     strokeOpacity="0.95"
                     filter="url(#chalkTexture)"
+                    className="animate-chalk-draw"
                   />
+                  {/* Secondary fine chalk dusty overstroke */}
                   <path
                     d="M 148 25 C 216 24, 258 60, 248 104 C 239 144, 186 167, 122 164 C 60 161, 26 128, 30 92"
                     fill="none"
                     stroke="#FFFFFF"
                     strokeWidth="2.5"
                     strokeLinecap="round"
-                    strokeDasharray="10 4 3 5"
                     strokeOpacity="0.58"
                     filter="url(#chalkTexture)"
+                    className="animate-chalk-draw-secondary"
                   />
                 </svg>
 
@@ -1313,9 +1333,12 @@ export function ClientPortalView({
                   <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#FFAC80]">
                     Actual Negotiated Saving
                   </span>
-                  <span className="text-2xl sm:text-[26px] font-extrabold text-white tabular-nums mt-1 tracking-tight leading-none">
-                    ₹{metrics.actualRemainingLeaseSaving.toLocaleString("en-IN")}
-                  </span>
+                  <div className="text-2xl sm:text-[26px] font-extrabold text-white mt-1 tracking-tight leading-none">
+                    <AnimatedSavingNumber
+                      value={metrics.actualRemainingLeaseSaving}
+                      replayKey={chalkReplayKey}
+                    />
+                  </div>
                   <span className="text-[10px] font-semibold text-white/75 mt-1.5">
                     Total Lease-Left Saved
                   </span>
@@ -1324,7 +1347,14 @@ export function ClientPortalView({
 
               <div className="relative z-10 w-full pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] text-white/80">
                 <span className="rounded-lg bg-white/10 px-2.5 py-1">
-                  Monthly: <strong className="text-white">₹{metrics.actualMonthlySaving.toLocaleString("en-IN")}/mo</strong>
+                  Monthly:{" "}
+                  <strong className="text-white">
+                    <AnimatedSavingNumber
+                      value={metrics.actualMonthlySaving}
+                      suffix="/mo"
+                      replayKey={chalkReplayKey}
+                    />
+                  </strong>
                 </span>
                 <span className="rounded-lg bg-[#FF5800]/20 text-[#FFAC80] px-2.5 py-1 font-bold group-hover:bg-[#FF5800] group-hover:text-white transition">
                   Avg {metrics.avgApprovedPct}% Cut →

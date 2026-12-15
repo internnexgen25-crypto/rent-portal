@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ArrowRight,
   Calendar,
@@ -20,6 +20,52 @@ import {
   MonthlyCohortPoint,
   VendorSummaryRow,
 } from "@/lib/sla";
+
+export function AnimatedSavingNumber({
+  value,
+  prefix = "₹",
+  suffix = "",
+  className = "",
+  replayKey = 0,
+}: {
+  value: number;
+  prefix?: string;
+  suffix?: string;
+  className?: string;
+  replayKey?: number;
+}) {
+  const [display, setDisplay] = useState(0);
+
+  useEffect(() => {
+    const target = Math.max(0, Math.round(value || 0));
+    const duration = 1150;
+    const start = performance.now();
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const elapsed = now - start;
+      const progress = Math.min(1, elapsed / duration);
+      // Smooth cubic ease-out rolling odometer count
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplay(Math.round(target * eased));
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    setDisplay(0);
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [value, replayKey]);
+
+  return (
+    <span key={`${value}-${replayKey}`} className={`animate-digit-rotate tabular-nums ${className}`}>
+      {prefix}
+      {display.toLocaleString("en-IN")}
+      {suffix}
+    </span>
+  );
+}
 
 export interface DonutSegment {
   label: string;

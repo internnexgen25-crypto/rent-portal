@@ -213,6 +213,51 @@ body {
   animation: lineDraw 1.05s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes chalkDraw {
+  from {
+    stroke-dashoffset: 760;
+    opacity: 0.25;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 0.96;
+  }
+}
+
+.animate-chalk-draw {
+  stroke-dasharray: 760;
+  stroke-dashoffset: 0;
+  animation: chalkDraw 1.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-chalk-draw-secondary {
+  stroke-dasharray: 760;
+  stroke-dashoffset: 0;
+  animation: chalkDraw 1.55s 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes digitRotatePop {
+  from {
+    opacity: 0.2;
+    transform: perspective(420px) rotateX(-72deg) translateY(8px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(420px) rotateX(0deg) translateY(0) scale(1);
+  }
+}
+
+.animate-digit-rotate {
+  display: inline-block;
+  transform-origin: center bottom;
+  animation: digitRotatePop 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-chalk-orbit {
+  transform-origin: 140px 95px;
+  animation: spinSlow 24s linear infinite;
+}
+
 .portal-card-hover {
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1),
