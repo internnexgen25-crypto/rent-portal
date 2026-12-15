@@ -1258,32 +1258,32 @@ export function ClientPortalView({
               </div>
             </div>
 
-            {/* CENTER: VIBRANT EMERALD SAVINGS CARD WITH ANIMATED HAND-DRAWN CHALK CIRCLE & ROTATING NUMBER */}
+            {/* CENTER: CLASSIC GREEN CHALKBOARD CARD WITH HAND-DRAWN CHALK CIRCLE & SKETCHED CHALK FONT */}
             <div
               onClick={() => {
                 setStageFilter("APPROVED");
                 onChangeTab("sites");
               }}
               onMouseEnter={() => setChalkReplayKey((k) => k + 1)}
-              className="xl:col-span-4 h-full rounded-2xl bg-gradient-to-br from-[#047857] via-[#059669] to-[#0D9488] text-white p-5 flex flex-col items-center justify-between shadow-lg border border-emerald-400/40 cursor-pointer transition-all duration-200 hover:border-white/70 hover:shadow-xl group relative overflow-hidden"
+              className="xl:col-span-4 h-full rounded-2xl bg-gradient-to-br from-[#0F5D40] via-[#136E4B] to-[#0B4B33] text-white p-5 flex flex-col items-center justify-between shadow-lg border-2 border-[#1F845E]/70 cursor-pointer transition-all duration-200 hover:border-white/75 hover:shadow-xl group relative overflow-hidden"
             >
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.22),transparent_68%)]" />
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.16),transparent_68%)]" />
               <div className="relative z-10 w-full flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-50">
                 <span className="inline-flex items-center gap-1.5">
                   <Tag className="w-3.5 h-3.5 text-[#FEF08A]" />
                   Verified Savings
                 </span>
-                <span className="rounded-full bg-white/20 backdrop-blur-sm border border-white/25 px-2.5 py-0.5 text-[10px] text-white font-bold">
+                <span className="rounded-full bg-white/15 backdrop-blur-sm border border-white/25 px-2.5 py-0.5 text-[10px] text-white font-bold">
                   {metrics.approved} Approved Store(s)
                 </span>
               </div>
 
-              {/* Animated Hand-Drawn Chalk Circle SVG */}
+              {/* Animated Hand-Drawn Chalk Circle SVG (No Dotted Circle) */}
               <div className="relative z-10 w-64 h-44 flex items-center justify-center my-1">
                 <svg
                   key={`chalk-svg-${chalkReplayKey}`}
                   viewBox="0 0 280 190"
-                  className="w-full h-full drop-shadow-[0_2px_12px_rgba(0,0,0,0.22)]"
+                  className="w-full h-full drop-shadow-[0_2px_10px_rgba(0,0,0,0.22)]"
                   aria-label="Actual Negotiated Saving Chalk Circle"
                 >
                   <defs>
@@ -1292,19 +1292,6 @@ export function ClientPortalView({
                       <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G" />
                     </filter>
                   </defs>
-                  {/* Subtle rotating warm chalk-dust orbital ring */}
-                  <ellipse
-                    cx="140"
-                    cy="95"
-                    rx="124"
-                    ry="80"
-                    fill="none"
-                    stroke="#FEF08A"
-                    strokeWidth="1.8"
-                    strokeDasharray="6 14 2 10"
-                    strokeOpacity="0.55"
-                    className="animate-chalk-orbit"
-                  />
                   {/* Primary organic chalk brush draw-in */}
                   <path
                     d="M 136 22 C 208 18, 256 54, 252 98 C 248 144, 194 170, 128 168 C 58 166, 20 132, 24 88 C 28 48, 72 28, 108 26"
@@ -1323,23 +1310,24 @@ export function ClientPortalView({
                     stroke="#FFFFFF"
                     strokeWidth="2.5"
                     strokeLinecap="round"
-                    strokeOpacity="0.65"
+                    strokeOpacity="0.62"
                     filter="url(#chalkTexture)"
                     className="animate-chalk-draw-secondary"
                   />
                 </svg>
 
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#FEF08A]">
+                  <span className="chalk-board-script text-[11px] font-bold tracking-wide text-[#FEF08A] -rotate-1">
                     Actual Negotiated Saving
                   </span>
-                  <div className="text-2xl sm:text-[26px] font-extrabold text-white mt-1 tracking-tight leading-none drop-shadow-sm">
+                  <div className="text-[26px] sm:text-[29px] font-extrabold mt-0.5 leading-none -rotate-1">
                     <AnimatedSavingNumber
                       value={metrics.actualRemainingLeaseSaving}
                       replayKey={chalkReplayKey}
+                      className="chalk-sketch-number"
                     />
                   </div>
-                  <span className="text-[10px] font-semibold text-emerald-50 mt-1.5">
+                  <span className="chalk-board-script text-[10.5px] font-semibold text-white/90 mt-1">
                     Total Lease-Left Saved
                   </span>
                 </div>
@@ -1348,7 +1336,7 @@ export function ClientPortalView({
               <div className="relative z-10 w-full pt-2.5 border-t border-white/20 flex items-center justify-between text-[11px] text-white">
                 <span className="rounded-lg bg-white/15 backdrop-blur-sm px-2.5 py-1">
                   Monthly:{" "}
-                  <strong className="text-white">
+                  <strong className="chalk-board-script text-white">
                     <AnimatedSavingNumber
                       value={metrics.actualMonthlySaving}
                       suffix="/mo"
@@ -1356,7 +1344,7 @@ export function ClientPortalView({
                     />
                   </strong>
                 </span>
-                <span className="rounded-lg bg-white text-emerald-800 px-2.5 py-1 font-extrabold group-hover:bg-[#FEF08A] group-hover:text-emerald-950 transition shadow-sm">
+                <span className="rounded-lg bg-white text-emerald-900 px-2.5 py-1 font-extrabold group-hover:bg-[#FEF08A] group-hover:text-emerald-950 transition shadow-sm">
                   Avg {metrics.avgApprovedPct}% Cut →
                 </span>
               </div>
