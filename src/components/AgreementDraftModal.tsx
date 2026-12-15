@@ -11,10 +11,12 @@ import {
   X,
 } from "lucide-react";
 import {
+  AgreementStatus,
   AgreementType,
   NegotiationCase,
   UserRole,
 } from "@/types/portal";
+import { DOCUMENT_STATUS_LABELS } from "@/lib/constants";
 import { buildLegalAgreementDraft } from "@/lib/leaseClassifier";
 
 interface AgreementDraftModalProps {
@@ -64,6 +66,9 @@ export function AgreementDraftModal({
   const [specialClauses, setSpecialClauses] = useState(
     siteCase.agreementSpecialClauses || ""
   );
+  const [escalationClause, setEscalationClause] = useState(
+    siteCase.escalationRule || ""
+  );
   const [agreementBody, setAgreementBody] = useState(
     siteCase.agreementBody || initialTemplate.agreementBody
   );
@@ -72,6 +77,11 @@ export function AgreementDraftModal({
   const [error, setError] = useState<string | null>(null);
 
   const isReadOnlyClient = role === "CLIENT" || role === "ACCOUNTS";
+  const clientCanDecide =
+    role === "CLIENT" &&
+    (siteCase.agreementStatus === "SENT_TO_CLIENT" ||
+      siteCase.agreementStatus === "UNDER_CLIENT_REVIEW" ||
+      siteCase.agreementStatus === "REVISION_REQUESTED");
 
   const handleRegenerate = (nextType: AgreementType = agreementType) => {
     const regenerated = buildLegalAgreementDraft(
@@ -98,10 +108,25 @@ export function AgreementDraftModal({
     setAgreementBody(regenerated.agreementBody);
   };
 
-  const submitAgreement = async (mode: "DRAFT" | "SEND_TO_CLIENT" | "APPROVE_AND_SEND") => {
+  const submitAgreement = async (
+    mode:
+      | "DRAFT"
+      | "SEND_TO_CLIENT"
+      | "FINAL_DOCUMENT_CREATED"
+      | "PENDING_EXECUTION"
+      | "EXECUTE"
+  ) => {
     setError(null);
     setSubmitting(true);
     try {
+      const nextStatus: AgreementStatus | undefined =
+        mode === "FINAL_DOCUMENT_CREATED"
+          ? "FINAL_DOCUMENT_CREATED"
+          : mode === "PENDING_EXECUTION"
+          ? "PENDING_EXECUTION"
+          : mode === "EXECUTE"
+          ? "EXECUTED"
+          : undefined;
       const res = await fetch(`/api/cases/${siteCase.id}/agreement`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -114,9 +139,11 @@ export function AgreementDraftModal({
           agreementLockInMonths: Number(lockInMonths) || 0,
           agreementSecurityDepositNote: securityDepositNote,
           agreementSpecialClauses: specialClauses,
+          escalationClause: escalationClause || undefined,
           agreementBody,
+          nextStatus,
           sendToClient: mode === "SEND_TO_CLIENT",
-          approveAndSend: mode === "APPROVE_AND_SEND",
+          markExecuted: mode === "EXECUTE",
         }),
       });
       const data = await res.json();
@@ -179,7 +206,10 @@ export function AgreementDraftModal({
                   : "Auto Track: Rent Negotiation"}
               </span>
               <span className="rounded bg-emerald-600/90 px-2 py-0.5 text-[10px] font-bold uppercase">
-                Status: {siteCase.agreementStatus.replace(/_/g, " ")}
+                Status: {DOCUMENT_STATUS_LABELS[siteCase.agreementStatus] || siteCase.agreementStatus.replace(/_/g, " ")}
+              </span>
+              <span className="rounded bg-white/15 px-2 py-0.5 font-mono text-[10px] font-bold">
+                v{siteCase.currentAgreementVersion || 1}
               </span>
             </div>
             <h3 className="text-lg font-extrabold mt-1.5">
@@ -317,15 +347,28 @@ export function AgreementDraftModal({
                 </div>
               </div>
 
-              <div>
-                <label className="block font-bold text-[#52525B] mb-1">
-                  Security Deposit Compliance Clause (Max 6 Months Commercial Cap)
-                </label>
-                <input
-                  value={securityDepositNote}
-                  onChange={(e) => setSecurityDepositNote(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F3F4F6] border border-[#D1D5DB] text-[#18181B]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    Security Deposit Compliance Clause (Max 6 Months Commercial Cap)
+                  </label>
+                  <input
+                    value={securityDepositNote}
+                    onChange={(e) => setSecurityDepositNote(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F3F4F6] border border-[#D1D5DB] text-[#18181B]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    Escalation Schedule Rule (Optional)
+                  </label>
+                  <input
+                    value={escalationClause}
+                    onChange={(e) => setEscalationClause(e.target.value)}
+                    placeholder="e.g., 5% every 12 months / 0% flat"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F3F4F6] border border-[#D1D5DB] text-[#18181B]"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-between pt-1">
@@ -355,6 +398,12 @@ export function AgreementDraftModal({
                 : "bg-white focus:border-[#F15A24]"
             }`}
           />
+
+          {siteCase.agreementVersions?.[0]?.clientRemarks && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-semibold text-amber-900">
+              Client Revision Note: {siteCase.agreementVersions[0].clientRemarks}
+            </div>
+          )}
 
           {error && (
             <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 font-semibold text-red-700">
@@ -389,12 +438,12 @@ export function AgreementDraftModal({
                 Close
               </button>
 
-              {role === "CLIENT" && siteCase.agreementStatus === "SENT_TO_CLIENT" && (
+              {clientCanDecide && (
                 <div className="w-full rounded-xl bg-blue-50 border border-blue-200 p-3 flex flex-col sm:flex-row sm:items-center gap-2 mb-1">
                   <input
                     value={revisionNote}
                     onChange={(e) => setRevisionNote(e.target.value)}
-                    placeholder="Optional revision feedback if requesting edits..."
+                    placeholder="Mandatory remark if requesting edits / optional on approval..."
                     className="flex-1 rounded-lg bg-white border border-blue-200 px-3 py-1.5 text-xs text-[#18181B]"
                   />
                   <div className="flex items-center gap-2 shrink-0">
@@ -404,7 +453,7 @@ export function AgreementDraftModal({
                       onClick={() => handleClientDecision(false)}
                       className="rounded-lg bg-white border border-blue-300 hover:bg-blue-100 text-blue-800 px-3 py-1.5 text-xs font-bold"
                     >
-                      Request Changes
+                      Request Revision
                     </button>
                     <button
                       disabled={submitting}
@@ -413,7 +462,7 @@ export function AgreementDraftModal({
                       className="rounded-lg bg-[#059669] hover:bg-emerald-700 text-white px-4 py-1.5 text-xs font-bold inline-flex items-center gap-1.5"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      {submitting ? "Executing..." : "Approve & Execute Agreement"}
+                      {submitting ? "Approving..." : "Approve Draft (Client Approval)"}
                     </button>
                   </div>
                 </div>
@@ -429,9 +478,10 @@ export function AgreementDraftModal({
                   <Send className="w-3.5 h-3.5" />
                   {submitting
                     ? "Submitting..."
-                    : siteCase.agreementStatus === "PENDING_ADMIN"
+                    : siteCase.agreementStatus === "PENDING_ADMIN" ||
+                      siteCase.agreementStatus === "DRAFT_CREATED"
                     ? "Update Draft for Admin"
-                    : "Submit Draft for Admin Approval"}
+                    : "Submit Draft for Admin Review"}
                 </button>
               )}
 
@@ -441,29 +491,43 @@ export function AgreementDraftModal({
                     disabled={submitting}
                     type="button"
                     onClick={() => submitAgreement("DRAFT")}
-                    className="rounded-xl bg-white border border-[#D1D5DB] hover:border-[#18181B] text-[#18181B] px-3.5 py-2 text-xs font-bold"
+                    className="rounded-xl bg-white border border-[#D1D5DB] hover:border-[#18181B] text-[#18181B] px-3 py-2 text-xs font-bold"
                   >
-                    Save Draft Only
+                    Save Draft
                   </button>
                   <button
                     disabled={submitting}
                     type="button"
                     onClick={() => submitAgreement("SEND_TO_CLIENT")}
-                    className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                    className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    Send Draft to Client Portal
+                    Send to Client
                   </button>
                   <button
                     disabled={submitting}
                     type="button"
-                    onClick={() => submitAgreement("APPROVE_AND_SEND")}
+                    onClick={() => submitAgreement("FINAL_DOCUMENT_CREATED")}
+                    className="rounded-xl bg-[#F5F6F8] border border-[#D1D5DB] hover:border-[#18181B] text-[#18181B] px-3 py-2 text-xs font-bold"
+                  >
+                    Final Doc Ready
+                  </button>
+                  <button
+                    disabled={submitting}
+                    type="button"
+                    onClick={() => submitAgreement("PENDING_EXECUTION")}
+                    className="rounded-xl bg-amber-50 border border-amber-300 text-amber-800 hover:bg-amber-100 px-3 py-2 text-xs font-bold"
+                  >
+                    Pending Execution
+                  </button>
+                  <button
+                    disabled={submitting}
+                    type="button"
+                    onClick={() => submitAgreement("EXECUTE")}
                     className="rounded-xl bg-[#059669] hover:bg-emerald-700 text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    {submitting
-                      ? "Executing..."
-                      : "Approve & Execute (Email + Portal)"}
+                    {submitting ? "Executing..." : "Mark Executed"}
                   </button>
                 </>
               )}

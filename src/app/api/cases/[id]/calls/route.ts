@@ -21,9 +21,12 @@ const CallLogSchema = z.object({
   notes: z.string().optional(),
   stage: z.enum(["IN_DISCUSSION", "REJECTED", "APPROVED"]).optional(),
   agreedRent: z.number().int().positive().optional(),
+  proposedRent: z.number().int().positive().optional(),
   revisedRentEffectiveDate: z.string().optional(),
+  nextFollowUpAt: z.string().optional(),
   description: z.string().optional(),
   declineReason: z.string().optional(),
+  rejectionFeedbackPending: z.boolean().optional(),
 });
 
 export async function POST(
@@ -76,10 +79,31 @@ export async function POST(
 
   let submittedStage: NegotiationStage | undefined = undefined;
   const caseUpdate: Record<string, unknown> = {};
+  const now = new Date();
+  if (!target.firstLandlordContactAt) {
+    caseUpdate.firstLandlordContactAt = now;
+  }
+  caseUpdate.lastFollowUpAt = now;
+  if (body.nextFollowUpAt) {
+    caseUpdate.nextFollowUpAt = new Date(body.nextFollowUpAt);
+  }
 
   if (body.outcome === "ATTENDED" || body.stage) {
-    submittedStage = body.stage ?? "IN_DISCUSSION";
+    const reqStage = body.stage ?? "IN_DISCUSSION";
+    const pendingFeedback =
+      Boolean(body.rejectionFeedbackPending) ||
+      body.declineReason === "Landlord Feedback Pending";
+    submittedStage =
+      reqStage === "REJECTED" && pendingFeedback ? "IN_DISCUSSION" : reqStage;
     caseUpdate.stage = submittedStage;
+    caseUpdate.rejectionFeedbackPending = pendingFeedback;
+    caseUpdate.landlordResponseAt = now;
+
+    if (typeof body.proposedRent === "number") {
+      caseUpdate.proposedRent = body.proposedRent;
+    } else if (typeof body.agreedRent === "number" && submittedStage === "IN_DISCUSSION") {
+      caseUpdate.proposedRent = body.agreedRent;
+    }
 
     if (typeof body.agreedRent === "number") {
       caseUpdate.agreedRent = body.agreedRent;
@@ -92,9 +116,16 @@ export async function POST(
     if (body.revisedRentEffectiveDate?.trim()) {
       caseUpdate.revisedRentEffectiveDate = body.revisedRentEffectiveDate.trim();
     }
-    if (submittedStage === "REJECTED") {
+    if (submittedStage === "APPROVED") {
+      caseUpdate.negotiationCompletedAt = target.negotiationCompletedAt ?? now;
+      caseUpdate.landlordAcceptedAt = target.landlordAcceptedAt ?? now;
+      caseUpdate.negotiationProgress = 100;
+    } else if (submittedStage === "IN_DISCUSSION") {
+      caseUpdate.negotiationProgress = Math.max(target.negotiationProgress ?? 45, 50);
+    } else if (submittedStage === "REJECTED") {
       caseUpdate.declineReason =
-        body.declineReason?.trim() || cleanNotes || "Rejected";
+        body.declineReason?.trim() || cleanNotes || "Landlord Not Ready";
+      caseUpdate.rejectedAt = now;
     }
     if (cleanNotes) {
       caseUpdate.notes = cleanNotes;

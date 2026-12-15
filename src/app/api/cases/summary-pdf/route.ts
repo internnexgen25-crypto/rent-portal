@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import {
+  BILL_INCLUDE,
   CASE_INCLUDE,
   mapBillRecord,
   mapCaseRecord,
@@ -9,11 +10,17 @@ import {
 } from "@/lib/store";
 import { generatePortfolioSummaryPdf } from "@/lib/pdf";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const stageFilter = req.nextUrl.searchParams.get("stage") || "ALL";
+  const trackFilter = req.nextUrl.searchParams.get("track") || "ALL";
+  const clientFilter = req.nextUrl.searchParams.get("clientId") || "ALL";
+  const reportTitle =
+    req.nextUrl.searchParams.get("title") || "EXECUTIVE PORTFOLIO SUMMARY";
 
   const where =
     user.role === "CLIENT"
@@ -29,27 +36,53 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
     }),
     prisma.autoBill.findMany({
+      where:
+        user.role === "CLIENT"
+          ? {
+              OR: [
+                { clientUserId: user.id },
+                { case: { clientUserId: user.id } },
+              ],
+            }
+          : {},
+      include: BILL_INCLUDE,
       orderBy: { submittedAt: "desc" },
     }),
   ]);
 
-  const cases = rawCases.map((c) =>
-    redactCaseForRole(mapCaseRecord(c), user.role)
-  );
+  let cases = rawCases.map((c) => redactCaseForRole(mapCaseRecord(c), user.role));
+
+  if (stageFilter !== "ALL") {
+    cases = cases.filter((c) =>
+      stageFilter === "UNDER_DISCUSSION"
+        ? c.stage !== "APPROVED" && c.stage !== "REJECTED"
+        : c.stage === stageFilter
+    );
+  }
+  if (trackFilter !== "ALL") {
+    cases = cases.filter((c) => c.caseTrack === trackFilter);
+  }
+  if (user.role === "ADMIN" && clientFilter !== "ALL") {
+    cases = cases.filter((c) => c.clientUserId === clientFilter);
+  }
+
   const bills = rawBills.map(mapBillRecord);
 
   const pdfBytes = await generatePortfolioSummaryPdf({
     cases,
     role: user.role,
     ownerName: user.name,
+    reportTitle,
     bills,
   });
+
+  const download = req.nextUrl.searchParams.get("download") === "1";
 
   return new NextResponse(Buffer.from(pdfBytes), {
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="Rental-Portal-Portfolio-Summary-${user.role.toLowerCase()}.pdf"`,
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="Rental-Portal-Executive-Summary.pdf"`,
     },
   });
 }

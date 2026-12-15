@@ -4,10 +4,13 @@ import { hashPassword } from "@/lib/auth";
 import {
   AgreementStatus,
   AgreementType,
+  AppSettingsData,
   AutoBill,
+  BillStatus,
   CallDirection,
   CallOutcome,
   CaseTrack,
+  DocumentType,
   InvoiceRateType,
   NegotiationCase,
   NegotiationStage,
@@ -15,6 +18,7 @@ import {
   VendorAccessStatus,
 } from "@/types/portal";
 import { classifySiteLease } from "@/lib/leaseClassifier";
+import { computeSavingsBreakdown } from "@/lib/savingsEngine";
 
 export const CASE_INCLUDE = {
   clientUser: {
@@ -40,8 +44,50 @@ export const CASE_INCLUDE = {
   auditTrail: {
     orderBy: { timestamp: "desc" as const },
   },
-  bill: true,
+  bill: {
+    include: {
+      payments: { orderBy: { paymentDate: "desc" as const } },
+      adjustments: { orderBy: { createdAt: "desc" as const } },
+    },
+  },
+  vendorHistory: {
+    orderBy: { assignedAt: "desc" as const },
+  },
+  documents: {
+    select: {
+      id: true,
+      caseId: true,
+      docType: true,
+      title: true,
+      fileName: true,
+      mimeType: true,
+      fileSize: true,
+      version: true,
+      uploadedBy: true,
+      uploadedByRole: true,
+      status: true,
+      isClientVisible: true,
+      remarks: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: "desc" as const },
+  },
+  agreementVersions: {
+    orderBy: { versionNumber: "desc" as const },
+  },
+  renewals: {
+    orderBy: { renewalCycle: "desc" as const },
+  },
 } satisfies Prisma.NegotiationCaseInclude;
+
+export const BILL_INCLUDE = {
+  payments: { orderBy: { paymentDate: "desc" as const } },
+  adjustments: { orderBy: { createdAt: "desc" as const } },
+} satisfies Prisma.AutoBillInclude;
+
+export type PrismaBillWithRelations = Prisma.AutoBillGetPayload<{
+  include: typeof BILL_INCLUDE;
+}>;
 
 export type PrismaCaseWithRelations = Prisma.NegotiationCaseGetPayload<{
   include: typeof CASE_INCLUDE;
@@ -184,19 +230,72 @@ export function computeApprovedMetrics(
   };
 }
 
+export async function getAppSettings(): Promise<AppSettingsData> {
+  let row = await prisma.appSettings.findUnique({ where: { id: "default" } });
+  if (!row) {
+    row = await prisma.appSettings.create({
+      data: { id: "default" },
+    });
+  }
+  return {
+    id: row.id,
+    defaultLegalCharges: row.defaultLegalCharges,
+    defaultServiceMonths: row.defaultServiceMonths,
+    defaultLeaseDurationMonths: row.defaultLeaseDurationMonths,
+    defaultGstPercent: row.defaultGstPercent,
+    optionalRenewalOneMonthFee: row.optionalRenewalOneMonthFee,
+    followUpReminderDays: row.followUpReminderDays,
+    slaDiscussionHours: row.slaDiscussionHours,
+    slaCloseDays: row.slaCloseDays,
+    companyName: row.companyName,
+    companyGstin: row.companyGstin,
+    companyAddress: row.companyAddress,
+    bankDetails: row.bankDetails,
+    updatedBy: row.updatedBy,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function createInAppNotification(params: {
+  targetRole?: string;
+  targetUserId?: string;
+  caseId?: string;
+  title: string;
+  message: string;
+  category?: string;
+  linkTab?: string;
+}) {
+  return prisma.inAppNotification.create({
+    data: {
+      targetRole: params.targetRole ?? null,
+      targetUserId: params.targetUserId ?? null,
+      caseId: params.caseId ?? null,
+      title: params.title,
+      message: params.message,
+      category: params.category ?? "INFO",
+      linkTab: params.linkTab ?? null,
+    },
+  }).catch(() => null);
+}
+
 export function calculateInvoiceTotals(params: {
   monthlySavings: number;
   annualSavings: number;
   sixMonthSavings?: number;
+  existingRent?: number;
   rateType: InvoiceRateType;
   rateValue: number;
   conveyanceFee?: number;
   legalCharges?: number;
+  otherCharges?: number;
+  discountAmount?: number;
   gstPercent: number;
 }): {
   sixMonthSavings: number;
   commissionAmount: number;
   legalCharges: number;
+  otherCharges: number;
+  discountAmount: number;
   gstAmount: number;
   totalBillAmount: number;
 } {
@@ -206,8 +305,10 @@ export function calculateInvoiceTotals(params: {
       : params.monthlySavings * 6;
   let commissionAmount = 0;
   if (params.rateType === "SIX_MONTH_SAVINGS_FEE") {
-    // Default rateValue 100 = 100% of (Total Monthly Saving x 6 Months)
     commissionAmount = Math.round((sixMo * params.rateValue) / 100);
+  } else if (params.rateType === "ONE_MONTH_RENEWAL_FEE") {
+    const baseRent = params.existingRent ?? params.monthlySavings;
+    commissionAmount = Math.round((baseRent * params.rateValue) / 100);
   } else if (params.rateType === "ANNUAL_SAVINGS_PCT") {
     commissionAmount = Math.round((params.annualSavings * params.rateValue) / 100);
   } else if (params.rateType === "MONTHLY_SAVINGS_PCT") {
@@ -216,13 +317,17 @@ export function calculateInvoiceTotals(params: {
     commissionAmount = Math.round(params.rateValue);
   }
   const legal = Math.round(params.legalCharges ?? params.conveyanceFee ?? 1800);
-  const subtotal = commissionAmount + legal;
+  const other = Math.round(params.otherCharges ?? 0);
+  const discount = Math.round(params.discountAmount ?? 0);
+  const subtotal = Math.max(0, commissionAmount + legal + other - discount);
   const gstAmount = Math.round((subtotal * params.gstPercent) / 100);
   const totalBillAmount = subtotal + gstAmount;
   return {
     sixMonthSavings: sixMo,
     commissionAmount,
     legalCharges: legal,
+    otherCharges: other,
+    discountAmount: discount,
     gstAmount,
     totalBillAmount,
   };
@@ -248,10 +353,25 @@ export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
   const rejectedEntry = sortedAuditsDesc.find(
     (a) => a.action === "STATUS_REJECTED"
   );
+  const portalAssignedAtDate = row.portalAssignedAt ?? row.createdAt;
   const effSavingMonthly = Math.max(
     0,
-    row.currentRent - (row.agreedRent ?? row.targetRent)
+    row.currentRent - (row.agreedRent ?? row.proposedRent ?? row.targetRent)
   );
+  const savings = computeSavingsBreakdown({
+    stage: row.stage,
+    currentRent: row.currentRent,
+    targetRent: row.targetRent,
+    proposedRent: row.proposedRent,
+    agreedRent: row.agreedRent,
+    leaseTermMonths: row.leaseTermMonths || 36,
+    leaseEndDate: leaseInfo.leaseEndDate || row.leaseEndDate,
+    portalAssignedAt: portalAssignedAtDate,
+    revisedRentEffectiveDate: row.revisedRentEffectiveDate,
+    agreementEffectiveDate: row.agreementEffectiveDate,
+    partialMonthProration: row.partialMonthProration,
+    billedCommissionAmount: row.bill?.commissionAmount ?? 0,
+  });
 
   return {
     id: row.id,
@@ -293,24 +413,49 @@ export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
     currentRent: row.currentRent,
     securityDeposit: row.securityDeposit ?? undefined,
     targetRent: row.targetRent,
+    proposedRent: row.proposedRent ?? undefined,
     agreedRent: row.agreedRent ?? undefined,
     approvedPercent: row.approvedPercent ?? undefined,
     revisedRentEffectiveDate:
       row.revisedRentEffectiveDate || row.agreementEffectiveDate || undefined,
     description: row.description ?? undefined,
-    leaseTermMonths: row.leaseTermMonths,
+    leaseTermMonths: row.leaseTermMonths || 36,
     leaseEndDate: leaseInfo.leaseEndDate || row.leaseEndDate || undefined,
+    escalationRule: row.escalationRule || undefined,
+    partialMonthProration: row.partialMonthProration,
+    leaseRenewalEnabled: row.leaseRenewalEnabled,
+    billingEligible: row.billingEligible,
+    renewalChargeApplicable: row.renewalChargeApplicable,
     caseTrack: (leaseInfo.track || row.caseTrack) as CaseTrack,
     trackReason: leaseInfo.reason,
     daysToExpiry: leaseInfo.daysToExpiry,
-    vendorAssignedAt: vendorAssignEntry?.timestamp.toISOString(),
+    portalAssignedAt: portalAssignedAtDate.toISOString(),
+    originalVendorAssignedAt:
+      row.originalVendorAssignedAt?.toISOString() ??
+      row.vendorAssignedAt?.toISOString() ??
+      vendorAssignEntry?.timestamp.toISOString(),
+    vendorAssignedAt:
+      row.vendorAssignedAt?.toISOString() ??
+      vendorAssignEntry?.timestamp.toISOString(),
+    firstLandlordContactAt: row.firstLandlordContactAt?.toISOString(),
+    lastFollowUpAt: row.lastFollowUpAt?.toISOString(),
+    nextFollowUpAt: row.nextFollowUpAt?.toISOString(),
+    expectedCompletionDate: row.expectedCompletionDate || undefined,
+    negotiationCompletedAt: row.negotiationCompletedAt?.toISOString(),
+    landlordAcceptedAt: row.landlordAcceptedAt?.toISOString(),
+    clientApprovedAt:
+      row.clientApprovedAt?.toISOString() ??
+      row.agreementApprovedAt?.toISOString(),
+    landlordResponseAt: row.landlordResponseAt?.toISOString(),
     approvedAt:
       approvedEntry?.timestamp.toISOString() ??
       (row.stage === "APPROVED" ? row.updatedAt.toISOString() : undefined),
     rejectedAt:
+      row.rejectedAt?.toISOString() ??
       rejectedEntry?.timestamp.toISOString() ??
       (row.stage === "REJECTED" ? row.updatedAt.toISOString() : undefined),
     thirtySixMonthSavings: effSavingMonthly * 36,
+    savings,
     agreementStatus: (row.agreementStatus || "NONE") as AgreementStatus,
     agreementType: (row.agreementType as AgreementType) || undefined,
     agreementTitle: row.agreementTitle || undefined,
@@ -326,12 +471,18 @@ export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
     agreementDraftedAt: row.agreementDraftedAt?.toISOString(),
     agreementApprovedBy: row.agreementApprovedBy || undefined,
     agreementApprovedAt: row.agreementApprovedAt?.toISOString(),
+    agreementExecutedAt: row.agreementExecutedAt?.toISOString(),
+    currentAgreementVersion: row.currentAgreementVersion || 1,
     assignedVendorId: row.assignedVendorId ?? "",
     assignedNegotiator: row.assignedNegotiator,
     vendorAccessStatus: row.vendorAccessStatus as VendorAccessStatus,
     scheduledWorkWindow: row.scheduledWorkWindow ?? undefined,
     stage: row.stage as NegotiationStage,
+    negotiationProgress: row.negotiationProgress ?? 0,
+    rejectionFeedbackPending: row.rejectionFeedbackPending ?? false,
     declineReason: row.declineReason ?? undefined,
+    reopenCount: row.reopenCount ?? 0,
+    reopenReason: row.reopenReason || undefined,
     notes: row.notes ?? undefined,
     callLogs: row.callLogs.map((l) => ({
       id: l.id,
@@ -347,6 +498,75 @@ export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
       resultingStage: (l.resultingStage as NegotiationStage | null) ?? undefined,
       discussedRent: l.discussedRent ?? undefined,
       notes: l.notes,
+    })),
+    vendorHistory: (row.vendorHistory || []).map((v) => ({
+      id: v.id,
+      caseId: v.caseId,
+      vendorId: v.vendorId,
+      vendorName: v.vendorName,
+      assignedBy: v.assignedBy,
+      assignedAt: v.assignedAt.toISOString(),
+      unassignedAt: v.unassignedAt?.toISOString(),
+      reason: v.reason,
+      isOriginal: v.isOriginal,
+    })),
+    documents: (row.documents || []).map((d) => ({
+      id: d.id,
+      caseId: d.caseId,
+      docType: d.docType as DocumentType,
+      title: d.title,
+      fileName: d.fileName,
+      mimeType: d.mimeType,
+      fileSize: d.fileSize,
+      version: d.version,
+      uploadedBy: d.uploadedBy,
+      uploadedByRole: d.uploadedByRole,
+      status: d.status,
+      isClientVisible: d.isClientVisible,
+      remarks: d.remarks,
+      createdAt: d.createdAt.toISOString(),
+    })),
+    agreementVersions: (row.agreementVersions || []).map((av) => ({
+      id: av.id,
+      caseId: av.caseId,
+      versionNumber: av.versionNumber,
+      agreementType: av.agreementType as AgreementType,
+      docStatus: av.docStatus as AgreementStatus,
+      title: av.title,
+      effectiveDate: av.effectiveDate,
+      expiryDate: av.expiryDate,
+      currentRent: av.currentRent,
+      proposedRent: av.proposedRent ?? undefined,
+      revisedRent: av.revisedRent,
+      securityDepositNote: av.securityDepositNote,
+      escalationClause: av.escalationClause,
+      specialClauses: av.specialClauses,
+      bodyText: av.bodyText,
+      clientRemarks: av.clientRemarks,
+      createdBy: av.createdBy,
+      createdByRole: av.createdByRole,
+      approvedBy: av.approvedBy ?? undefined,
+      approvedAt: av.approvedAt?.toISOString(),
+      executedAt: av.executedAt?.toISOString(),
+      createdAt: av.createdAt.toISOString(),
+    })),
+    renewals: (row.renewals || []).map((rn) => ({
+      id: rn.id,
+      caseId: rn.caseId,
+      renewalCycle: rn.renewalCycle,
+      previousStartDate: rn.previousStartDate,
+      previousEndDate: rn.previousEndDate,
+      newStartDate: rn.newStartDate,
+      newEndDate: rn.newEndDate,
+      termMonths: rn.termMonths,
+      previousRent: rn.previousRent,
+      renewedRent: rn.renewedRent,
+      rentUnchanged: rn.rentUnchanged,
+      status: rn.status,
+      billingApplicable: rn.billingApplicable,
+      notes: rn.notes,
+      completedAt: rn.completedAt?.toISOString(),
+      createdAt: rn.createdAt.toISOString(),
     })),
     billId: row.bill?.id,
     createdAt: row.createdAt.toISOString(),
@@ -381,6 +601,8 @@ export function redactCaseForRole(
       agreementDraftedBy:
         c.agreementDraftedBy ? "Negotiation Desk" : undefined,
       callLogs: [],
+      vendorHistory: [],
+      documents: (c.documents || []).filter((d) => d.isClientVisible),
       auditTrail: c.auditTrail
         .filter(
           (a) =>
@@ -440,12 +662,13 @@ export function redactCaseForRole(
   return c;
 }
 
-export function mapBillRecord(row: {
+export function mapBillRecord(row: PrismaBillWithRelations | {
   id: string;
   billNumber: string;
   caseId: string;
   propertyCode: string;
   clientName: string;
+  clientUserId?: string | null;
   vendorId: string;
   negotiatorName: string;
   monthlySavings: number;
@@ -456,15 +679,42 @@ export function mapBillRecord(row: {
   commissionAmount: number;
   conveyanceFee: number;
   legalCharges?: number;
+  otherCharges?: number;
+  discountAmount?: number;
   revisedRentFrom?: string;
+  serviceEventType?: string;
+  isConsolidated?: boolean;
+  consolidatedCaseIds?: string;
   gstPercent: number;
   gstAmount: number;
   totalBillAmount: number;
+  paidAmount?: number;
+  dueDate?: Date | null;
+  sentAt?: Date | null;
   invoiceNotes: string | null;
   status: string;
   submittedAt: Date;
   approvedAt: Date | null;
   paidAt: Date | null;
+  payments?: {
+    id: string;
+    billId: string;
+    amount: number;
+    paymentDate: Date;
+    method: string;
+    referenceNo: string;
+    notes: string;
+    recordedBy: string;
+  }[];
+  adjustments?: {
+    id: string;
+    billId: string;
+    adjustmentType: string;
+    amount: number;
+    reason: string;
+    createdBy: string;
+    createdAt: Date;
+  }[];
 }): AutoBill {
   return {
     id: row.id,
@@ -472,6 +722,7 @@ export function mapBillRecord(row: {
     caseId: row.caseId,
     propertyCode: row.propertyCode,
     clientName: row.clientName,
+    clientUserId: row.clientUserId ?? undefined,
     vendorId: row.vendorId,
     negotiatorName: row.negotiatorName,
     monthlySavings: row.monthlySavings,
@@ -482,14 +733,43 @@ export function mapBillRecord(row: {
     commissionAmount: row.commissionAmount,
     conveyanceFee: row.conveyanceFee,
     legalCharges: row.legalCharges ?? row.conveyanceFee ?? 1800,
+    otherCharges: row.otherCharges ?? 0,
+    discountAmount: row.discountAmount ?? 0,
     revisedRentFrom: row.revisedRentFrom || undefined,
+    serviceEventType: row.serviceEventType || "RENT_NEGOTIATION",
+    isConsolidated: row.isConsolidated ?? false,
+    consolidatedCaseIds: row.consolidatedCaseIds
+      ? row.consolidatedCaseIds.split(",").filter(Boolean)
+      : undefined,
     gstPercent: row.gstPercent,
     gstAmount: row.gstAmount,
     totalBillAmount: row.totalBillAmount,
+    paidAmount: row.paidAmount ?? (row.status === "PAID" ? row.totalBillAmount : 0),
+    dueDate: row.dueDate?.toISOString(),
+    sentAt: row.sentAt?.toISOString(),
     invoiceNotes: row.invoiceNotes ?? undefined,
-    status: row.status as AutoBill["status"],
+    status: row.status as BillStatus,
     submittedAt: row.submittedAt.toISOString(),
     approvedAt: row.approvedAt?.toISOString(),
     paidAt: row.paidAt?.toISOString(),
+    payments: (row.payments || []).map((p) => ({
+      id: p.id,
+      billId: p.billId,
+      amount: p.amount,
+      paymentDate: p.paymentDate.toISOString(),
+      method: p.method,
+      referenceNo: p.referenceNo,
+      notes: p.notes,
+      recordedBy: p.recordedBy,
+    })),
+    adjustments: (row.adjustments || []).map((a) => ({
+      id: a.id,
+      billId: a.billId,
+      adjustmentType: a.adjustmentType as "CREDIT_NOTE" | "ADJUSTMENT",
+      amount: a.amount,
+      reason: a.reason,
+      createdBy: a.createdBy,
+      createdAt: a.createdAt.toISOString(),
+    })),
   };
 }

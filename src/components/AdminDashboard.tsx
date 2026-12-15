@@ -29,9 +29,18 @@ import {
   Trash2,
   AlertTriangle,
   Sparkles,
+  Eye,
+  Printer,
+  Settings,
+  RefreshCw,
 } from "lucide-react";
 import { parseSiteExcelBuffer } from "@/lib/siteExcel";
-import { exportPortfolioExcel } from "@/lib/exportExcel";
+import { exportPortfolioExcel, ReportPreset } from "@/lib/exportExcel";
+import {
+  formatDateIN,
+  REJECTION_REASONS,
+  REPORT_PRESETS,
+} from "@/lib/constants";
 import { formatDuration } from "@/lib/phone";
 import {
   AdminDealPipelineFunnel,
@@ -52,6 +61,7 @@ import {
   evaluateCaseSla,
 } from "@/lib/sla";
 import {
+  AppSettingsData,
   NegotiationCase,
   AutoBill,
   PublicUser,
@@ -67,15 +77,24 @@ import {
   VendorAccessBadge,
 } from "./StatusBadge";
 import { AgreementDraftModal } from "./AgreementDraftModal";
+import { SiteDetailView } from "./SiteDetailView";
 
 export type AdminSubView =
   | "overview"
+  | "clients"
   | "cases"
+  | "lease-renewal"
+  | "rent-negotiation"
   | "agreements"
+  | "approvals"
+  | "vendors"
+  | "savings"
+  | "reports"
   | "excel"
   | "calls"
   | "audit"
-  | "users";
+  | "users"
+  | "settings";
 
 interface AdminDashboardProps {
   user: PublicUser;
@@ -89,6 +108,7 @@ interface AdminDashboardProps {
   bills: AutoBill[];
   vendors: PublicUser[];
   users: PublicUser[];
+  settings?: AppSettingsData;
   onRefresh: () => Promise<void>;
   openAddModalSignal?: number;
 }
@@ -162,10 +182,13 @@ export function AdminDashboard({
   bills,
   vendors,
   users,
+  settings,
   onRefresh,
   openAddModalSignal,
 }: AdminDashboardProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [detailCase, setDetailCase] = useState<NegotiationCase | null>(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
   const [clientFilter, setClientFilter] = useState<string>("ALL");
   const [trackFilter, setTrackFilter] = useState<string>("ALL");
   const [importClientId, setImportClientId] = useState<string>("");
@@ -198,8 +221,26 @@ export function AdminDashboard({
   const [editAgreedRent, setEditAgreedRent] = useState("");
   const [editRevisedRentFrom, setEditRevisedRentFrom] = useState("");
   const [editDeclineReason, setEditDeclineReason] = useState("");
+  const [editFeedbackPending, setEditFeedbackPending] = useState(false);
+  const [editNextFollowUp, setEditNextFollowUp] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [savingInspect, setSavingInspect] = useState(false);
+
+  // Admin ERP Settings state
+  const [settingsForm, setSettingsForm] = useState<Partial<AppSettingsData>>({
+    defaultLeaseDurationMonths: settings?.defaultLeaseDurationMonths ?? 36,
+    defaultLegalCharges: settings?.defaultLegalCharges ?? 1800,
+    defaultGstPercent: settings?.defaultGstPercent ?? 18,
+    defaultServiceMonths: settings?.defaultServiceMonths ?? 6,
+    optionalRenewalOneMonthFee: settings?.optionalRenewalOneMonthFee ?? false,
+    companyName: settings?.companyName ?? "Rental Portal Commercial Lease Desk",
+    companyGstin: settings?.companyGstin ?? "",
+    companyAddress: settings?.companyAddress ?? "",
+    followUpReminderDays: settings?.followUpReminderDays ?? 180,
+    slaDiscussionHours: settings?.slaDiscussionHours ?? 48,
+    slaCloseDays: settings?.slaCloseDays ?? 8,
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const fmtDate = (iso?: string) => {
     if (!iso) return "—";
@@ -255,6 +296,8 @@ export function AdminDashboard({
       c.revisedRentEffectiveDate || c.agreementEffectiveDate || ""
     );
     setEditDeclineReason(c.declineReason || "");
+    setEditFeedbackPending(Boolean(c.rejectionFeedbackPending));
+    setEditNextFollowUp(c.nextFollowUpAt ? c.nextFollowUpAt.slice(0, 10) : "");
     setEditDescription(c.description || c.notes || "");
   };
 
@@ -805,9 +848,11 @@ export function AdminDashboard({
           stage: editStage,
           agreedRent: agreedNum > 0 ? agreedNum : undefined,
           revisedRentEffectiveDate: editRevisedRentFrom.trim() || undefined,
+          rejectionFeedbackPending: editFeedbackPending,
+          nextFollowUpAt: editNextFollowUp || undefined,
           declineReason:
-            editStage === "REJECTED"
-              ? editDeclineReason.trim() || editDescription.trim() || "Landlord not ready"
+            editStage === "REJECTED" || editFeedbackPending
+              ? editDeclineReason.trim() || editDescription.trim() || "Landlord Not Ready"
               : undefined,
           description: editDescription,
         }),
@@ -923,6 +968,38 @@ export function AdminDashboard({
           ).toFixed(2)
         )
       : 0;
+
+  const activeDetailCase = detailCase
+    ? cases.find((c) => c.id === detailCase.id) || detailCase
+    : null;
+
+  if (activeDetailCase) {
+    return (
+      <div className="space-y-4">
+        <SiteDetailView
+          siteCase={activeDetailCase}
+          role="ADMIN"
+          onBack={() => setDetailCase(null)}
+          onRefresh={onRefresh}
+          onOpenAgreementModal={(c) => setAgreementModalCase(c)}
+          onOpenInspectEdit={(c) => {
+            setDetailCase(null);
+            openInspect(c);
+          }}
+        />
+        {agreementModalCase && (
+          <AgreementDraftModal
+            siteCase={agreementModalCase}
+            role="ADMIN"
+            onClose={() => setAgreementModalCase(null)}
+            onSaved={async () => {
+              await onRefresh();
+            }}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -1919,10 +1996,18 @@ export function AdminDashboard({
                       <td className="py-3.5 px-4 text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <button
+                            type="button"
+                            onClick={() => setDetailCase(c)}
+                            className="rounded-lg px-2.5 py-1.5 text-xs font-bold bg-[#FFF3ED] hover:bg-[#FF5800] text-[#C2410C] hover:text-white border border-[#FFAC80] transition inline-flex items-center gap-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Full Page
+                          </button>
+                          <button
                             onClick={() => openInspect(c)}
                             className="rounded-lg px-3 py-1.5 text-xs font-bold bg-[#18181B] hover:bg-[#F15A24] text-white transition"
                           >
-                            Inspect / Edit
+                            Inspect
                           </button>
                           <button
                             type="button"
@@ -2437,6 +2522,633 @@ export function AdminDashboard({
                 </div>
               ))
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 7. CLIENTS DIRECTORY & PORTFOLIO ==================== */}
+      {subView === "clients" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-[#121214] text-white p-5 flex items-center justify-between">
+            <div>
+              <div className="text-[10px] font-bold uppercase text-[#FFAC80]">
+                Enterprise Client Management ({clients.length} Organizations)
+              </div>
+              <h2 className="text-base font-extrabold mt-0.5">Client Organizations &amp; Portfolio Impact</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onChangeSubView("users")}
+              className="rounded-xl bg-[#FF5800] text-white px-3.5 py-2 text-xs font-bold"
+            >
+              Manage Client Logins
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {clients.map((cl) => {
+              const clientCases = cases.filter(
+                (c) => c.clientAccount?.id === cl.id
+              );
+              const clApproved = clientCases.filter((c) => c.stage === "APPROVED");
+              const clSaving = clApproved.reduce(
+                (s, c) => s + Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent)),
+                0
+              );
+              return (
+                <div
+                  key={cl.id}
+                  className="rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-3"
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-[#FF5800]">
+                        {cl.city || "Corporate Client"}
+                      </span>
+                      <h3 className="text-sm font-extrabold text-[#121214]">{cl.name}</h3>
+                      <div className="text-[11px] font-mono text-gray-500">{cl.email}</div>
+                    </div>
+                    <span className="rounded-full bg-[#F4F5F7] px-2.5 py-0.5 text-[10px] font-bold">
+                      {clientCases.length} Sites
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center bg-[#F8F9FA] rounded-xl p-2.5 text-[11px]">
+                    <div>
+                      <div className="text-gray-500">Under Disc.</div>
+                      <div className="font-extrabold text-amber-700">
+                        {clientCases.filter((c) => c.stage !== "APPROVED" && c.stage !== "REJECTED").length}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-gray-500">Approved</div>
+                      <div className="font-extrabold text-emerald-700">{clApproved.length}</div>
+                    </div>
+                    <div>
+                      <div className="text-gray-500">Monthly Save</div>
+                      <div className="font-extrabold text-[#FF5800]">
+                        ₹{clSaving.toLocaleString("en-IN")}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClientFilter(cl.id);
+                      onChangeSubView("cases");
+                    }}
+                    className="w-full rounded-xl bg-[#121214] hover:bg-[#FF5800] text-white py-2 text-xs font-bold transition"
+                  >
+                    Filter {cl.name} Sites →
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 8. DEDICATED LEASE RENEWAL & RENT NEGOTIATION WORKFLOWS ==================== */}
+      {(subView === "lease-renewal" || subView === "rent-negotiation") && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-[#121214] text-white p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[10px] font-bold uppercase text-[#FFAC80]">
+                {subView === "lease-renewal"
+                  ? "Lease Renewal Pipeline (Supports Unchanged Rent Renewals)"
+                  : "Rent Reduction & Addendum Negotiation Pipeline"}
+              </div>
+              <h2 className="text-base font-extrabold mt-0.5">
+                {subView === "lease-renewal"
+                  ? "Lease Renewal Stores"
+                  : "Rent Negotiation Stores"}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void exportPortfolioExcel({
+                  cases,
+                  bills,
+                  vendors,
+                  role: "ADMIN",
+                  preset: subView === "lease-renewal" ? "LEASE_RENEWAL" : "RENT_NEGOTIATION",
+                })
+              }
+              className="rounded-xl bg-[#FF5800] text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export Track Excel
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {cases
+              .filter((c) =>
+                subView === "lease-renewal"
+                  ? c.caseTrack === "LEASE_RENEWAL" || (typeof c.daysToExpiry === "number" && c.daysToExpiry <= 180)
+                  : c.caseTrack === "RENT_NEGOTIATION"
+              )
+              .map((c) => (
+                <div
+                  key={c.id}
+                  className="rounded-2xl bg-white border border-[#E5E7EB] p-4 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[#FF5800]">
+                        {c.propertyCode}
+                      </span>
+                      <StatusBadge stage={c.stage} />
+                      <AgreementStatusBadge status={c.agreementStatus} />
+                    </div>
+                    <h3 className="text-sm font-extrabold text-[#121214]">{c.clientName}</h3>
+                    <div className="text-[11px] text-[#424242]">
+                      Portal Assigned: <strong>{formatDateIN(c.portalAssignedAt || c.createdAt)}</strong> • Rent: ₹{c.currentRent.toLocaleString("en-IN")} → ₹{(c.agreedRent ?? c.targetRent).toLocaleString("en-IN")}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-[#F4F5F7]">
+                    <button
+                      type="button"
+                      onClick={() => setDetailCase(c)}
+                      className="rounded-lg bg-[#121214] text-white px-3 py-1.5 text-xs font-bold"
+                    >
+                      Open Site Details →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAgreementModalCase(c)}
+                      className="rounded-lg bg-[#F4F5F7] text-[#121214] px-3 py-1.5 text-xs font-bold"
+                    >
+                      Draft / Review Deed
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 9. CLIENT APPROVALS QUEUE ==================== */}
+      {subView === "approvals" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5">
+            <h2 className="text-base font-extrabold text-[#121214]">
+              Client Approval &amp; Document Execution Tracker
+            </h2>
+            <p className="text-xs text-[#424242] mt-0.5">
+              Client-approved drafts must be formally marked Executed before realizing legal closure.
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] divide-y divide-[#F4F5F7]">
+            {cases
+              .filter((c) => c.agreementStatus !== "NONE")
+              .map((c) => (
+                <div key={c.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[#FF5800]">{c.propertyCode}</span>
+                      <AgreementStatusBadge status={c.agreementStatus} />
+                    </div>
+                    <div className="text-sm font-bold text-[#121214] mt-0.5">{c.clientName}</div>
+                    {c.agreementVersions?.[0]?.clientRemarks && (
+                      <div className="text-[11px] text-amber-800 mt-0.5">
+                        Remark: {c.agreementVersions[0].clientRemarks}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAgreementModalCase(c)}
+                      className="rounded-xl bg-[#121214] text-white px-3.5 py-2 text-xs font-bold"
+                    >
+                      Manage Draft / Execute
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDetailCase(c)}
+                      className="rounded-xl bg-[#F4F5F7] text-[#121214] px-3.5 py-2 text-xs font-bold"
+                    >
+                      Site Page
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 10. VENDOR MANAGEMENT & PERFORMANCE SCORECARD ==================== */}
+      {subView === "vendors" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-[#121214] text-white p-5 flex items-center justify-between">
+            <div>
+              <div className="text-[10px] font-bold uppercase text-[#FFAC80]">
+                Vendor Performance &amp; Reassignment Ledger
+              </div>
+              <h2 className="text-base font-extrabold mt-0.5">
+                Field Vendors ({vendors.length})
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void exportPortfolioExcel({
+                  cases,
+                  bills,
+                  vendors,
+                  role: "ADMIN",
+                  preset: "VENDOR_PERFORMANCE",
+                })
+              }
+              className="rounded-xl bg-[#FF5800] text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Vendor Performance Excel
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {slaAnalytics.vendorRows.map((v) => {
+              const vCases = cases.filter((c) => c.assignedNegotiator === v.vendorName);
+              const avgDays = (() => {
+                const done = vCases.filter(
+                  (c) => (c.stage === "APPROVED" || c.stage === "REJECTED") && c.vendorAssignedAt
+                );
+                if (!done.length) return "—";
+                const days =
+                  done.reduce((s, c) => {
+                    const end = new Date(c.approvedAt || c.rejectedAt || c.updatedAt).getTime();
+                    const start = new Date(c.vendorAssignedAt!).getTime();
+                    return s + Math.max(0, (end - start) / 86400000);
+                  }, 0) / done.length;
+                return `${days.toFixed(1)}d`;
+              })();
+              return (
+                <div
+                  key={v.vendorName}
+                  className="rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-extrabold text-[#121214]">{v.vendorName}</h3>
+                    <span className="rounded-full bg-[#FFF3ED] text-[#FF5800] px-2.5 py-0.5 text-[10px] font-bold">
+                      Avg: {avgDays}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2 text-center bg-[#F8F9FA] rounded-xl p-2.5 text-[11px]">
+                    <div><div className="text-gray-500">Assigned</div><strong>{v.totalAssigned}</strong></div>
+                    <div><div className="text-gray-500">Disc.</div><strong className="text-amber-700">{v.inProgress}</strong></div>
+                    <div><div className="text-gray-500">Appr.</div><strong className="text-emerald-700">{v.completed}</strong></div>
+                    <div><div className="text-gray-500">Rej.</div><strong className="text-red-600">{v.rejected}</strong></div>
+                  </div>
+                  <div className="text-xs font-bold text-[#121214]">
+                    Monthly Saved: ₹{v.monthlySaved.toLocaleString("en-IN")}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 11. SAVINGS ANALYTICS MATRIX ==================== */}
+      {subView === "savings" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold text-[#121214]">
+                Enterprise Savings Analytics (Projected vs Approved vs Realized vs Billed)
+              </h2>
+              <p className="text-xs text-[#424242]">
+                Computed by backend Savings Engine using confirmed Revised Rent Effective Dates with daily proration.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void exportPortfolioExcel({
+                  cases,
+                  bills,
+                  vendors,
+                  role: "ADMIN",
+                  preset: "ACTUAL_SAVINGS",
+                })
+              }
+              className="rounded-xl bg-[#121214] text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5 text-[#FFAC80]" />
+              Export Savings Workbook
+            </button>
+          </div>
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F8F9FA] border-b border-[#E5E7EB] text-[10px] uppercase text-[#424242]">
+                <tr>
+                  <th className="py-2.5 px-3">Store ID &amp; Name</th>
+                  <th className="py-2.5 px-3">Portal Assigned</th>
+                  <th className="py-2.5 px-3">Existing</th>
+                  <th className="py-2.5 px-3">Revised</th>
+                  <th className="py-2.5 px-3">Monthly / 36-Mo Save</th>
+                  <th className="py-2.5 px-3">Realized To-Date</th>
+                  <th className="py-2.5 px-3">6-Mo Service Fee</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F4F5F7]">
+                {cases.map((c) => {
+                  const sv = c.savings;
+                  return (
+                    <tr
+                      key={c.id}
+                      onClick={() => setDetailCase(c)}
+                      className="hover:bg-[#FFF8F5] cursor-pointer"
+                    >
+                      <td className="py-2.5 px-3 font-bold">
+                        <span className="font-mono text-[#FF5800] block">{c.propertyCode}</span>
+                        {c.clientName}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px]">
+                        {formatDateIN(c.portalAssignedAt || c.createdAt)}
+                      </td>
+                      <td className="py-2.5 px-3 tabular-nums">₹{c.currentRent.toLocaleString("en-IN")}</td>
+                      <td className="py-2.5 px-3 tabular-nums font-bold text-[#FF5800]">
+                        ₹{(sv?.oneMonthRevisedRent ?? c.agreedRent ?? c.targetRent).toLocaleString("en-IN")}
+                      </td>
+                      <td className="py-2.5 px-3 tabular-nums">
+                        <div>₹{(sv?.monthlySavings ?? 0).toLocaleString("en-IN")}/mo</div>
+                        <div className="text-[10px] text-emerald-700 font-bold">
+                          36m: ₹{(sv?.thirtySixMonthSavings ?? 0).toLocaleString("en-IN")}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 tabular-nums font-extrabold">
+                        ₹{(sv?.realizedSavingsToDate ?? 0).toLocaleString("en-IN")}
+                      </td>
+                      <td className="py-2.5 px-3 tabular-nums font-semibold">
+                        ₹{((sv?.monthlySavings ?? 0) * 6).toLocaleString("en-IN")}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 12. REPORTS & EXPORTS CENTER ==================== */}
+      {subView === "reports" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-[#121214] text-white p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[10px] font-bold uppercase text-[#FFAC80]">
+                10-Sheet Excel &amp; Executive Management PDF Suite
+              </div>
+              <h2 className="text-base font-extrabold mt-0.5">
+                Download, Preview, or Print Portfolio Reports
+              </h2>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPdfPreviewUrl("/api/cases/summary-pdf")}
+                className="rounded-xl bg-[#FF5800] text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Preview Executive PDF
+              </button>
+              <a
+                href="/api/cases/summary-pdf?download=1"
+                className="rounded-xl bg-white/15 text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download PDF
+              </a>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {REPORT_PRESETS.map((preset) => (
+              <div
+                key={preset.id}
+                className="rounded-xl bg-white border border-[#E5E7EB] p-4 flex flex-col justify-between gap-3"
+              >
+                <div>
+                  <div className="font-bold text-xs text-[#121214]">{preset.title}</div>
+                  <div className="text-[11px] text-[#424242] mt-0.5">{preset.description}</div>
+                </div>
+                <div className="flex items-center gap-2 pt-2 border-t border-[#F4F5F7]">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await exportPortfolioExcel({
+                        cases,
+                        bills,
+                        vendors,
+                        role: "ADMIN",
+                        preset: preset.id as ReportPreset,
+                      });
+                      showToast(`Exported ${preset.title} (.xlsx)`);
+                    }}
+                    className="flex-1 rounded-lg bg-[#121214] hover:bg-[#FF5800] text-white py-1.5 px-3 text-[11px] font-bold inline-flex items-center justify-center gap-1"
+                  >
+                    <Download className="w-3 h-3" /> Excel (.xlsx)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPdfPreviewUrl(
+                        `/api/cases/summary-pdf?title=${encodeURIComponent(preset.title)}${
+                          preset.id === "UNDER_DISCUSSION"
+                            ? "&stage=IN_DISCUSSION"
+                            : preset.id === "APPROVED"
+                            ? "&stage=APPROVED"
+                            : preset.id === "REJECTED"
+                            ? "&stage=REJECTED"
+                            : preset.id === "LEASE_RENEWAL"
+                            ? "&track=LEASE_RENEWAL"
+                            : ""
+                        }`
+                      )
+                    }
+                    className="rounded-lg bg-[#F4F5F7] hover:bg-[#E5E7EB] text-[#121214] py-1.5 px-3 text-[11px] font-bold"
+                  >
+                    PDF
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 13. ADMIN PORTAL SETTINGS ==================== */}
+      {subView === "settings" && (
+        <div className="rounded-2xl bg-white border border-[#E5E7EB] p-6 max-w-3xl space-y-4">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#FF5800]">
+            <Settings className="w-4 h-4" />
+            Commercial, Billing, GST &amp; Reminder Configuration
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="block font-bold mb-1">Company Name</label>
+              <input
+                value={settingsForm.companyName || ""}
+                onChange={(e) => setSettingsForm({ ...settingsForm, companyName: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Company GSTIN</label>
+              <input
+                value={settingsForm.companyGstin || ""}
+                onChange={(e) => setSettingsForm({ ...settingsForm, companyGstin: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Registered Office Address</label>
+              <input
+                value={settingsForm.companyAddress || ""}
+                onChange={(e) => setSettingsForm({ ...settingsForm, companyAddress: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Default Legal Charges (₹)</label>
+              <input
+                type="number"
+                value={settingsForm.defaultLegalCharges ?? 1800}
+                onChange={(e) =>
+                  setSettingsForm({ ...settingsForm, defaultLegalCharges: Number(e.target.value) })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] font-bold"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Default Service Months</label>
+              <input
+                type="number"
+                value={settingsForm.defaultServiceMonths ?? 6}
+                onChange={(e) =>
+                  setSettingsForm({ ...settingsForm, defaultServiceMonths: Number(e.target.value) })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] font-bold"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Default GST (%)</label>
+              <input
+                type="number"
+                value={settingsForm.defaultGstPercent ?? 18}
+                onChange={(e) =>
+                  setSettingsForm({ ...settingsForm, defaultGstPercent: Number(e.target.value) })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] font-bold"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Default Lease Months</label>
+              <input
+                type="number"
+                value={settingsForm.defaultLeaseDurationMonths ?? 36}
+                onChange={(e) =>
+                  setSettingsForm({ ...settingsForm, defaultLeaseDurationMonths: Number(e.target.value) })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] font-bold"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Follow-Up Reminder (Days)</label>
+              <input
+                type="number"
+                value={settingsForm.followUpReminderDays ?? 180}
+                onChange={(e) =>
+                  setSettingsForm({
+                    ...settingsForm,
+                    followUpReminderDays: Number(e.target.value),
+                  })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB]"
+              />
+            </div>
+            <div className="flex items-end pb-1">
+              <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settingsForm.optionalRenewalOneMonthFee)}
+                  onChange={(e) =>
+                    setSettingsForm({
+                      ...settingsForm,
+                      optionalRenewalOneMonthFee: e.target.checked,
+                    })
+                  }
+                  className="accent-[#FF5800]"
+                />
+                Enable 1-Mo Renewal Fee
+              </label>
+            </div>
+          </div>
+          <div className="flex justify-end pt-2">
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={async () => {
+                setSavingSettings(true);
+                try {
+                  const res = await fetch("/api/settings", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(settingsForm),
+                  });
+                  if (res.ok) {
+                    await onRefresh();
+                    showToast("Portal commercial & SLA settings saved.");
+                  }
+                } finally {
+                  setSavingSettings(false);
+                }
+              }}
+              className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-5 py-2.5 text-xs font-bold"
+            >
+              {savingSettings ? "Saving Settings..." : "Save Configuration"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN PDF PREVIEW MODAL */}
+      {pdfPreviewUrl && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-5xl w-full h-[86vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="bg-[#121214] text-white px-5 py-3 flex items-center justify-between">
+              <span className="text-xs font-bold">Executive Management PDF Preview</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const f = document.getElementById("admin-pdf-frame") as HTMLIFrameElement | null;
+                    f?.contentWindow?.print();
+                  }}
+                  className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1"
+                >
+                  <Printer className="w-3 h-3" /> Print
+                </button>
+                <a
+                  href={`${pdfPreviewUrl}${pdfPreviewUrl.includes("?") ? "&" : "?"}download=1`}
+                  className="rounded-lg bg-[#FF5800] hover:bg-[#E04E00] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1"
+                >
+                  <Download className="w-3 h-3" /> Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPdfPreviewUrl(null)}
+                  className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-bold"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            <iframe
+              id="admin-pdf-frame"
+              src={pdfPreviewUrl}
+              className="flex-1 w-full bg-[#F4F5F7]"
+              title="Executive PDF Preview"
+            />
           </div>
         </div>
       )}
@@ -3031,38 +3743,85 @@ export function AdminDashboard({
                     </div>
                   </div>
                 </div>
-                {editStage === "REJECTED" && (
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-red-700">
-                      Landlord Rejection Feedback (Shown to Client)
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {[
-                        "Not Done — Landlord not ready for rent cut",
-                        "Landlord insisted on continuing existing rent",
-                        "Renewal declined — landlord planning self-use",
-                      ].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => {
-                            setEditDeclineReason(preset);
-                            if (!editDescription) setEditDescription(preset);
+                {(editStage === "REJECTED" || editFeedbackPending) && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="block text-xs font-bold text-red-700">
+                        Standardized Rejection Reason / Pending Feedback
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editFeedbackPending}
+                          onChange={(e) => {
+                            setEditFeedbackPending(e.target.checked);
+                            if (e.target.checked && editStage === "REJECTED") {
+                              setEditStage("IN_DISCUSSION");
+                            }
                           }}
-                          className="rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-red-800 px-2.5 py-1 text-[10px] font-bold"
-                        >
-                          {preset}
-                        </button>
-                      ))}
+                          className="accent-amber-600"
+                        />
+                        Keep Under Discussion (Landlord Feedback Pending)
+                      </label>
                     </div>
+                    <select
+                      value={
+                        REJECTION_REASONS.includes(editDeclineReason as (typeof REJECTION_REASONS)[number])
+                          ? editDeclineReason
+                          : ""
+                      }
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          setEditDeclineReason(e.target.value);
+                          if (e.target.value === "Landlord Feedback Pending") {
+                            setEditFeedbackPending(true);
+                            setEditStage("IN_DISCUSSION");
+                          }
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-red-200 text-xs font-semibold"
+                    >
+                      <option value="">-- Choose Standardized Rejection Reason --</option>
+                      {REJECTION_REASONS.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
                     <input
                       value={editDeclineReason}
                       onChange={(e) => setEditDeclineReason(e.target.value)}
-                      placeholder="Enter landlord feedback (e.g. Landlord not ready)..."
+                      placeholder="Custom detail / landlord remarks..."
                       className="w-full px-3 py-2 rounded-xl bg-white border border-red-200 text-xs"
                     />
                   </div>
                 )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="block font-bold text-drox-graphite mb-1">
+                      Next Follow-Up Date
+                    </label>
+                    <input
+                      type="date"
+                      value={editNextFollowUp}
+                      onChange={(e) => setEditNextFollowUp(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200"
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = selectedCase;
+                        setSelectedCase(null);
+                        setDetailCase(cur);
+                      }}
+                      className="w-full rounded-xl bg-[#121214] hover:bg-[#FF5800] text-white py-2 px-3 text-xs font-bold transition"
+                    >
+                      Open Complete Site Detail, Docs &amp; Timeline →
+                    </button>
+                  </div>
+                </div>
                 {editStage === "APPROVED" &&
                   selectedCase.caseTrack === "LEASE_RENEWAL" && (
                     <button

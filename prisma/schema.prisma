@@ -70,15 +70,21 @@ model NegotiationCase {
   currentRent         Int      // Existing Monthly Rent
   securityDeposit     Int?     // Refundable Security Deposit
   targetRent          Int      // Expected / Target Reduced Rent
-  agreedRent          Int?     // Approved / Discussed Rent Amount
+  proposedRent        Int?     // Vendor Proposed Monthly Rent
+  agreedRent          Int?     // Final Negotiated / Approved Monthly Rent
   approvedPercent     Float?   // % Rent Reduction / Approved
   revisedRentEffectiveDate String @default("") // Revised rent applicable from (Month / Date)
   description         String?  // Justification / Negotiation Notes
-  leaseTermMonths     Int      @default(24)
+  leaseTermMonths     Int      @default(36)
   leaseEndDate        String   @default("")
+  escalationRule      String   @default("")
+  partialMonthProration Boolean @default(true)
+  leaseRenewalEnabled Boolean  @default(false)
+  billingEligible     Boolean  @default(true)
+  renewalChargeApplicable Boolean @default(false)
   caseTrack           String   @default("RENT_NEGOTIATION") // RENT_NEGOTIATION | LEASE_RENEWAL
-  agreementStatus     String   @default("NONE") // NONE | PENDING_ADMIN | SENT_TO_CLIENT | APPROVED_SENT
-  agreementType       String   @default("") // RENT_REDUCTION_ADDENDUM | LEASE_RENEWAL_AGREEMENT
+  agreementStatus     String   @default("NONE") // NONE | DRAFT_PENDING | DRAFT_CREATED | PENDING_ADMIN | SENT_TO_CLIENT | UNDER_CLIENT_REVIEW | REVISION_REQUESTED | CLIENT_APPROVED | FINAL_DOCUMENT_CREATED | PENDING_EXECUTION | APPROVED_SENT | EXECUTED
+  agreementType       String   @default("") // RENT_REDUCTION_ADDENDUM | LEASE_RENEWAL_AGREEMENT | LEAVE_AND_LICENSE_AGREEMENT | SUPPLEMENTAL_LEASE_AMENDMENT
   agreementTitle      String   @default("")
   agreementEffectiveDate String @default("")
   agreementRenewalMonths Int?
@@ -92,13 +98,32 @@ model NegotiationCase {
   agreementDraftedAt  DateTime?
   agreementApprovedBy String   @default("")
   agreementApprovedAt DateTime?
+  agreementExecutedAt DateTime?
+  currentAgreementVersion Int  @default(1)
   assignedVendorId    String?  // Assigned VENDOR login (hidden from CLIENT)
   assignedNegotiator  String   @default("Unassigned")
   vendorAccessStatus  String   @default("LOCKED") // LOCKED | ACTIVE | PAUSED
   scheduledWorkWindow String?
   stage               String   @default("NOT_ASSIGNED") // NOT_ASSIGNED | ASSIGNED | IN_DISCUSSION | REJECTED | APPROVED
+  negotiationProgress Int      @default(0) // 0..100
+  rejectionFeedbackPending Boolean @default(false)
   declineReason       String?
+  reopenCount         Int      @default(0)
+  reopenReason        String   @default("")
   notes               String?
+
+  portalAssignedAt       DateTime?
+  originalVendorAssignedAt DateTime?
+  vendorAssignedAt       DateTime?
+  firstLandlordContactAt DateTime?
+  lastFollowUpAt         DateTime?
+  nextFollowUpAt         DateTime?
+  expectedCompletionDate String   @default("")
+  negotiationCompletedAt DateTime?
+  landlordAcceptedAt     DateTime?
+  clientApprovedAt       DateTime?
+  landlordResponseAt     DateTime?
+  rejectedAt             DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -108,6 +133,10 @@ model NegotiationCase {
   callLogs       CallLog[]
   auditTrail     AuditEntry[]
   bill           AutoBill?
+  vendorHistory  VendorAssignmentHistory[]
+  documents      SiteDocument[]
+  agreementVersions AgreementVersion[]
+  renewals       LeaseRenewalRecord[]
 
   @@index([clientUserId])
   @@index([assignedVendorId, vendorAccessStatus])
@@ -143,6 +172,7 @@ model AutoBill {
   caseId           String    @unique
   propertyCode     String
   clientName       String
+  clientUserId     String?
   vendorId         String
   negotiatorName   String
   monthlySavings   Int
@@ -153,20 +183,185 @@ model AutoBill {
   commissionAmount Int
   conveyanceFee    Int       @default(1800)
   legalCharges     Int       @default(1800)
+  otherCharges     Int       @default(0)
+  discountAmount   Int       @default(0)
   revisedRentFrom  String    @default("")
+  serviceEventType String    @default("RENT_NEGOTIATION") // RENT_NEGOTIATION | LEASE_RENEWAL
+  isConsolidated   Boolean   @default(false)
+  consolidatedCaseIds String @default("")
   gstPercent       Float     @default(18)
   gstAmount        Int       @default(0)
   totalBillAmount  Int
+  paidAmount       Int       @default(0)
+  dueDate          DateTime?
+  sentAt           DateTime?
   invoiceNotes     String?
-  status           String    @default("AUTO_SUBMITTED")
+  status           String    @default("AUTO_SUBMITTED") // DRAFT | READY_FOR_BILLING | AUTO_SUBMITTED | SENT | PARTIALLY_PAID | APPROVED | PAID | OVERDUE | CANCELLED
   submittedAt      DateTime  @default(now())
   approvedAt       DateTime?
   paidAt           DateTime?
 
-  case   NegotiationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
-  vendor User            @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  case        NegotiationCase     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  vendor      User                @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  payments    PaymentRecord[]
+  adjustments BillingAdjustment[]
 
   @@index([vendorId, status])
+  @@index([clientUserId, status])
+}
+
+model PaymentRecord {
+  id          String   @id @default(cuid())
+  billId      String
+  amount      Int
+  paymentDate DateTime @default(now())
+  method      String   @default("NEFT/RTGS")
+  referenceNo String   @default("")
+  notes       String   @default("")
+  recordedBy  String
+  createdAt   DateTime @default(now())
+
+  bill AutoBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId, paymentDate])
+}
+
+model BillingAdjustment {
+  id             String   @id @default(cuid())
+  billId         String
+  adjustmentType String   @default("CREDIT_NOTE") // CREDIT_NOTE | ADJUSTMENT
+  amount         Int
+  reason         String
+  createdBy      String
+  createdAt      DateTime @default(now())
+
+  bill AutoBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId, createdAt])
+}
+
+model VendorAssignmentHistory {
+  id           String    @id @default(cuid())
+  caseId       String
+  vendorId     String
+  vendorName   String
+  assignedBy   String
+  assignedAt   DateTime  @default(now())
+  unassignedAt DateTime?
+  reason       String    @default("")
+  isOriginal   Boolean   @default(false)
+
+  case NegotiationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, assignedAt])
+  @@index([vendorId, assignedAt])
+}
+
+model SiteDocument {
+  id              String   @id @default(cuid())
+  caseId          String
+  docType         String   // EXISTING_LEASE | LEASE_RENEWAL | DRAFT_AGREEMENT | FINAL_AGREEMENT | DRAFT_ADDENDUM | FINAL_ADDENDUM | EXECUTED_AGREEMENT | EXECUTED_ADDENDUM | SUPPORTING_DOC
+  title           String
+  fileName        String
+  mimeType        String   @default("application/pdf")
+  fileSize        Int      @default(0)
+  dataBase64      String   // Stored PDF/image bytes
+  version         Int      @default(1)
+  uploadedBy      String
+  uploadedByRole  String
+  status          String   @default("DRAFT_CREATED")
+  isClientVisible Boolean  @default(true)
+  remarks         String   @default("")
+  createdAt       DateTime @default(now())
+
+  case NegotiationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, createdAt])
+}
+
+model AgreementVersion {
+  id                  String    @id @default(cuid())
+  caseId              String
+  versionNumber       Int
+  agreementType       String
+  docStatus           String
+  title               String
+  effectiveDate       String    @default("")
+  expiryDate          String    @default("")
+  currentRent         Int
+  proposedRent        Int?
+  revisedRent         Int
+  securityDepositNote String    @default("")
+  escalationClause    String    @default("")
+  specialClauses      String    @default("")
+  bodyText            String
+  clientRemarks       String    @default("")
+  createdBy           String
+  createdByRole       String
+  approvedBy          String?
+  approvedAt          DateTime?
+  executedAt          DateTime?
+  createdAt           DateTime  @default(now())
+
+  case NegotiationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, versionNumber])
+}
+
+model LeaseRenewalRecord {
+  id                String    @id @default(cuid())
+  caseId            String
+  renewalCycle      Int       @default(1)
+  previousStartDate String    @default("")
+  previousEndDate   String    @default("")
+  newStartDate      String    @default("")
+  newEndDate        String    @default("")
+  termMonths        Int       @default(36)
+  previousRent      Int
+  renewedRent       Int
+  rentUnchanged     Boolean   @default(false)
+  status            String    @default("IN_PROGRESS") // IN_PROGRESS | AGREEMENT_SENT | CLIENT_APPROVED | EXECUTED | COMPLETED | DECLINED
+  billingApplicable Boolean   @default(false)
+  notes             String    @default("")
+  completedAt       DateTime?
+  createdAt         DateTime  @default(now())
+
+  case NegotiationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, renewalCycle])
+}
+
+model InAppNotification {
+  id           String   @id @default(cuid())
+  targetRole   String?  // ADMIN | CLIENT | VENDOR | ACCOUNTS
+  targetUserId String?
+  caseId       String?
+  title        String
+  message      String
+  category     String   @default("INFO") // SITE | VENDOR | AGREEMENT | BILLING | SLA | EXPIRY
+  isRead       Boolean  @default(false)
+  linkTab      String?
+  createdAt    DateTime @default(now())
+
+  @@index([targetRole, targetUserId, isRead, createdAt])
+}
+
+model AppSettings {
+  id                          String   @id @default("default")
+  defaultLegalCharges         Int      @default(1800)
+  defaultServiceMonths        Int      @default(6)
+  defaultLeaseDurationMonths  Int      @default(36)
+  defaultGstPercent           Float    @default(18)
+  optionalRenewalOneMonthFee  Boolean  @default(false)
+  followUpReminderDays        Int      @default(3)
+  slaDiscussionHours          Int      @default(48)
+  slaCloseDays                Int      @default(8)
+  companyName                 String   @default("Rental Portal Advisory Services")
+  companyGstin                String   @default("27AAACR1234F1Z5")
+  companyAddress              String   @default("Commercial Lease Desk, Mumbai, Maharashtra 400097")
+  bankDetails                 String   @default("ICICI BANK - MALAD WEST | A/C: 195905005170 | IFSC: ICIC0001959")
+  updatedBy                   String   @default("System")
+  updatedAt                   DateTime @updatedAt
 }
 
 model AuditEntry {

@@ -19,9 +19,20 @@ import {
   Upload,
   ReceiptIndianRupee,
   AlertCircle,
+  Bell,
+  Eye,
+  Printer,
+  RefreshCw,
 } from "lucide-react";
-import { NegotiationCase, PublicUser } from "@/types/portal";
-import { exportPortfolioExcel } from "@/lib/exportExcel";
+import {
+  AppSettingsData,
+  AutoBill,
+  InAppNotificationItem,
+  NegotiationCase,
+  PublicUser,
+} from "@/types/portal";
+import { formatDateIN, REPORT_PRESETS } from "@/lib/constants";
+import { exportPortfolioExcel, ReportPreset } from "@/lib/exportExcel";
 import {
   downloadSampleSitesExcel,
   ParsedExcelSiteRow,
@@ -41,12 +52,20 @@ import {
   VerticalRentColumnChart,
 } from "./PortalCharts";
 import { AgreementDraftModal } from "./AgreementDraftModal";
+import { SiteDetailView } from "./SiteDetailView";
+import { AccountsBillsView } from "./AccountsBillsView";
 
 export type ClientTab =
   | "overview"
   | "sites"
+  | "lease-renewal"
   | "timeline"
   | "agreements"
+  | "approvals"
+  | "savings"
+  | "billing"
+  | "reports"
+  | "notifications"
   | "excel"
   | "submit";
 
@@ -55,6 +74,10 @@ interface ClientPortalViewProps {
   tab: ClientTab;
   onChangeTab: (tab: ClientTab) => void;
   cases: NegotiationCase[];
+  bills?: AutoBill[];
+  notifications?: InAppNotificationItem[];
+  settings?: AppSettingsData;
+  onMarkNotificationsRead?: (ids?: string[]) => Promise<void>;
   onRefresh: () => Promise<void>;
 }
 
@@ -93,6 +116,10 @@ export function ClientPortalView({
   tab,
   onChangeTab,
   cases,
+  bills = [],
+  notifications = [],
+  settings,
+  onMarkNotificationsRead,
   onRefresh,
 }: ClientPortalViewProps) {
   const excelInputRef = useRef<HTMLInputElement>(null);
@@ -103,6 +130,15 @@ export function ClientPortalView({
   const [siteSearch, setSiteSearch] = useState("");
   const [stageFilter, setStageFilter] = useState<string>("ALL");
   const [trackFilter, setTrackFilter] = useState<string>("ALL");
+  const [cityFilter, setCityFilter] = useState<string>("ALL");
+  const [typeFilter, setTypeFilter] = useState<string>("ALL");
+  const [dateFromFilter, setDateFromFilter] = useState<string>("");
+  const [dateToFilter, setDateToFilter] = useState<string>("");
+  const [sortBy, setSortBy] = useState<"NEWEST" | "SAVINGS_DESC" | "RENT_DESC">("NEWEST");
+  const [page, setPage] = useState(1);
+  const pageSize = 12;
+  const [selectedDetailCase, setSelectedDetailCase] = useState<NegotiationCase | null>(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [agreementCase, setAgreementCase] = useState<NegotiationCase | null>(
     null
@@ -228,11 +264,32 @@ export function ClientPortalView({
     });
 
     const agreementSentCount = cases.filter(
-      (c) => c.agreementStatus === "APPROVED_SENT"
+      (c) => c.agreementStatus === "APPROVED_SENT" || c.agreementStatus === "EXECUTED"
     ).length;
     const awaitingClientApprovalCount = cases.filter(
-      (c) => c.agreementStatus === "SENT_TO_CLIENT"
+      (c) =>
+        c.agreementStatus === "SENT_TO_CLIENT" ||
+        c.agreementStatus === "UNDER_CLIENT_REVIEW" ||
+        c.agreementStatus === "REVISION_REQUESTED"
     ).length;
+    const clientApprovedCount = cases.filter(
+      (c) => c.agreementStatus === "CLIENT_APPROVED" || c.agreementStatus === "FINAL_DOCUMENT_CREATED" || c.agreementStatus === "PENDING_EXECUTION"
+    ).length;
+    const upcomingRenewalsCount = cases.filter(
+      (c) =>
+        c.caseTrack === "LEASE_RENEWAL" ||
+        (typeof c.daysToExpiry === "number" && c.daysToExpiry <= 180)
+    ).length;
+    const totalRealizedSavings = cases.reduce(
+      (s, c) => s + (c.savings?.realizedSavingsToDate ?? 0),
+      0
+    );
+    const totalBillingAmount = bills
+      .filter((b) => b.status !== "CANCELLED")
+      .reduce((s, b) => s + b.totalBillAmount, 0);
+    const leaseRenewalCases = cases.filter((c) => c.caseTrack === "LEASE_RENEWAL");
+    const uniqueCities = Array.from(new Set(cases.map((c) => c.city).filter(Boolean))).sort();
+    const uniqueTypes = Array.from(new Set(cases.map((c) => c.premisesType).filter(Boolean))).sort();
 
     return {
       total,
@@ -246,26 +303,40 @@ export function ClientPortalView({
       actualMonthlySaving,
       actualAnnualSaving: actualMonthlySaving * 12,
       actualThirtySixSaving: actualMonthlySaving * 36,
+      totalRealizedSavings,
       billingSixMonthBasis: actualMonthlySaving * 6,
+      totalBillingAmount,
       avgApprovedPct,
       approvedNetRent,
       latestAudit,
       agreementSentCount,
       awaitingClientApprovalCount,
+      clientApprovedCount,
+      upcomingRenewalsCount,
+      leaseRenewalCount: leaseRenewalCases.length,
+      uniqueCities,
+      uniqueTypes,
       rentComparisonItems,
       savingsTrendPoints,
     };
-  }, [cases]);
+  }, [cases, bills]);
 
   const filteredCases = useMemo(() => {
     const q = siteSearch.trim().toLowerCase();
-    return cases.filter((c) => {
+    const list = cases.filter((c) => {
       const matchesStage =
         stageFilter === "ALL" ||
         (stageFilter === "UNDER_DISCUSSION"
           ? c.stage !== "APPROVED" && c.stage !== "REJECTED"
           : c.stage === stageFilter);
       const matchesTrack = trackFilter === "ALL" || c.caseTrack === trackFilter;
+      const matchesCity = cityFilter === "ALL" || c.city === cityFilter;
+      const matchesType = typeFilter === "ALL" || c.premisesType === typeFilter;
+      const assignedMs = new Date(c.portalAssignedAt || c.createdAt).getTime();
+      const matchesFrom =
+        !dateFromFilter || assignedMs >= new Date(dateFromFilter).getTime();
+      const matchesTo =
+        !dateToFilter || assignedMs <= new Date(dateToFilter).getTime() + 86400000;
       const matchesSearch =
         !q ||
         c.propertyCode.toLowerCase().includes(q) ||
@@ -273,9 +344,42 @@ export function ClientPortalView({
         c.city.toLowerCase().includes(q) ||
         c.area.toLowerCase().includes(q) ||
         c.landlordName.toLowerCase().includes(q);
-      return matchesStage && matchesTrack && matchesSearch;
+      return (
+        matchesStage &&
+        matchesTrack &&
+        matchesCity &&
+        matchesType &&
+        matchesFrom &&
+        matchesTo &&
+        matchesSearch
+      );
     });
-  }, [cases, stageFilter, trackFilter, siteSearch]);
+    if (sortBy === "SAVINGS_DESC") {
+      return [...list].sort(
+        (a, b) => (b.savings?.monthlySavings ?? 0) - (a.savings?.monthlySavings ?? 0)
+      );
+    }
+    if (sortBy === "RENT_DESC") {
+      return [...list].sort((a, b) => b.currentRent - a.currentRent);
+    }
+    return list;
+  }, [
+    cases,
+    stageFilter,
+    trackFilter,
+    cityFilter,
+    typeFilter,
+    dateFromFilter,
+    dateToFilter,
+    siteSearch,
+    sortBy,
+  ]);
+
+  const paginatedCases = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return filteredCases.slice(start, start + pageSize);
+  }, [filteredCases, page]);
+  const totalPages = Math.max(1, Math.ceil(filteredCases.length / pageSize));
 
   const fmtDate = (iso?: string) => {
     if (!iso) return "—";
@@ -485,15 +589,15 @@ export function ClientPortalView({
         {/* Assignment Dates & Lease Window Grid (Always Visible) */}
         <div className="rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] p-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px]">
           <div>
-            <span className="text-gray-500 block">Assigned to Portal</span>
+            <span className="text-gray-500 block">Assigned to Rental Portal</span>
             <span className="font-bold text-[#121214]">
-              {fmtDate(c.createdAt)}
+              {formatDateIN(c.portalAssignedAt || c.createdAt)}
             </span>
           </div>
           <div>
             <span className="text-gray-500 block">Desk Assigned Date</span>
             <span className="font-bold text-[#121214]">
-              {fmtDate(c.vendorAssignedAt)}
+              {formatDateIN(c.originalVendorAssignedAt || c.vendorAssignedAt)}
             </span>
           </div>
           <div>
@@ -593,30 +697,32 @@ export function ClientPortalView({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-[#424242]">
-              Status: {clientStageLabel} ({c.assignedNegotiator})
+              Status: {clientStageLabel}
             </span>
             <span className="font-bold text-[#121214]">
               {isApproved && c.approvedPercent
                 ? `${c.approvedPercent}% saved`
-                : `${progressPct}%`}
+                : `${c.negotiationProgress ?? progressPct}%`}
             </span>
           </div>
           <div className="h-1.5 w-full rounded-full bg-[#F4F5F7] overflow-hidden">
             <div
-              style={{ width: `${progressPct}%` }}
+              style={{ width: `${c.negotiationProgress ?? progressPct}%` }}
               className={`h-full rounded-full transition-all duration-300 ${
                 isApproved
                   ? "bg-emerald-600"
                   : isRejected
                   ? "bg-red-500"
-                  : "bg-[#FF5800]"
+                  : "bg-amber-500"
               }`}
             />
           </div>
         </div>
 
         {/* DRAFT SENT TO CLIENT APPROVAL OR EXECUTED AGREEMENT BANNER */}
-        {c.agreementStatus === "SENT_TO_CLIENT" && (
+        {(c.agreementStatus === "SENT_TO_CLIENT" ||
+          c.agreementStatus === "UNDER_CLIENT_REVIEW" ||
+          c.agreementStatus === "REVISION_REQUESTED") && (
           <div className="rounded-xl bg-[#EFF6FF] border-2 border-[#2563EB] p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5 min-w-0">
               <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#1D4ED8]">
@@ -641,7 +747,7 @@ export function ClientPortalView({
           </div>
         )}
 
-        {c.agreementStatus === "APPROVED_SENT" && (
+        {(c.agreementStatus === "APPROVED_SENT" || c.agreementStatus === "EXECUTED") && (
           <div className="rounded-xl bg-[#121214] text-white p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5 min-w-0">
               <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
@@ -687,20 +793,30 @@ export function ClientPortalView({
           </div>
         )}
 
-        <div className="flex items-center justify-between pt-1 border-t border-[#E5E7EB]">
-          <button
-            onClick={() => setExpandedId(isExpanded ? null : c.id)}
-            className="text-xs font-semibold text-[#424242] hover:text-[#121214]"
-          >
-            {isExpanded
-              ? "Hide Updates"
-              : `View Updates (${c.auditTrail.length})`}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#E5E7EB]">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSelectedDetailCase(c)}
+              className="text-xs font-bold text-[#FF5800] hover:underline inline-flex items-center gap-1"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Full Site Details
+            </button>
+            <button
+              onClick={() => setExpandedId(isExpanded ? null : c.id)}
+              className="text-xs font-semibold text-[#424242] hover:text-[#121214]"
+            >
+              {isExpanded
+                ? "Hide Updates"
+                : `Quick Timeline (${c.auditTrail.length})`}
+            </button>
+          </div>
           <a
             href={`/api/contracts/${c.id}/pdf`}
             target="_blank"
             rel="noreferrer"
-            className="text-xs font-bold text-[#FF5800] hover:underline inline-flex items-center gap-1"
+            className="text-xs font-bold text-[#121214] hover:text-[#FF5800] inline-flex items-center gap-1"
           >
             <FileText className="w-3.5 h-3.5" />
             Summary PDF
@@ -734,6 +850,42 @@ export function ClientPortalView({
     );
   };
 
+  const activeDetailCase = selectedDetailCase
+    ? cases.find((c) => c.id === selectedDetailCase.id) || selectedDetailCase
+    : null;
+
+  if (activeDetailCase) {
+    return (
+      <div className="space-y-4">
+        <SiteDetailView
+          siteCase={activeDetailCase}
+          role="CLIENT"
+          onBack={() => setSelectedDetailCase(null)}
+          onRefresh={onRefresh}
+          onOpenAgreementModal={(c) => setAgreementCase(c)}
+        />
+        {agreementCase && (
+          <AgreementDraftModal
+            siteCase={agreementCase}
+            role="CLIENT"
+            onClose={() => setAgreementCase(null)}
+            onSaved={async () => {
+              await onRefresh();
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+
+  const pendingApprovalsList = cases.filter(
+    (c) =>
+      c.agreementStatus === "SENT_TO_CLIENT" ||
+      c.agreementStatus === "UNDER_CLIENT_REVIEW" ||
+      c.agreementStatus === "REVISION_REQUESTED"
+  );
+  const unreadNotificationCount = notifications.filter((n) => !n.isRead).length;
+
   return (
     <div className="space-y-5 animate-fade-up">
       {toast && (
@@ -748,19 +900,22 @@ export function ClientPortalView({
         <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[#E5E7EB] rounded-2xl p-1.5">
           {(
             [
-              ["overview", "Overview & Charts"],
+              ["overview", "Dashboard"],
               ["sites", `My Sites (${cases.length})`],
-              ["timeline", "Timeline & Status"],
+              ["lease-renewal", `Lease Renewal (${metrics.leaseRenewalCount})`],
               ["agreements", `Agreements (${metrics.agreementSentCount})`],
-              ["excel", "Upload Excel"],
-              ["submit", "New Request"],
+              ["approvals", `Approvals (${pendingApprovalsList.length})`],
+              ["savings", "Savings"],
+              ["billing", `Billing (${bills.length})`],
+              ["reports", "Reports"],
+              ["notifications", `Alerts (${unreadNotificationCount})`],
             ] as const
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => onChangeTab(id)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${
                 tab === id
                   ? "bg-[#FF5800] text-white"
                   : "text-[#424242] hover:text-[#121214] hover:bg-[#F4F5F7]"
@@ -775,8 +930,13 @@ export function ClientPortalView({
           <button
             type="button"
             onClick={async () => {
-              await exportPortfolioExcel({ cases, role: "CLIENT" });
-              setToast("Exported portfolio summary Excel (.xlsx).");
+              await exportPortfolioExcel({
+                cases,
+                bills,
+                role: "CLIENT",
+                ownerName: user.name,
+              });
+              setToast("Exported 9-sheet formatted Client Workbook (.xlsx).");
               setTimeout(() => setToast(null), 3500);
             }}
             className="rounded-xl bg-[#121214] hover:bg-[#FF5800] text-white px-3 py-2 text-[11px] font-bold inline-flex items-center gap-1.5 transition"
@@ -784,15 +944,14 @@ export function ClientPortalView({
             <Download className="w-3.5 h-3.5" />
             Export Excel
           </button>
-          <a
-            href="/api/cases/summary-pdf"
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
+            onClick={() => setPdfPreviewUrl("/api/cases/summary-pdf")}
             className="rounded-xl bg-white hover:border-[#FF5800] border border-[#E5E7EB] text-[#121214] px-3 py-2 text-[11px] font-bold inline-flex items-center gap-1.5 transition"
           >
             <FileText className="w-3.5 h-3.5 text-[#FF5800]" />
-            Summary PDF
-          </a>
+            Executive PDF
+          </button>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#424242] bg-white border border-[#E5E7EB] rounded-xl px-3 py-2">
             <ShieldCheck className="w-3.5 h-3.5 text-[#FF5800]" />
             <span>{user.email}</span>
@@ -800,147 +959,189 @@ export function ClientPortalView({
         </div>
       </div>
 
-      {/* ==================== PAGE 1: CLIENT OVERVIEW (3 REQUESTED KPI CARDS + CHARTS) ==================== */}
+      {/* ==================== PAGE 1: ENTERPRISE CLIENT DASHBOARD (12 CLICKABLE CARDS + 6 CHARTS + FILTERS) ==================== */}
       {tab === "overview" && (
         <div className="space-y-5">
-          {/* ROW 1: EXACT 3 KPI CARDS REQUESTED */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
-            {/* Card 1: Projected Saving for under discussion stores */}
-            <MiniRingKpiCard
-              metric={`₹${metrics.projectedMonthlySaving.toLocaleString("en-IN")}`}
-              title="Projected Saving (Under Discussion)"
-              subtitle={`36-Mo Projected: ₹${metrics.projectedThirtySixSaving.toLocaleString("en-IN")} • ${metrics.inDiscussion} active`}
-              ringValue={String(metrics.inDiscussion)}
-              ringPercent={
-                metrics.total > 0
-                  ? Math.round((metrics.inDiscussion / metrics.total) * 100)
-                  : 0
-              }
-              ringColor="#FFAC80"
-              ringTrackColor="#E5E7EB"
-              legends={[
-                {
-                  label: `UNDER DISCUSSION (${metrics.inDiscussion})`,
-                  color: "#FF5800",
-                },
-                {
-                  label: `ANNUAL PROJ. (₹${metrics.projectedAnnualSaving.toLocaleString("en-IN")})`,
-                  color: "#121214",
-                },
-              ]}
-              onAddClick={() => {
-                setStageFilter("UNDER_DISCUSSION");
-                onChangeTab("sites");
-              }}
-            />
-
-            {/* Card 2: Actual negotiated saving + 36-Month Term + 6-Month Billing Basis */}
-            <MiniRingKpiCard
-              metric={`₹${metrics.actualMonthlySaving.toLocaleString("en-IN")}`}
-              title="Actual Negotiated Saving / mo"
-              subtitle={`36-Mo Term (36×1m): ₹${metrics.actualThirtySixSaving.toLocaleString("en-IN")} • Avg ${metrics.avgApprovedPct}%`}
-              ringValue={`${metrics.approved}/${metrics.total}`}
-              ringPercent={
-                metrics.total > 0
-                  ? Math.round((metrics.approved / metrics.total) * 100)
-                  : 0
-              }
-              ringColor="#FF5800"
-              ringTrackColor="#FFAC80"
-              legends={[
-                {
-                  label: `BILLING BASIS 6×MO (₹${metrics.billingSixMonthBasis.toLocaleString("en-IN")})`,
-                  color: "#FF5800",
-                },
-                {
-                  label: `EXECUTED DEEDS (${metrics.agreementSentCount})`,
-                  color: "#121214",
-                },
-              ]}
-              onAddClick={() => {
-                setStageFilter("APPROVED");
-                onChangeTab("sites");
-              }}
-            />
-
-            {/* Card 3: Update Label (Strictly 3 Client Stages: Under Discussion, Approved, Rejected) */}
-            <div className="h-full rounded-xl bg-[#121214] text-white p-4 flex flex-col justify-between shadow-sm portal-card-hover">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
-                  <Tag className="w-3.5 h-3.5 text-[#FF5800]" />
-                  Update Label
-                </span>
-                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
-                  {metrics.total} Stores
-                </span>
-              </div>
-
-              <div className="mt-3 space-y-2">
-                <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
-                  <span className="rounded-md bg-[#FF5800]/25 text-[#FFAC80] px-2 py-0.5">
-                    Under Discussion: {metrics.inDiscussion}
-                  </span>
-                  <span className="rounded-md bg-emerald-500/20 text-emerald-300 px-2 py-0.5">
-                    Approved: {metrics.approved}
-                  </span>
-                  <span className="rounded-md bg-red-500/25 text-red-300 px-2 py-0.5">
-                    Rejected: {metrics.rejected}
-                  </span>
-                  {metrics.awaitingClientApprovalCount > 0 && (
-                    <span className="rounded-md bg-blue-500/30 text-blue-200 px-2 py-0.5">
-                      Draft Approval: {metrics.awaitingClientApprovalCount}
-                    </span>
-                  )}
-                </div>
-
-                <div className="text-xs text-white/85 line-clamp-2 leading-snug">
-                  {metrics.latestAudit ? (
-                    <>
-                      <strong className="text-[#FFAC80] font-mono">
-                        {metrics.latestAudit.propertyCode}
-                      </strong>{" "}
-                      • {metrics.latestAudit.action.replace(/_/g, " ")}:{" "}
-                      {metrics.latestAudit.detail}
-                    </>
-                  ) : (
-                    "No updates logged yet. Submit or upload your stores to begin tracking."
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-3 pt-2 border-t border-white/10 flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => onChangeTab("timeline")}
-                  className="text-[11px] font-bold text-[#FFAC80] hover:text-white inline-flex items-center gap-1"
-                >
-                  Open Timeline
-                  <ArrowRight className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChangeTab(
-                      metrics.awaitingClientApprovalCount > 0
-                        ? "agreements"
-                        : "sites"
-                    )
-                  }
-                  className="text-[11px] font-bold text-white hover:text-[#FF5800]"
-                >
-                  {metrics.awaitingClientApprovalCount > 0
-                    ? `Approve ${metrics.awaitingClientApprovalCount} Drafts →`
-                    : "All Sites →"}
-                </button>
-              </div>
+          {/* Quick Filter Strip on Dashboard */}
+          <div className="rounded-xl bg-white border border-[#E5E7EB] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-[#121214]">Dashboard Filters:</span>
+              <select
+                value={cityFilter}
+                onChange={(e) => setCityFilter(e.target.value)}
+                className="rounded-lg bg-[#F4F5F7] border border-[#E5E7EB] px-2.5 py-1.5 font-semibold"
+              >
+                <option value="ALL">All Cities ({metrics.uniqueCities.length})</option>
+                {metrics.uniqueCities.map((ct) => (
+                  <option key={ct} value={ct}>{ct}</option>
+                ))}
+              </select>
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                className="rounded-lg bg-[#F4F5F7] border border-[#E5E7EB] px-2.5 py-1.5 font-semibold"
+              >
+                <option value="ALL">All Site Types</option>
+                {metrics.uniqueTypes.map((tp) => (
+                  <option key={tp} value={tp}>{tp}</option>
+                ))}
+              </select>
+              <input
+                type="date"
+                value={dateFromFilter}
+                onChange={(e) => setDateFromFilter(e.target.value)}
+                title="Assigned From"
+                className="rounded-lg bg-[#F4F5F7] border border-[#E5E7EB] px-2 py-1 font-mono text-[11px]"
+              />
+              <input
+                type="date"
+                value={dateToFilter}
+                onChange={(e) => setDateToFilter(e.target.value)}
+                title="Assigned To"
+                className="rounded-lg bg-[#F4F5F7] border border-[#E5E7EB] px-2 py-1 font-mono text-[11px]"
+              />
             </div>
+            {(cityFilter !== "ALL" || typeFilter !== "ALL" || dateFromFilter || dateToFilter) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCityFilter("ALL");
+                  setTypeFilter("ALL");
+                  setDateFromFilter("");
+                  setDateToFilter("");
+                }}
+                className="text-[11px] font-bold text-[#FF5800] hover:underline"
+              >
+                Reset Filters
+              </button>
+            )}
           </div>
 
-          {/* ROW 2: BEFORE VS AFTER/TARGET RENT COLUMNS + SAVINGS CURVE */}
+          {/* 12 CLICKABLE SUMMARY CARDS */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
+            {[
+              {
+                label: "Total Sites",
+                value: String(metrics.total),
+                sub: "Assigned to Portal",
+                tone: "bg-white border-[#E5E7EB] text-[#121214]",
+                onClick: () => {
+                  setStageFilter("ALL");
+                  setTrackFilter("ALL");
+                  onChangeTab("sites");
+                },
+              },
+              {
+                label: "Under Discussion",
+                value: String(metrics.inDiscussion),
+                sub: "Live Negotiation / Renewal",
+                tone: "bg-amber-50 border-amber-200 text-amber-900",
+                onClick: () => {
+                  setStageFilter("UNDER_DISCUSSION");
+                  onChangeTab("sites");
+                },
+              },
+              {
+                label: "Approved Sites",
+                value: String(metrics.approved),
+                sub: `Avg ${metrics.avgApprovedPct}% Cut`,
+                tone: "bg-emerald-50 border-emerald-200 text-emerald-900",
+                onClick: () => {
+                  setStageFilter("APPROVED");
+                  onChangeTab("sites");
+                },
+              },
+              {
+                label: "Rejected Sites",
+                value: String(metrics.rejected),
+                sub: "Landlord Feedback Recorded",
+                tone: "bg-red-50 border-red-200 text-red-900",
+                onClick: () => {
+                  setStageFilter("REJECTED");
+                  onChangeTab("sites");
+                },
+              },
+              {
+                label: "Monthly Rent Savings",
+                value: `₹${metrics.actualMonthlySaving.toLocaleString("en-IN")}`,
+                sub: "Approved / mo",
+                tone: "bg-white border-[#E5E7EB] text-[#121214]",
+                onClick: () => onChangeTab("savings"),
+              },
+              {
+                label: "Annual Rent Savings",
+                value: `₹${metrics.actualAnnualSaving.toLocaleString("en-IN")}`,
+                sub: "12-Month Value",
+                tone: "bg-white border-[#E5E7EB] text-[#121214]",
+                onClick: () => onChangeTab("savings"),
+              },
+              {
+                label: "Projected Savings",
+                value: `₹${metrics.projectedMonthlySaving.toLocaleString("en-IN")}`,
+                sub: `36m: ₹${metrics.projectedThirtySixSaving.toLocaleString("en-IN")}`,
+                tone: "bg-[#FFF3ED] border-[#FFAC80] text-[#121214]",
+                onClick: () => onChangeTab("savings"),
+              },
+              {
+                label: "Realized Savings",
+                value: `₹${metrics.totalRealizedSavings.toLocaleString("en-IN")}`,
+                sub: "Effective-Date To-Date",
+                tone: "bg-emerald-50 border-emerald-200 text-emerald-900",
+                onClick: () => onChangeTab("savings"),
+              },
+              {
+                label: "Pending Approvals",
+                value: String(pendingApprovalsList.length),
+                sub: "Action Required",
+                tone: "bg-blue-50 border-blue-200 text-blue-900",
+                onClick: () => onChangeTab("approvals"),
+              },
+              {
+                label: "Agreements Executed",
+                value: String(metrics.agreementSentCount),
+                sub: `${metrics.clientApprovedCount} Pending Exec`,
+                tone: "bg-emerald-50 border-emerald-200 text-emerald-900",
+                onClick: () => onChangeTab("agreements"),
+              },
+              {
+                label: "Upcoming Renewals",
+                value: String(metrics.upcomingRenewalsCount),
+                sub: "Within 180 Days",
+                tone: "bg-blue-50 border-blue-200 text-blue-900",
+                onClick: () => onChangeTab("lease-renewal"),
+              },
+              {
+                label: "Total Billing Amount",
+                value: `₹${metrics.totalBillingAmount.toLocaleString("en-IN")}`,
+                sub: `${bills.length} Invoice(s)`,
+                tone: "bg-[#121214] border-[#121214] text-white",
+                onClick: () => onChangeTab("billing"),
+              },
+            ].map((card) => (
+              <button
+                key={card.label}
+                type="button"
+                onClick={card.onClick}
+                className={`text-left rounded-xl border p-3.5 transition hover:shadow-md hover:-translate-y-0.5 ${card.tone}`}
+              >
+                <div className="text-[10px] font-bold uppercase tracking-wider opacity-75">
+                  {card.label}
+                </div>
+                <div className="text-lg sm:text-xl font-extrabold mt-1 tabular-nums truncate">
+                  {card.value}
+                </div>
+                <div className="text-[10.5px] font-medium opacity-75 mt-0.5 truncate">
+                  {card.sub}
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {/* ROW 2: 2 MAIN INTERACTIVE CHARTS (RENT BEFORE VS AFTER + MONTHLY SAVINGS TREND) */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
             <div className="xl:col-span-7">
               <VerticalRentColumnChart
-                title="Before Rent vs Revised / Target Rent (All Stores)"
+                title="Before Rent vs Revised / Target Rent"
                 badgeText={`${cases.length} Stores`}
                 items={metrics.rentComparisonItems}
                 emptyText="Add a site or upload an Excel sheet to view rent comparison charts."
@@ -949,37 +1150,37 @@ export function ClientPortalView({
 
             <div className="xl:col-span-5">
               <SavingsTrendAreaChart
-                title="Monthly Saving per Store (Actual & Projected)"
+                title="Monthly Savings Trend (Actual & Projected)"
                 badgeText={`${metrics.approved} Actual • ${metrics.underProgressCount} Projected`}
                 points={metrics.savingsTrendPoints}
               />
             </div>
           </div>
 
-          {/* ROW 3: TWO INTERACTIVE DONUT CHARTS */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
+          {/* ROW 3: 4 INTERACTIVE ANALYTICS CHARTS */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
             <StageDonutChart
-              title="Store Status Breakdown"
-              subtitle="Click any stage to open those stores"
-              badgeText={`${metrics.total} Total Stores`}
+              title="1. Site Status Distribution"
+              subtitle="Click segment to open filtered sites"
+              badgeText={`${metrics.total} Sites`}
               centerValue={`${metrics.approved}/${metrics.total}`}
               centerLabel="Approved"
               segments={[
                 {
-                  label: "Approved (Negotiated)",
-                  value: metrics.approved,
-                  color: "#121214",
+                  label: "Under Discussion",
+                  value: metrics.inDiscussion,
+                  color: "#F59E0B",
                   onClick: () => {
-                    setStageFilter("APPROVED");
+                    setStageFilter("UNDER_DISCUSSION");
                     onChangeTab("sites");
                   },
                 },
                 {
-                  label: "Under Discussion",
-                  value: metrics.inDiscussion,
-                  color: "#FF5800",
+                  label: "Approved",
+                  value: metrics.approved,
+                  color: "#059669",
                   onClick: () => {
-                    setStageFilter("UNDER_DISCUSSION");
+                    setStageFilter("APPROVED");
                     onChangeTab("sites");
                   },
                 },
@@ -996,46 +1197,98 @@ export function ClientPortalView({
             />
 
             <StageDonutChart
-              title="Actual vs Projected Savings Mix"
-              subtitle="Monthly negotiated savings vs under-progress target"
-              badgeText="Savings Impact"
+              title="2. Projected vs Actual vs Realized"
+              subtitle="Savings progression comparison"
+              badgeText="Savings Mix"
               centerValue={`₹${Math.round(
-                (metrics.actualMonthlySaving + metrics.projectedMonthlySaving) /
-                  1000
+                (metrics.actualMonthlySaving + metrics.projectedMonthlySaving) / 1000
               )}k`}
-              centerLabel="Total / mo"
+              centerLabel="Monthly Mix"
               segments={[
                 {
-                  label: "Actual Negotiated Saving",
+                  label: "Approved Monthly Saving",
                   value: Math.max(0, metrics.actualMonthlySaving),
                   displayValue: `₹${metrics.actualMonthlySaving.toLocaleString("en-IN")}/mo`,
-                  color: "#FF5800",
+                  color: "#059669",
                 },
                 {
-                  label: "Projected Saving (Under Progress)",
+                  label: "Projected Saving",
                   value: Math.max(0, metrics.projectedMonthlySaving),
                   displayValue: `₹${metrics.projectedMonthlySaving.toLocaleString("en-IN")}/mo`,
-                  color: "#FFAC80",
+                  color: "#F59E0B",
                 },
                 {
-                  label: "Approved Net Monthly Rent",
-                  value: Math.max(0, metrics.approvedNetRent),
-                  displayValue: `₹${metrics.approvedNetRent.toLocaleString("en-IN")}/mo`,
+                  label: "Realized To-Date",
+                  value: Math.max(0, metrics.totalRealizedSavings),
+                  displayValue: `₹${metrics.totalRealizedSavings.toLocaleString("en-IN")}`,
                   color: "#121214",
+                },
+              ]}
+            />
+
+            <StageDonutChart
+              title="3. Agreement Completion Progress"
+              subtitle="Document workflow statuses"
+              badgeText={`${metrics.agreementSentCount} Executed`}
+              centerValue={String(metrics.agreementSentCount)}
+              centerLabel="Executed"
+              segments={[
+                {
+                  label: "Executed",
+                  value: metrics.agreementSentCount,
+                  color: "#059669",
+                  onClick: () => onChangeTab("agreements"),
+                },
+                {
+                  label: "Pending Client Review",
+                  value: pendingApprovalsList.length,
+                  color: "#2563EB",
+                  onClick: () => onChangeTab("approvals"),
+                },
+                {
+                  label: "Client Approved / Finalizing",
+                  value: metrics.clientApprovedCount,
+                  color: "#F59E0B",
+                  onClick: () => onChangeTab("agreements"),
+                },
+              ]}
+            />
+
+            <StageDonutChart
+              title="4. Lease Renewal vs Negotiation"
+              subtitle="Portfolio track mix"
+              badgeText={`${metrics.leaseRenewalCount} Renewals`}
+              centerValue={String(metrics.leaseRenewalCount)}
+              centerLabel="Renewals"
+              segments={[
+                {
+                  label: "Rent Negotiation",
+                  value: cases.filter((c) => c.caseTrack === "RENT_NEGOTIATION").length,
+                  color: "#FF5800",
+                  onClick: () => {
+                    setTrackFilter("RENT_NEGOTIATION");
+                    onChangeTab("sites");
+                  },
+                },
+                {
+                  label: "Lease Renewal",
+                  value: metrics.leaseRenewalCount,
+                  color: "#2563EB",
+                  onClick: () => onChangeTab("lease-renewal"),
                 },
               ]}
             />
           </div>
 
-          {/* ROW 4: CLEAN PORTFOLIO SNAPSHOT TABLE */}
+          {/* ROW 4: CLEAN PORTFOLIO SNAPSHOT TABLE (CLICK ROW -> SITE DETAIL PAGE) */}
           <div className="rounded-xl bg-white border border-[#E5E7EB] p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-extrabold text-[#121214]">
-                  All Stores Summary ({cases.length})
+                  All Sites Portfolio Summary ({filteredCases.length})
                 </h3>
                 <p className="text-[11px] text-[#424242]">
-                  Rent Negotiation (Orange) &amp; Lease Renewal (Blue) status at a glance
+                  Click any Store ID to open its dedicated Site Detail, Documents, Timeline &amp; Savings Page
                 </p>
               </div>
               <button
@@ -1051,10 +1304,10 @@ export function ClientPortalView({
               </button>
             </div>
 
-            {cases.length === 0 ? (
+            {filteredCases.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[#E5E7EB] bg-[#F8F9FA] p-6 text-center space-y-2">
                 <p className="text-xs text-[#424242]">
-                  No stores submitted under {user.email} yet.
+                  No stores matching your filters under {user.email}.
                 </p>
                 <div className="flex items-center justify-center gap-2">
                   <button
@@ -1078,19 +1331,19 @@ export function ClientPortalView({
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#F8F9FA] border-b border-[#E5E7EB] text-[10px] uppercase tracking-wider text-[#424242]">
+                  <thead className="bg-[#F8F9FA] border-b border-[#E5E7EB] text-[10px] uppercase tracking-wider text-[#424242] sticky top-0">
                     <tr>
                       <th className="py-2.5 px-3">Store ID &amp; Name</th>
-                      <th className="py-2.5 px-3">Portal / Desk Dates</th>
+                      <th className="py-2.5 px-3">Assigned to Rental Portal</th>
                       <th className="py-2.5 px-3">Track</th>
                       <th className="py-2.5 px-3">Existing → Revised</th>
-                      <th className="py-2.5 px-3">Effective From / 36-Mo Save</th>
-                      <th className="py-2.5 px-3">Billing (×6m + ₹1800)</th>
-                      <th className="py-2.5 px-3">Status &amp; Feedback</th>
+                      <th className="py-2.5 px-3">Realized / 36-Mo Saving</th>
+                      <th className="py-2.5 px-3">Agreement Status</th>
+                      <th className="py-2.5 px-3">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F4F5F7]">
-                    {cases.map((c) => {
+                    {filteredCases.map((c) => {
                       const tTheme = getCaseTrackTheme(c.caseTrack);
                       const isApproved = c.stage === "APPROVED";
                       const isRejected = c.stage === "REJECTED";
@@ -1098,18 +1351,15 @@ export function ClientPortalView({
                         isApproved && c.agreedRent ? c.agreedRent : c.targetRent;
                       const saving = Math.max(0, c.currentRent - revised);
                       const thirtySix = saving * 36;
-                      const effFrom =
-                        c.revisedRentEffectiveDate ||
-                        c.agreementEffectiveDate ||
-                        (isApproved ? "Immediate" : "Upon Approval");
                       return (
                         <tr
                           key={c.id}
-                          className={`hover:bg-[#F8F9FA] ${tTheme.borderClass}`}
+                          onClick={() => setSelectedDetailCase(c)}
+                          className={`hover:bg-[#FFF8F5] cursor-pointer transition ${tTheme.borderClass}`}
                         >
                           <td className="py-2.5 px-3">
                             <span
-                              className="font-mono font-bold block"
+                              className="font-mono font-bold block hover:underline"
                               style={{ color: tTheme.hex }}
                             >
                               {c.propertyCode}
@@ -1117,10 +1367,17 @@ export function ClientPortalView({
                             <span className="font-bold text-[#121214]">
                               {c.clientName}
                             </span>
+                            <span className="block text-[10px] text-gray-500">
+                              {c.city}{c.state ? `, ${c.state}` : ""}
+                            </span>
                           </td>
                           <td className="py-2.5 px-3 text-[11px] text-[#424242]">
-                            <div>Portal: <strong className="text-[#121214]">{fmtDate(c.createdAt)}</strong></div>
-                            <div>Desk: <strong className="text-[#121214]">{fmtDate(c.vendorAssignedAt)}</strong></div>
+                            <div>
+                              Portal: <strong className="text-[#121214]">{formatDateIN(c.portalAssignedAt || c.createdAt)}</strong>
+                            </div>
+                            <div>
+                              Desk: <strong className="text-[#121214]">{formatDateIN(c.originalVendorAssignedAt || c.vendorAssignedAt)}</strong>
+                            </div>
                           </td>
                           <td className="py-2.5 px-3">
                             <CaseTrackBadge
@@ -1138,46 +1395,21 @@ export function ClientPortalView({
                           </td>
                           <td className="py-2.5 px-3 tabular-nums">
                             <div className="text-[11px] font-bold text-[#121214]">
-                              From: {isApproved ? effFrom : "Pending"}
+                              Realized: ₹{(c.savings?.realizedSavingsToDate ?? 0).toLocaleString("en-IN")}
                             </div>
                             <div className="font-bold text-emerald-700">
                               ₹{saving.toLocaleString("en-IN")}/mo • 36m: ₹
                               {thirtySix.toLocaleString("en-IN")}
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 text-[11px] tabular-nums">
-                            {isApproved ? (
-                              <div>
-                                <div className="font-bold text-[#121214]">
-                                  ₹{(saving * 6).toLocaleString("en-IN")} + ₹1,800
-                                </div>
-                                {c.billId && (
-                                  <a
-                                    href={`/api/bills/${c.billId}/pdf`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="text-[10px] font-bold text-[#FF5800] hover:underline"
-                                  >
-                                    Tax Invoice PDF →
-                                  </a>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-gray-400">
-                                {isRejected ? "No Fee" : "Upon Approval"}
-                              </span>
-                            )}
+                          <td className="py-2.5 px-3">
+                            <AgreementStatusBadge status={c.agreementStatus} />
                           </td>
                           <td className="py-2.5 px-3 space-y-1">
                             <StatusBadge stage={c.stage} clientMode />
-                            {isApproved && (
-                              <div className="text-[10px] text-emerald-700 font-semibold">
-                                Appr: {fmtDate(c.approvedAt)}
-                              </div>
-                            )}
                             {isRejected && (
-                              <div className="text-[10px] text-red-700 font-semibold max-w-[170px] truncate">
-                                {fmtDate(c.rejectedAt)} • {c.declineReason || "Landlord not ready"}
+                              <div className="text-[10px] text-red-700 font-semibold max-w-[160px] truncate">
+                                {c.declineReason || "Landlord not ready"}
                               </div>
                             )}
                           </td>
@@ -1252,32 +1484,62 @@ export function ClientPortalView({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  ["ALL", `All Sites (${cases.length})`],
-                  ["UNDER_DISCUSSION", `Under Discussion (${metrics.inDiscussion})`],
-                  ["APPROVED", `Approved (${metrics.approved})`],
-                  ["REJECTED", `Rejected (${metrics.rejected})`],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  onClick={() => setStageFilter(key)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
-                    stageFilter === key
-                      ? "bg-[#121214] text-white border-[#121214]"
-                      : "bg-[#F4F5F7] text-[#424242] border-transparent hover:text-[#121214]"
-                  }`}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ["ALL", `All Sites (${cases.length})`],
+                    ["UNDER_DISCUSSION", `Under Discussion (${metrics.inDiscussion})`],
+                    ["APPROVED", `Approved (${metrics.approved})`],
+                    ["REJECTED", `Rejected (${metrics.rejected})`],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => {
+                      setStageFilter(key);
+                      setPage(1);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                      stageFilter === key
+                        ? "bg-[#121214] text-white border-[#121214]"
+                        : "bg-[#F4F5F7] text-[#424242] border-transparent hover:text-[#121214]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={cityFilter}
+                  onChange={(e) => {
+                    setCityFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="rounded-lg bg-[#F4F5F7] border border-[#E5E7EB] px-2.5 py-1.5 font-semibold"
                 >
-                  {label}
-                </button>
-              ))}
+                  <option value="ALL">All Cities</option>
+                  {metrics.uniqueCities.map((ct) => (
+                    <option key={ct} value={ct}>{ct}</option>
+                  ))}
+                </select>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as "NEWEST" | "SAVINGS_DESC" | "RENT_DESC")}
+                  className="rounded-lg bg-[#F4F5F7] border border-[#E5E7EB] px-2.5 py-1.5 font-semibold"
+                >
+                  <option value="NEWEST">Sort: Newest Assigned</option>
+                  <option value="SAVINGS_DESC">Sort: Highest Monthly Saving</option>
+                  <option value="RENT_DESC">Sort: Highest Rent</option>
+                </select>
+              </div>
             </div>
           </div>
 
           {(stageFilter !== "ALL" ||
             trackFilter !== "ALL" ||
+            cityFilter !== "ALL" ||
             siteSearch.trim()) && (
             <div className="rounded-xl bg-[#FFF3ED] border border-[#FFAC80] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[#121214]">
@@ -1289,7 +1551,9 @@ export function ClientPortalView({
                 onClick={() => {
                   setStageFilter("ALL");
                   setTrackFilter("ALL");
+                  setCityFilter("ALL");
                   setSiteSearch("");
+                  setPage(1);
                 }}
                 className="rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white px-3 py-1 text-[11px] font-bold"
               >
@@ -1330,10 +1594,342 @@ export function ClientPortalView({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {filteredCases.map((c) => renderSiteCard(c))}
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {paginatedCases.map((c) => renderSiteCard(c))}
+              </div>
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between bg-white border border-[#E5E7EB] rounded-xl px-4 py-2.5 text-xs">
+                  <span className="text-[#424242] font-semibold">
+                    Page {page} of {totalPages} ({filteredCases.length} stores)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="rounded-lg bg-[#F4F5F7] px-3 py-1 font-bold disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      className="rounded-lg bg-[#121214] text-white px-3 py-1 font-bold disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
+        </div>
+      )}
+
+      {/* ==================== LEASE RENEWAL DEDICATED MODULE ==================== */}
+      {tab === "lease-renewal" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-[#121214] text-white p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-blue-300">
+                Lease Renewal Center (Supports 0% Rent-Unchanged Renewals)
+              </div>
+              <h2 className="text-base font-extrabold mt-0.5">
+                Active &amp; Upcoming Lease Renewals ({cases.filter((c) => c.caseTrack === "LEASE_RENEWAL" || (typeof c.daysToExpiry === "number" && c.daysToExpiry <= 180)).length})
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void exportPortfolioExcel({
+                  cases,
+                  bills,
+                  role: "CLIENT",
+                  preset: "LEASE_RENEWAL",
+                })
+              }
+              className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Lease Renewal Excel
+            </button>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {cases
+              .filter(
+                (c) =>
+                  c.caseTrack === "LEASE_RENEWAL" ||
+                  (typeof c.daysToExpiry === "number" && c.daysToExpiry <= 180)
+              )
+              .map((c) => renderSiteCard(c))}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== PENDING APPROVALS QUEUE ==================== */}
+      {tab === "approvals" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-[#EFF6FF] border border-[#93C5FD] p-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-extrabold text-[#1D4ED8]">
+                Pending Client Document &amp; Agreement Approvals ({pendingApprovalsList.length})
+              </h2>
+              <p className="text-xs text-[#424242]">
+                Review drafted Lease Renewal Agreements and Rent Addendums. Note: Client Approval is distinct from final legal execution.
+              </p>
+            </div>
+          </div>
+          {pendingApprovalsList.length === 0 ? (
+            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-10 text-center text-xs text-[#424242]">
+              No agreement or addendum drafts are currently pending your approval.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {pendingApprovalsList.map((c) => renderSiteCard(c))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== SAVINGS SUMMARY ENGINE VIEW ==================== */}
+      {tab === "savings" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            {[
+              ["Projected Monthly Saving", `₹${metrics.projectedMonthlySaving.toLocaleString("en-IN")}`, "Under Discussion"],
+              ["Approved Monthly Saving", `₹${metrics.actualMonthlySaving.toLocaleString("en-IN")}`, `${metrics.approved} Approved Stores`],
+              ["36-Month Total Saving", `₹${metrics.actualThirtySixSaving.toLocaleString("en-IN")}`, "Full Lease Projection"],
+              ["Realized Savings To-Date", `₹${metrics.totalRealizedSavings.toLocaleString("en-IN")}`, "Effective-Date Prorated"],
+            ].map(([lbl, val, sub]) => (
+              <div key={lbl} className="rounded-xl bg-white border border-[#E5E7EB] p-4">
+                <div className="text-[10px] font-bold uppercase text-[#424242]">{lbl}</div>
+                <div className="text-xl font-extrabold text-[#121214] mt-1 tabular-nums">{val}</div>
+                <div className="text-[11px] text-[#FF5800] font-semibold mt-0.5">{sub}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F8F9FA] border-b border-[#E5E7EB] text-[10px] uppercase text-[#424242]">
+                <tr>
+                  <th className="py-2.5 px-3">Store Code &amp; Name</th>
+                  <th className="py-2.5 px-3">Portal Assigned</th>
+                  <th className="py-2.5 px-3">Existing Rent</th>
+                  <th className="py-2.5 px-3">Revised Rent</th>
+                  <th className="py-2.5 px-3">Monthly / Annual</th>
+                  <th className="py-2.5 px-3">36-Mo Lease Total</th>
+                  <th className="py-2.5 px-3">Effective From</th>
+                  <th className="py-2.5 px-3">Realized To-Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F4F5F7]">
+                {cases.map((c) => {
+                  const sv = c.savings;
+                  return (
+                    <tr
+                      key={c.id}
+                      onClick={() => setSelectedDetailCase(c)}
+                      className="hover:bg-[#FFF8F5] cursor-pointer"
+                    >
+                      <td className="py-2.5 px-3 font-bold text-[#121214]">
+                        <span className="font-mono text-[#FF5800] block">{c.propertyCode}</span>
+                        {c.clientName}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px]">
+                        {formatDateIN(c.portalAssignedAt || c.createdAt)}
+                      </td>
+                      <td className="py-2.5 px-3 tabular-nums">
+                        ₹{c.currentRent.toLocaleString("en-IN")}
+                      </td>
+                      <td className="py-2.5 px-3 tabular-nums font-bold text-[#FF5800]">
+                        ₹{(sv?.oneMonthRevisedRent ?? c.agreedRent ?? c.targetRent).toLocaleString("en-IN")}
+                      </td>
+                      <td className="py-2.5 px-3 tabular-nums">
+                        <div>₹{(sv?.monthlySavings ?? 0).toLocaleString("en-IN")}/mo</div>
+                        <div className="text-[10px] text-gray-500">
+                          ₹{(sv?.annualSavings ?? 0).toLocaleString("en-IN")}/yr
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 tabular-nums font-bold text-emerald-700">
+                        ₹{(sv?.thirtySixMonthSavings ?? 0).toLocaleString("en-IN")}
+                      </td>
+                      <td className="py-2.5 px-3 text-[11px]">
+                        {c.revisedRentEffectiveDate || c.agreementEffectiveDate || "Upon Approval"}
+                      </td>
+                      <td className="py-2.5 px-3 tabular-nums font-extrabold text-[#121214]">
+                        ₹{(sv?.realizedSavingsToDate ?? 0).toLocaleString("en-IN")}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== BILLING & INVOICES VIEW ==================== */}
+      {tab === "billing" && (
+        <AccountsBillsView
+          bills={bills}
+          cases={cases}
+          onRefresh={onRefresh}
+          readOnly
+          role="CLIENT"
+          settings={settings}
+        />
+      )}
+
+      {/* ==================== REPORTS & EXECUTIVE PDF / EXCEL HUB ==================== */}
+      {tab === "reports" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-[#121214] text-white p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
+                Management Reporting &amp; Export Center
+              </div>
+              <h2 className="text-base font-extrabold mt-0.5">
+                Multi-Sheet Excel Workbooks &amp; Executive PDF Reports
+              </h2>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setPdfPreviewUrl("/api/cases/summary-pdf")}
+                className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Preview Executive PDF
+              </button>
+              <a
+                href="/api/cases/summary-pdf?download=1"
+                className="rounded-xl bg-white/15 hover:bg-white/25 text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download PDF
+              </a>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {REPORT_PRESETS.filter((p) => !p.adminOnly).map((preset) => (
+              <div
+                key={preset.id}
+                className="rounded-xl bg-white border border-[#E5E7EB] p-4 flex flex-col justify-between gap-3"
+              >
+                <div>
+                  <div className="font-bold text-xs text-[#121214]">{preset.title}</div>
+                  <div className="text-[11px] text-[#424242] mt-0.5">{preset.description}</div>
+                </div>
+                <div className="flex items-center gap-2 pt-2 border-t border-[#F4F5F7]">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await exportPortfolioExcel({
+                        cases,
+                        bills,
+                        role: "CLIENT",
+                        preset: preset.id as ReportPreset,
+                        ownerName: user.name,
+                      });
+                      setToast(`Downloaded ${preset.title} (.xlsx)`);
+                      setTimeout(() => setToast(null), 3000);
+                    }}
+                    className="flex-1 rounded-lg bg-[#121214] hover:bg-[#FF5800] text-white py-1.5 px-3 text-[11px] font-bold inline-flex items-center justify-center gap-1 transition"
+                  >
+                    <Download className="w-3 h-3" />
+                    Excel (.xlsx)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPdfPreviewUrl(
+                        `/api/cases/summary-pdf?title=${encodeURIComponent(preset.title)}${
+                          preset.id === "UNDER_DISCUSSION"
+                            ? "&stage=IN_DISCUSSION"
+                            : preset.id === "APPROVED"
+                            ? "&stage=APPROVED"
+                            : preset.id === "REJECTED"
+                            ? "&stage=REJECTED"
+                            : preset.id === "LEASE_RENEWAL"
+                            ? "&track=LEASE_RENEWAL"
+                            : ""
+                        }`
+                      )
+                    }
+                    className="rounded-lg bg-[#F4F5F7] hover:bg-[#E5E7EB] text-[#121214] py-1.5 px-3 text-[11px] font-bold"
+                  >
+                    PDF
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== NOTIFICATIONS & REMINDERS ==================== */}
+      {tab === "notifications" && (
+        <div className="rounded-2xl bg-white border border-[#E5E7EB] overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#F4F5F7] flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Bell className="w-4 h-4 text-[#FF5800]" />
+              <span className="text-xs font-extrabold text-[#121214]">
+                Notifications &amp; Operational Reminders ({notifications.length})
+              </span>
+            </div>
+            {onMarkNotificationsRead && unreadNotificationCount > 0 && (
+              <button
+                type="button"
+                onClick={() => void onMarkNotificationsRead()}
+                className="rounded-lg bg-[#F4F5F7] hover:bg-[#E5E7EB] px-3 py-1 text-[11px] font-bold text-[#121214]"
+              >
+                Mark All Read
+              </button>
+            )}
+          </div>
+          <div className="divide-y divide-[#F4F5F7]">
+            {notifications.length === 0 ? (
+              <div className="p-10 text-center text-xs text-[#424242]">
+                No notifications yet. You will be alerted on negotiation milestones, drafts sent, approvals, lease expiries, and invoices.
+              </div>
+            ) : (
+              notifications.map((n) => (
+                <div
+                  key={n.id}
+                  className={`px-5 py-3.5 flex items-start justify-between gap-3 ${
+                    !n.isRead ? "bg-[#FFF8F5]" : "bg-white"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      {!n.isRead && <span className="w-2 h-2 rounded-full bg-[#FF5800]" />}
+                      <span className="text-xs font-bold text-[#121214]">{n.title}</span>
+                      <span className="text-[10px] font-mono text-gray-400">
+                        {formatDateIN(n.createdAt)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#424242] mt-0.5">{n.message}</p>
+                  </div>
+                  {n.caseId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const match = cases.find((c) => c.id === n.caseId);
+                        if (match) setSelectedDetailCase(match);
+                      }}
+                      className="rounded-lg bg-[#F4F5F7] px-2.5 py-1 text-[10px] font-bold text-[#121214] shrink-0"
+                    >
+                      Open Site →
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
         </div>
       )}
 
@@ -2144,6 +2740,47 @@ export function ClientPortalView({
             </button>
           </div>
         </form>
+      )}
+
+      {pdfPreviewUrl && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-5xl w-full h-[86vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="bg-[#121214] text-white px-5 py-3 flex items-center justify-between">
+              <span className="text-xs font-bold">Executive Management PDF Preview</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const f = document.getElementById("client-pdf-frame") as HTMLIFrameElement | null;
+                    f?.contentWindow?.print();
+                  }}
+                  className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1"
+                >
+                  <Printer className="w-3 h-3" /> Print
+                </button>
+                <a
+                  href={`${pdfPreviewUrl}${pdfPreviewUrl.includes("?") ? "&" : "?"}download=1`}
+                  className="rounded-lg bg-[#FF5800] hover:bg-[#E04E00] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1"
+                >
+                  <Download className="w-3 h-3" /> Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPdfPreviewUrl(null)}
+                  className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-bold"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            <iframe
+              id="client-pdf-frame"
+              src={pdfPreviewUrl}
+              className="flex-1 w-full bg-[#F4F5F7]"
+              title="Executive Report Preview"
+            />
+          </div>
+        </div>
       )}
 
       {agreementCase && (

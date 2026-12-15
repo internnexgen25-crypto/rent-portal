@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { CASE_INCLUDE, mapCaseRecord, redactCaseForRole } from "@/lib/store";
+import {
+  CASE_INCLUDE,
+  createInAppNotification,
+  mapCaseRecord,
+  redactCaseForRole,
+} from "@/lib/store";
 import { buildLegalAgreementDraft } from "@/lib/leaseClassifier";
 import {
   notifyAgreementApprovedAndSent,
@@ -26,12 +31,29 @@ const AgreementSchema = z.object({
   agreementLockInMonths: z.number().int().min(0).max(120).optional(),
   agreementSecurityDepositNote: z.string().trim().optional(),
   agreementSpecialClauses: z.string().trim().optional(),
+  escalationClause: z.string().trim().optional(),
   agreementBody: z.string().trim().min(20).optional(),
+  nextStatus: z
+    .enum([
+      "DRAFT_PENDING",
+      "DRAFT_CREATED",
+      "PENDING_ADMIN",
+      "SENT_TO_CLIENT",
+      "UNDER_CLIENT_REVIEW",
+      "REVISION_REQUESTED",
+      "CLIENT_APPROVED",
+      "FINAL_DOCUMENT_CREATED",
+      "PENDING_EXECUTION",
+      "APPROVED_SENT",
+      "EXECUTED",
+    ])
+    .optional(),
   approveAndSend: z.boolean().optional(),
   sendToClient: z.boolean().optional(),
   clientApprove: z.boolean().optional(),
   clientRequestRevision: z.boolean().optional(),
   revisionNotes: z.string().trim().optional(),
+  markExecuted: z.boolean().optional(),
 });
 
 export async function GET(
@@ -103,71 +125,107 @@ export async function POST(
     );
   }
   const body = parsed.data;
+  const now = new Date();
 
-  // CLIENT: Can review drafts sent to them (SENT_TO_CLIENT) and Approve & Execute OR Request Revisions
+  // CLIENT: Approve (sets CLIENT_APPROVED cleanly, DISTINCT from EXECUTED!) or Request Revisions
   if (user.role === "CLIENT") {
     if (found.clientUserId !== user.id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     if (!body.clientApprove && !body.clientRequestRevision) {
       return NextResponse.json(
-        { error: "Client can only approve executed draft or request revision." },
+        { error: "Client can only approve draft or request revisions." },
         { status: 403 }
       );
     }
-    if (found.agreementStatus !== "SENT_TO_CLIENT") {
+    const reviewable = [
+      "SENT_TO_CLIENT",
+      "UNDER_CLIENT_REVIEW",
+      "PENDING_ADMIN",
+    ];
+    if (!reviewable.includes(found.agreementStatus)) {
       return NextResponse.json(
-        { error: "No pending draft is currently awaiting Client approval." },
+        { error: "No draft is currently awaiting Client review." },
         { status: 400 }
       );
     }
 
     const isApprove = Boolean(body.clientApprove);
-    const updatedClientAction = await prisma.negotiationCase.update({
-      where: { id },
-      data: {
-        agreementStatus: isApprove ? "APPROVED_SENT" : "PENDING_ADMIN",
-        ...(isApprove
-          ? {
-              stage: "APPROVED",
-              agreementApprovedBy: user.name,
-              agreementApprovedAt: new Date(),
-              ...(found.revisedRentEffectiveDate
-                ? {}
-                : { revisedRentEffectiveDate: found.agreementEffectiveDate }),
-            }
-          : {}),
-        auditTrail: {
-          create: {
-            actor: user.name,
-            actorRole: "CLIENT",
-            action: isApprove
-              ? "AGREEMENT_APPROVED_SENT"
-              : "AGREEMENT_REVISION_REQUESTED",
-            detail: isApprove
-              ? `Client approved and executed ${found.agreementTitle || "Legal Instrument"} in portal.`
-              : `Client requested draft changes: ${body.revisionNotes || "Needs review"}.`,
+    const nextDocStatus = isApprove ? "CLIENT_APPROVED" : "REVISION_REQUESTED";
+
+    const updatedClientAction = await prisma.$transaction(async (tx) => {
+      if (found.agreementVersions.length > 0) {
+        const latestVer = found.agreementVersions[0];
+        await tx.agreementVersion.update({
+          where: { id: latestVer.id },
+          data: {
+            docStatus: nextDocStatus,
+            clientRemarks: body.revisionNotes?.trim() || latestVer.clientRemarks,
+            ...(isApprove ? { approvedBy: user.name, approvedAt: now } : {}),
+          },
+        });
+      }
+
+      if (found.caseTrack === "LEASE_RENEWAL") {
+        await tx.leaseRenewalRecord.updateMany({
+          where: { caseId: id, status: { not: "COMPLETED" } },
+          data: { status: isApprove ? "CLIENT_APPROVED" : "IN_PROGRESS" },
+        });
+      }
+
+      return tx.negotiationCase.update({
+        where: { id },
+        data: {
+          agreementStatus: nextDocStatus,
+          ...(isApprove
+            ? {
+                clientApprovedAt: now,
+                agreementApprovedBy: user.name,
+                agreementApprovedAt: now,
+              }
+            : {}),
+          auditTrail: {
+            create: {
+              actor: user.name,
+              actorRole: "CLIENT",
+              action: isApprove
+                ? "CLIENT_APPROVED_DOCUMENT"
+                : "AGREEMENT_REVISION_REQUESTED",
+              detail: isApprove
+                ? `Client approved ${found.agreementTitle || "Draft"} (Awaiting Final Execution & Legal Signing).`
+                : `Client requested draft changes: ${body.revisionNotes || "Needs review"}.`,
+            },
           },
         },
-      },
-      include: CASE_INCLUDE,
+        include: CASE_INCLUDE,
+      });
     });
 
     const mappedClient = mapCaseRecord(updatedClientAction);
-    if (isApprove) {
-      await notifyAgreementApprovedAndSent(mappedClient);
-    }
+    await createInAppNotification({
+      targetRole: "ADMIN",
+      caseId: id,
+      category: "AGREEMENT",
+      title: isApprove
+        ? `Client Approved Draft: ${mappedClient.propertyCode}`
+        : `Revision Requested: ${mappedClient.propertyCode}`,
+      message: isApprove
+        ? `${user.name} approved the agreement draft — ready for Final Execution.`
+        : `${user.name} requested changes: ${body.revisionNotes || "Check remarks"}.`,
+      linkTab: "agreements",
+    });
+
     return NextResponse.json({
       case: redactCaseForRole(mappedClient, "CLIENT"),
     });
   }
 
-  // LEASE_RENEWAL allows preparing agreement drafts even if rent was not negotiated down (0% cut renewal)
+  // LEASE_RENEWAL allows agreement workflows even when rent negotiation was not required (0% cut)
   if (found.stage !== "APPROVED" && found.caseTrack !== "LEASE_RENEWAL") {
     return NextResponse.json(
       {
         error:
-          "Rent Reduction Addendums can be drafted once rent is Approved (or for Lease Renewal track).",
+          "Rent Reduction Addendums require Approved rent stage (or Lease Renewal track).",
       },
       { status: 400 }
     );
@@ -196,10 +254,6 @@ export async function POST(
     specialClauses: body.agreementSpecialClauses,
     maskClientIdentity: false,
   });
-
-  const isApproveAndSend = user.role === "ADMIN" && Boolean(body.approveAndSend);
-  const isSendToClient =
-    user.role === "ADMIN" && Boolean(body.sendToClient) && !isApproveAndSend;
 
   const maskedPlaceholders = [
     "Authorized Commercial Lessee / Licensee (Corporate Signatory Verified)",
@@ -236,67 +290,185 @@ export async function POST(
     }
   }
 
-  const nextAgreementStatus = isApproveAndSend
-    ? "APPROVED_SENT"
-    : isSendToClient
-    ? "SENT_TO_CLIENT"
-    : "PENDING_ADMIN";
+  // Rule: Editing text after Client Approved / Executed requires fresh version + client re-approval
+  const wasAlreadyApprovedOrExecuted = [
+    "CLIENT_APPROVED",
+    "FINAL_DOCUMENT_CREATED",
+    "PENDING_EXECUTION",
+    "APPROVED_SENT",
+    "EXECUTED",
+  ].includes(found.agreementStatus);
+  const bodyModified =
+    Boolean(body.agreementBody) &&
+    Boolean(found.agreementBody) &&
+    body.agreementBody !== found.agreementBody;
 
-  const updated = await prisma.negotiationCase.update({
-    where: { id },
-    data: {
-      agreementStatus: nextAgreementStatus,
-      agreementType: body.agreementType ?? fallbackTemplate.agreementType,
-      agreementTitle: body.agreementTitle || fallbackTemplate.agreementTitle,
-      agreementEffectiveDate: fallbackTemplate.agreementEffectiveDate,
-      revisedRentEffectiveDate:
-        found.revisedRentEffectiveDate || fallbackTemplate.agreementEffectiveDate,
-      agreementRenewalMonths: fallbackTemplate.agreementRenewalMonths,
-      agreementNoticeDays: fallbackTemplate.agreementNoticeDays,
-      agreementLockInMonths: fallbackTemplate.agreementLockInMonths,
-      agreementSecurityDepositNote: fallbackTemplate.agreementSecurityDepositNote,
-      agreementGstMode: fallbackTemplate.agreementGstMode,
-      agreementSpecialClauses: body.agreementSpecialClauses ?? "",
-      agreementBody: finalizedBody,
-      ...(user.role === "VENDOR"
-        ? {
-            agreementDraftedBy: user.name,
-            agreementDraftedAt: new Date(),
-          }
-        : {}),
-      ...(isApproveAndSend
-        ? {
-            agreementApprovedBy: user.name,
-            agreementApprovedAt: new Date(),
-          }
-        : {}),
-      auditTrail: {
-        create: {
-          actor: user.name,
-          actorRole: user.role,
-          action: isApproveAndSend
-            ? "AGREEMENT_APPROVED_SENT"
-            : isSendToClient
-            ? "AGREEMENT_SENT_TO_CLIENT"
-            : "AGREEMENT_DRAFTED",
-          detail: isApproveAndSend
-            ? `Admin approved and executed ${fallbackTemplate.agreementTitle} via email and portal.`
-            : isSendToClient
-            ? `Draft ${fallbackTemplate.agreementTitle} sent to Client Portal for client approval.`
-            : `Drafted ${fallbackTemplate.agreementTitle} and submitted for Admin approval.`,
+  let nextAgreementStatus = body.nextStatus || "DRAFT_CREATED";
+  if (body.markExecuted || body.approveAndSend) {
+    nextAgreementStatus = "EXECUTED";
+  } else if (body.sendToClient) {
+    nextAgreementStatus = "SENT_TO_CLIENT";
+  } else if (wasAlreadyApprovedOrExecuted && bodyModified && !body.nextStatus) {
+    nextAgreementStatus = "SENT_TO_CLIENT";
+  } else if (user.role === "VENDOR" && !body.nextStatus) {
+    nextAgreementStatus = "DRAFT_CREATED";
+  }
+
+  const nextVersionNumber = (found.agreementVersions[0]?.versionNumber ?? 0) + 1;
+  const revisedRent = found.agreedRent ?? found.proposedRent ?? found.currentRent;
+  const effectiveDate = fallbackTemplate.agreementEffectiveDate;
+  const renewalMonths = fallbackTemplate.agreementRenewalMonths;
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.agreementVersion.create({
+      data: {
+        caseId: id,
+        versionNumber: nextVersionNumber,
+        agreementType: fallbackTemplate.agreementType,
+        docStatus: nextAgreementStatus,
+        title: body.agreementTitle || fallbackTemplate.agreementTitle,
+        effectiveDate,
+        expiryDate: found.leaseEndDate || "",
+        currentRent: found.currentRent,
+        proposedRent: found.proposedRent ?? null,
+        revisedRent,
+        securityDepositNote: fallbackTemplate.agreementSecurityDepositNote,
+        escalationClause: body.escalationClause || found.escalationRule || "",
+        specialClauses: body.agreementSpecialClauses || "",
+        bodyText: finalizedBody,
+        createdBy: user.name,
+        createdByRole: user.role,
+        ...(nextAgreementStatus === "EXECUTED" ? { executedAt: now } : {}),
+      },
+    });
+
+    if (
+      found.caseTrack === "LEASE_RENEWAL" ||
+      fallbackTemplate.agreementType === "LEASE_RENEWAL_AGREEMENT"
+    ) {
+      const existingOpenRenewal = found.renewals[0];
+      const rentUnchanged = revisedRent === found.currentRent;
+      if (existingOpenRenewal && existingOpenRenewal.status !== "COMPLETED") {
+        await tx.leaseRenewalRecord.update({
+          where: { id: existingOpenRenewal.id },
+          data: {
+            newStartDate: effectiveDate,
+            termMonths: renewalMonths,
+            renewedRent: revisedRent,
+            rentUnchanged,
+            status:
+              nextAgreementStatus === "EXECUTED"
+                ? "COMPLETED"
+                : nextAgreementStatus === "SENT_TO_CLIENT"
+                ? "AGREEMENT_SENT"
+                : "IN_PROGRESS",
+            ...(nextAgreementStatus === "EXECUTED" ? { completedAt: now } : {}),
+          },
+        });
+      } else {
+        await tx.leaseRenewalRecord.create({
+          data: {
+            caseId: id,
+            renewalCycle: (found.renewals[0]?.renewalCycle ?? 0) + 1,
+            previousStartDate: found.liveDate,
+            previousEndDate: found.leaseEndDate,
+            newStartDate: effectiveDate,
+            termMonths: renewalMonths,
+            previousRent: found.currentRent,
+            renewedRent: revisedRent,
+            rentUnchanged,
+            status:
+              nextAgreementStatus === "EXECUTED"
+                ? "COMPLETED"
+                : nextAgreementStatus === "SENT_TO_CLIENT"
+                ? "AGREEMENT_SENT"
+                : "IN_PROGRESS",
+            billingApplicable: found.renewalChargeApplicable || !rentUnchanged,
+            notes: rentUnchanged
+              ? "Lease renewed at existing rent (0% false savings prevented)."
+              : `Lease renewed with negotiated rent ₹${revisedRent.toLocaleString("en-IN")}/mo.`,
+            ...(nextAgreementStatus === "EXECUTED" ? { completedAt: now } : {}),
+          },
+        });
+      }
+    }
+
+    const actionCode =
+      nextAgreementStatus === "EXECUTED"
+        ? "AGREEMENT_EXECUTED"
+        : nextAgreementStatus === "SENT_TO_CLIENT"
+        ? "AGREEMENT_SENT_TO_CLIENT"
+        : nextAgreementStatus === "FINAL_DOCUMENT_CREATED"
+        ? "FINAL_DOCUMENT_CREATED"
+        : "AGREEMENT_DRAFTED";
+
+    return tx.negotiationCase.update({
+      where: { id },
+      data: {
+        agreementStatus: nextAgreementStatus,
+        agreementType: body.agreementType ?? fallbackTemplate.agreementType,
+        agreementTitle: body.agreementTitle || fallbackTemplate.agreementTitle,
+        agreementEffectiveDate: effectiveDate,
+        revisedRentEffectiveDate: found.revisedRentEffectiveDate || effectiveDate,
+        agreementRenewalMonths: renewalMonths,
+        agreementNoticeDays: fallbackTemplate.agreementNoticeDays,
+        agreementLockInMonths: fallbackTemplate.agreementLockInMonths,
+        agreementSecurityDepositNote: fallbackTemplate.agreementSecurityDepositNote,
+        agreementGstMode: fallbackTemplate.agreementGstMode,
+        agreementSpecialClauses: body.agreementSpecialClauses ?? "",
+        agreementBody: finalizedBody,
+        currentAgreementVersion: nextVersionNumber,
+        ...(user.role === "VENDOR"
+          ? { agreementDraftedBy: user.name, agreementDraftedAt: now }
+          : {}),
+        ...(nextAgreementStatus === "EXECUTED"
+          ? {
+              stage: "APPROVED",
+              agreementExecutedAt: now,
+              agreementApprovedBy: found.agreementApprovedBy || user.name,
+              agreementApprovedAt: found.agreementApprovedAt || now,
+            }
+          : {}),
+        auditTrail: {
+          create: {
+            actor: user.name,
+            actorRole: user.role,
+            action: actionCode,
+            detail: `${actionCode.replace(/_/g, " ")} (v${nextVersionNumber}): ${
+              body.agreementTitle || fallbackTemplate.agreementTitle
+            }${wasAlreadyApprovedOrExecuted && bodyModified ? " — Modified after approval (re-approval triggered)" : ""}.`,
+          },
         },
       },
-    },
-    include: CASE_INCLUDE,
+      include: CASE_INCLUDE,
+    });
   });
 
   const mappedUpdated = mapCaseRecord(updated);
-  if (isApproveAndSend) {
+  if (nextAgreementStatus === "EXECUTED" || nextAgreementStatus === "APPROVED_SENT") {
     await notifyAgreementApprovedAndSent(mappedUpdated);
-  } else if (isSendToClient) {
+  } else if (nextAgreementStatus === "SENT_TO_CLIENT") {
     await notifyAgreementSentToClient(mappedUpdated);
   } else if (user.role === "VENDOR") {
     await notifyAgreementDrafted(mappedUpdated);
+  }
+
+  if (mappedUpdated.clientUserId) {
+    await createInAppNotification({
+      targetUserId: mappedUpdated.clientUserId,
+      targetRole: "CLIENT",
+      caseId: id,
+      category: "AGREEMENT",
+      title: `${mappedUpdated.propertyCode}: ${
+        nextAgreementStatus === "EXECUTED"
+          ? "Agreement Executed"
+          : nextAgreementStatus === "SENT_TO_CLIENT"
+          ? "Agreement Draft Requires Approval"
+          : `Document v${nextVersionNumber} Updated`
+      }`,
+      message: `${body.agreementTitle || fallbackTemplate.agreementTitle} (${nextAgreementStatus.replace(/_/g, " ")})`,
+      linkTab: nextAgreementStatus === "SENT_TO_CLIENT" ? "approvals" : "agreements",
+    });
   }
 
   return NextResponse.json({

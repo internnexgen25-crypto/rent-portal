@@ -3,8 +3,11 @@ import { z } from "zod";
 import { getSessionUser, toPublicUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import {
+  BILL_INCLUDE,
   CASE_INCLUDE,
+  createInAppNotification,
   ensureInitialUsers,
+  getAppSettings,
   mapBillRecord,
   mapCaseRecord,
   redactCaseForRole,
@@ -56,20 +59,38 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // CLIENT: Only their own submitted sites; ZERO vendor identity, calls, or vendor invoices
+  // CLIENT: Only their own submitted sites + their own sanitized invoices (ZERO vendor identity)
   if (user.role === "CLIENT") {
-    const myCases = await prisma.negotiationCase.findMany({
-      where: { clientUserId: user.id },
-      include: CASE_INCLUDE,
-      orderBy: { createdAt: "desc" },
-    });
+    const [myCases, myBills, settings] = await Promise.all([
+      prisma.negotiationCase.findMany({
+        where: { clientUserId: user.id },
+        include: CASE_INCLUDE,
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.autoBill.findMany({
+        where: {
+          OR: [
+            { clientUserId: user.id },
+            { case: { clientUserId: user.id } },
+          ],
+        },
+        include: BILL_INCLUDE,
+        orderBy: { submittedAt: "desc" },
+      }),
+      getAppSettings(),
+    ]);
 
     return NextResponse.json({
       user,
       cases: myCases.map((c) => redactCaseForRole(mapCaseRecord(c), "CLIENT")),
-      bills: [],
+      bills: myBills.map((b) => ({
+        ...mapBillRecord(b),
+        vendorId: "",
+        negotiatorName: "Advisory Desk",
+      })),
       vendors: [],
       users: [],
+      settings,
     });
   }
 
@@ -83,6 +104,7 @@ export async function GET() {
       }),
       prisma.autoBill.findMany({
         where: { vendorId: user.id },
+        include: BILL_INCLUDE,
         orderBy: { submittedAt: "desc" },
       }),
     ]);
@@ -96,7 +118,7 @@ export async function GET() {
     });
   }
 
-  const [vendorRows, allUsers, cases, bills] = await Promise.all([
+  const [vendorRows, allUsers, cases, bills, settings] = await Promise.all([
     prisma.user.findMany({
       where: { role: "VENDOR", active: true },
       orderBy: { createdAt: "asc" },
@@ -109,8 +131,10 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
     }),
     prisma.autoBill.findMany({
+      include: BILL_INCLUDE,
       orderBy: { submittedAt: "desc" },
     }),
+    getAppSettings(),
   ]);
 
   return NextResponse.json({
@@ -119,6 +143,7 @@ export async function GET() {
     bills: bills.map(mapBillRecord),
     vendors: vendorRows.map(toPublicUser),
     users: allUsers.map(toPublicUser),
+    settings,
   });
 }
 
@@ -212,13 +237,14 @@ export async function POST(req: NextRequest) {
         resolvedClientId = byId?.id || byEmail?.id || byCompany?.id || row.clientUserId?.trim() || null;
       }
 
-      const leaseMonths = Number(row.leaseTermMonths) || 24;
+      const leaseMonths = Number(row.leaseTermMonths) || 36;
       const leaseClassified = classifySiteLease({
         liveDate: row.liveDate?.trim() || "",
         leaseTermMonths: leaseMonths,
         leaseEndDate: row.leaseEndDate?.trim() || "",
         notes: row.notes?.trim() || "",
       });
+      const nowTime = new Date();
 
       const created = await tx.negotiationCase.create({
         data: {
@@ -242,6 +268,7 @@ export async function POST(req: NextRequest) {
           liveDate: row.liveDate?.trim() || "",
           leaseEndDate: leaseClassified.leaseEndDate,
           caseTrack: leaseClassified.track,
+          leaseRenewalEnabled: leaseClassified.track === "LEASE_RENEWAL",
           currentRent,
           securityDeposit: securityDep,
           targetRent,
@@ -250,18 +277,35 @@ export async function POST(req: NextRequest) {
           assignedNegotiator: matchedVendor?.name || "Unassigned",
           vendorAccessStatus: matchedVendor ? accessStatus : "LOCKED",
           stage: initialStage,
+          portalAssignedAt: nowTime,
+          ...(matchedVendor
+            ? {
+                originalVendorAssignedAt: nowTime,
+                vendorAssignedAt: nowTime,
+                vendorHistory: {
+                  create: {
+                    vendorId: matchedVendor.id,
+                    vendorName: matchedVendor.name,
+                    assignedBy: user.name,
+                    assignedAt: nowTime,
+                    reason: "Initial site load assignment",
+                    isOriginal: true,
+                  },
+                },
+              }
+            : {}),
           description: row.description?.trim() || null,
           notes: row.notes?.trim() || null,
           auditTrail: {
             create: {
-              actor: user.role === "CLIENT" ? user.name : user.name,
+              actor: user.name,
               actorRole: user.role,
               action:
                 user.role === "CLIENT" ? "CLIENT_REQUEST_SUBMITTED" : "STORE_UPLOADED",
               detail:
                 user.role === "CLIENT"
-                  ? `Rent reduction request submitted for ${siteCode} (${shortAddr}) • Existing Rent ₹${currentRent.toLocaleString("en-IN")}/mo → Target ₹${targetRent.toLocaleString("en-IN")}/mo.`
-                  : `Loaded Site ${siteCode} (${shortAddr}) • Existing Rent ₹${currentRent.toLocaleString("en-IN")} • Stage: ${initialStage.replace("_", " ")}.`,
+                  ? `Site ${siteCode} assigned to Rental Portal (${shortAddr}) • Existing ₹${currentRent.toLocaleString("en-IN")}/mo → Target ₹${targetRent.toLocaleString("en-IN")}/mo.`
+                  : `Loaded Site ${siteCode} into Rental Portal (${shortAddr}) • Existing ₹${currentRent.toLocaleString("en-IN")} • Stage: ${initialStage.replace("_", " ")}.`,
             },
           },
         },
@@ -272,12 +316,20 @@ export async function POST(req: NextRequest) {
     return results;
   });
 
-  // Fire automated lifecycle emails (Client + Admin)
+  // Fire automated lifecycle emails & in-app notifications
   for (const created of createdCases.slice(0, 10)) {
     await notifySiteSubmitted(
       mapCaseRecord(created),
       user.role === "CLIENT" ? "CLIENT" : "ADMIN"
     );
+    await createInAppNotification({
+      targetRole: "ADMIN",
+      caseId: created.id,
+      category: "SITE",
+      title: `New Site Assigned to Portal: ${created.propertyCode}`,
+      message: `${created.clientName} (${created.area}) submitted at ₹${created.currentRent.toLocaleString("en-IN")}/mo.`,
+      linkTab: "cases",
+    });
   }
 
   return NextResponse.json(

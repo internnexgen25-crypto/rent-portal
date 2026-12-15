@@ -49,7 +49,9 @@ import {
   VerticalRentColumnChart,
 } from "./PortalCharts";
 import { buildMonthlyCohorts, evaluateCaseSla } from "@/lib/sla";
+import { REJECTION_REASONS } from "@/lib/constants";
 import { AgreementDraftModal } from "./AgreementDraftModal";
+import { SiteDetailView } from "./SiteDetailView";
 
 export type VendorPage = "overview" | "stores" | "call-sheet" | "history";
 
@@ -281,6 +283,10 @@ export function FieldNegotiatorView({
   const [agreedRent, setAgreedRent] = useState<string>("");
   const [revisedRentFrom, setRevisedRentFrom] = useState<string>("");
   const [description, setDescription] = useState<string>("");
+  const [declineReasonChoice, setDeclineReasonChoice] = useState<string>("");
+  const [feedbackPending, setFeedbackPending] = useState<boolean>(false);
+  const [nextFollowUpDate, setNextFollowUpDate] = useState<string>("");
+  const [detailCase, setDetailCase] = useState<NegotiationCase | null>(null);
   const [includeCall, setIncludeCall] = useState<boolean>(true);
   const [callDirection, setCallDirection] = useState<CallDirection>("OUTGOING");
   const [callOutcome, setCallOutcome] = useState<CallOutcome>("ATTENDED");
@@ -379,10 +385,12 @@ export function FieldNegotiatorView({
               callOutcome === "ATTENDED" && revisedRentFrom.trim()
                 ? revisedRentFrom.trim()
                 : undefined,
+            nextFollowUpDate: nextFollowUpDate || undefined,
+            rejectionFeedbackPending: feedbackPending,
             description: callOutcome === "ATTENDED" ? description : undefined,
             declineReason:
-              callOutcome === "ATTENDED" && stage === "REJECTED"
-                ? description
+              callOutcome === "ATTENDED" && (stage === "REJECTED" || feedbackPending)
+                ? declineReasonChoice || description
                 : undefined,
           }),
         });
@@ -406,8 +414,13 @@ export function FieldNegotiatorView({
             stage: stage as NegotiationStage,
             agreedRent: hasValidRent ? Math.round(numericAgreed) : undefined,
             revisedRentEffectiveDate: revisedRentFrom.trim() || undefined,
+            nextFollowUpAt: nextFollowUpDate || undefined,
+            rejectionFeedbackPending: feedbackPending,
             description,
-            declineReason: stage === "REJECTED" ? description : undefined,
+            declineReason:
+              stage === "REJECTED" || feedbackPending
+                ? declineReasonChoice || description
+                : undefined,
           }),
         });
         const data = await res.json().catch(() => null);
@@ -700,6 +713,34 @@ export function FieldNegotiatorView({
           Once Admin assigns and activates sites for your account, you can
           manage statuses and upload call sheets here.
         </p>
+      </div>
+    );
+  }
+
+  const activeDetailCase = detailCase
+    ? cases.find((c) => c.id === detailCase.id) || detailCase
+    : null;
+
+  if (activeDetailCase) {
+    return (
+      <div className="space-y-4">
+        <SiteDetailView
+          siteCase={activeDetailCase}
+          role="VENDOR"
+          onBack={() => setDetailCase(null)}
+          onRefresh={onRefresh}
+          onOpenAgreementModal={(c) => setAgreementCase(c)}
+        />
+        {agreementCase && (
+          <AgreementDraftModal
+            siteCase={agreementCase}
+            role="VENDOR"
+            onClose={() => setAgreementCase(null)}
+            onSaved={async () => {
+              await onRefresh();
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -1406,7 +1447,14 @@ export function FieldNegotiatorView({
                         </h3>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setDetailCase(activeCase)}
+                          className="rounded-lg bg-[#FFF3ED] border border-[#FFAC80] text-[#C2410C] px-2.5 py-1 text-xs font-bold"
+                        >
+                          Full Site Page →
+                        </button>
                         <button
                           type="button"
                           onClick={() => onChangePage("call-sheet")}
@@ -1622,6 +1670,62 @@ export function FieldNegotiatorView({
                               );
                             })}
                           </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                            <div>
+                              <label className="block text-xs font-bold text-[#18181B] mb-1">
+                                Next Follow-Up Date
+                              </label>
+                              <input
+                                type="date"
+                                value={nextFollowUpDate}
+                                onChange={(e) => setNextFollowUpDate(e.target.value)}
+                                className="w-full px-3 py-2 rounded-xl bg-[#F3F4F6] border border-transparent focus:border-[#F15A24] text-xs font-semibold"
+                              />
+                            </div>
+                            <div className="flex items-end pb-2">
+                              <label className="inline-flex items-center gap-2 text-xs font-bold text-amber-800 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={feedbackPending}
+                                  onChange={(e) => {
+                                    setFeedbackPending(e.target.checked);
+                                    if (e.target.checked && stage === "REJECTED") {
+                                      setStage("IN_DISCUSSION");
+                                    }
+                                  }}
+                                  className="accent-amber-600"
+                                />
+                                Landlord Feedback Pending (Keep Under Discussion)
+                              </label>
+                            </div>
+                          </div>
+
+                          {(stage === "REJECTED" || feedbackPending) && (
+                            <div className="rounded-xl bg-red-50/70 border border-red-200 p-3 space-y-2">
+                              <label className="block text-xs font-bold text-red-700">
+                                Standardized Rejection / Pending Reason
+                              </label>
+                              <select
+                                value={declineReasonChoice}
+                                onChange={(e) => {
+                                  setDeclineReasonChoice(e.target.value);
+                                  if (e.target.value === "Landlord Feedback Pending") {
+                                    setFeedbackPending(true);
+                                    setStage("IN_DISCUSSION");
+                                  }
+                                }}
+                                className="w-full px-3 py-2 rounded-xl bg-white border border-red-200 text-xs font-bold"
+                              >
+                                <option value="">-- Select Rejection Reason --</option>
+                                {REJECTION_REASONS.map((r) => (
+                                  <option key={r} value={r}>
+                                    {r}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
                         </div>
                       </>
                     )}

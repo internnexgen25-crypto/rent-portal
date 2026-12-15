@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { AutoBill, NegotiationCase, UserRole } from "@/types/portal";
+import { DOCUMENT_STATUS_LABELS } from "@/lib/constants";
 
 const ORANGE = rgb(241 / 255, 90 / 255, 36 / 255); // Matte Orange #F15A24
 const INK = rgb(24 / 255, 24 / 255, 27 / 255); // #18181B
@@ -824,9 +825,16 @@ export async function generatePortfolioSummaryPdf(params: {
   cases: NegotiationCase[];
   role: UserRole;
   ownerName: string;
+  reportTitle?: string;
   bills?: AutoBill[];
 }): Promise<Uint8Array> {
-  const { cases, role, ownerName } = params;
+  const {
+    cases,
+    role,
+    ownerName,
+    reportTitle = "EXECUTIVE PORTFOLIO SUMMARY",
+    bills = [],
+  } = params;
   const isClient = role === "CLIENT";
   const doc = await PDFDocument.create();
   let page = doc.addPage([841.89, 595.28]);
@@ -834,63 +842,150 @@ export async function generatePortfolioSummaryPdf(params: {
 
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
   const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+  const GREEN = rgb(5 / 255, 150 / 255, 105 / 255);
+  const AMBER = rgb(217 / 255, 119 / 255, 6 / 255);
+  const RED = rgb(185 / 255, 28 / 255, 28 / 255);
+  const BLUE = rgb(37 / 255, 99 / 255, 235 / 255);
 
-  const drawHeader = () => {
-    page.drawRectangle({ x: 0, y: height - 74, width, height: 74, color: INK });
-    page.drawRectangle({ x: 0, y: height - 79, width, height: 5, color: ORANGE });
-    page.drawText("RENTAL PORTAL — EXECUTIVE PORTFOLIO SUMMARY", {
+  const pagesList = [page];
+  const drawHeader = (p: typeof page) => {
+    p.drawRectangle({ x: 0, y: height - 72, width, height: 72, color: INK });
+    p.drawRectangle({ x: 0, y: height - 77, width, height: 5, color: ORANGE });
+    p.drawText(sanitizePdfText(`RENTAL PORTAL — ${reportTitle}`), {
       x: 34,
-      y: height - 34,
-      size: 15,
+      y: height - 32,
+      size: 14.5,
       font: fontBold,
       color: ORANGE,
     });
-    page.drawText(
+    p.drawText(
       sanitizePdfText(
-        `${isClient ? "Client Portfolio" : "Admin Master Portfolio"}: ${ownerName} | Generated: ${fmtShortDate(new Date().toISOString())}`
+        `${isClient ? "Client Organization" : "Enterprise Admin Report"}: ${ownerName}  |  Generated: ${fmtShortDate(new Date().toISOString())}`
       ),
-      { x: 34, y: height - 54, size: 9, font: fontRegular, color: rgb(1, 1, 1) }
+      { x: 34, y: height - 52, size: 8.8, font: fontRegular, color: rgb(1, 1, 1) }
     );
   };
 
-  drawHeader();
+  drawHeader(page);
 
   const approvedCases = cases.filter((c) => c.stage === "APPROVED");
   const rejectedCases = cases.filter((c) => c.stage === "REJECTED");
   const discussionCases = cases.filter(
     (c) => c.stage !== "APPROVED" && c.stage !== "REJECTED"
   );
+  const renewalCases = cases.filter((c) => c.caseTrack === "LEASE_RENEWAL");
+  const executedDocsCount = cases.filter(
+    (c) => c.agreementStatus === "EXECUTED" || c.agreementStatus === "APPROVED_SENT"
+  ).length;
   const actualMo = approvedCases.reduce(
-    (s, c) => s + Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent)),
+    (s, c) => s + (c.savings?.monthlySavings ?? Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent))),
     0
   );
-  const projectedMo = discussionCases.reduce((s, c) => {
-    const ref = c.agreedRent && c.agreedRent < c.currentRent ? c.agreedRent : c.targetRent;
-    return s + Math.max(0, c.currentRent - ref);
-  }, 0);
+  const projectedMo = discussionCases.reduce(
+    (s, c) =>
+      s +
+      (c.savings?.projectedMonthlySavings ??
+        Math.max(0, c.currentRent - (c.proposedRent ?? c.targetRent))),
+    0
+  );
+  const realizedToDate = approvedCases.reduce(
+    (s, c) => s + (c.savings?.realizedSavingsToDate ?? 0),
+    0
+  );
+  const totalBilled = bills.reduce((s, b) => s + b.totalBillAmount, 0);
+  const totalPaid = bills.reduce((s, b) => s + (b.paidAmount ?? 0), 0);
 
-  let y = height - 102;
-  page.drawRectangle({ x: 34, y: y - 34, width: width - 68, height: 42, color: CLOUD });
-  const kpiTexts = [
-    `Stores: ${cases.length}`,
-    `Under Discussion: ${discussionCases.length}`,
-    `Approved: ${approvedCases.length}`,
-    `Rejected: ${rejectedCases.length}`,
-    `Actual Save/Mo: ${formatINR(actualMo)}`,
-    `Projected/Mo: ${formatINR(projectedMo)}`,
-    `36-Mo Negotiated: ${formatINR(actualMo * 36)}`,
+  // Executive KPI Summary Cards
+  let y = height - 96;
+  const cardW = (width - 68 - 24) / 4;
+  const kpiCards = [
+    {
+      lbl: "TOTAL SITES / STATUS",
+      val: `${cases.length} Sites`,
+      sub: `${discussionCases.length} Discuss | ${approvedCases.length} Appr | ${rejectedCases.length} Rej`,
+      accent: INK,
+    },
+    {
+      lbl: "ACTUAL & REALIZED SAVINGS",
+      val: `${formatINR(actualMo)}/mo`,
+      sub: `Annual: ${formatINR(actualMo * 12)} | Realized: ${formatINR(realizedToDate)}`,
+      accent: GREEN,
+    },
+    {
+      lbl: "36-MO & PROJECTED",
+      val: `${formatINR(actualMo * 36)}`,
+      sub: `Projected: ${formatINR(projectedMo)}/mo | Renewals: ${renewalCases.length}`,
+      accent: ORANGE,
+    },
+    {
+      lbl: "AGREEMENTS & BILLING",
+      val: `${executedDocsCount} Executed`,
+      sub: `Billed: ${formatINR(totalBilled)} | Paid: ${formatINR(totalPaid)}`,
+      accent: BLUE,
+    },
   ];
-  page.drawText(sanitizePdfText(kpiTexts.join("   |   ")), {
-    x: 44,
-    y: y - 16,
-    size: 8.8,
-    font: fontBold,
-    color: INK,
+  kpiCards.forEach((kc, idx) => {
+    const cx = 34 + idx * (cardW + 8);
+    page.drawRectangle({
+      x: cx,
+      y: y - 48,
+      width: cardW,
+      height: 52,
+      color: CLOUD,
+      borderColor: BORDER,
+      borderWidth: 0.7,
+    });
+    page.drawText(kc.lbl, { x: cx + 8, y: y - 10, size: 7, font: fontBold, color: GRAPHITE });
+    page.drawText(sanitizePdfText(kc.val), { x: cx + 8, y: y - 26, size: 12, font: fontBold, color: kc.accent });
+    page.drawText(sanitizePdfText(kc.sub).slice(0, 36), { x: cx + 8, y: y - 40, size: 7, font: fontRegular, color: INK });
   });
 
-  y -= 54;
-  const drawTableHeader = () => {
-    page.drawRectangle({ x: 34, y: y - 18, width: width - 68, height: 18, color: INK });
+  // Graphical Vector Bar Charts Row
+  y -= 66;
+  const halfW = (width - 68 - 12) / 2;
+  page.drawRectangle({ x: 34, y: y - 64, width: halfW, height: 68, borderColor: BORDER, borderWidth: 0.7 });
+  page.drawText("PORTFOLIO STATUS DISTRIBUTION CHART", { x: 42, y: y - 10, size: 7.5, font: fontBold, color: INK });
+
+  const totalSafe = Math.max(1, cases.length);
+  const statusBars = [
+    { label: "Under Discussion", count: discussionCases.length, color: AMBER },
+    { label: "Approved", count: approvedCases.length, color: GREEN },
+    { label: "Rejected", count: rejectedCases.length, color: RED },
+  ];
+  statusBars.forEach((sb, i) => {
+    const by = y - 24 - i * 14;
+    const barMax = halfW - 155;
+    const barLen = Math.max(sb.count > 0 ? 6 : 0, Math.round((sb.count / totalSafe) * barMax));
+    page.drawText(`${sb.label} (${sb.count})`, { x: 42, y: by, size: 7.2, font: fontBold, color: INK });
+    page.drawRectangle({ x: 140, y: by - 2, width: barMax, height: 8, color: CLOUD });
+    if (barLen > 0) {
+      page.drawRectangle({ x: 140, y: by - 2, width: barLen, height: 8, color: sb.color });
+    }
+  });
+
+  const rightChartX = 34 + halfW + 12;
+  page.drawRectangle({ x: rightChartX, y: y - 64, width: halfW, height: 68, borderColor: BORDER, borderWidth: 0.7 });
+  page.drawText("SAVINGS & BILLING COMPARISON (INR)", { x: rightChartX + 8, y: y - 10, size: 7.5, font: fontBold, color: INK });
+  const maxFin = Math.max(1, actualMo, projectedMo, realizedToDate, actualMo * 6);
+  const finBars = [
+    { label: "Monthly Actual", val: actualMo, color: GREEN },
+    { label: "Monthly Projected", val: projectedMo, color: AMBER },
+    { label: "6-Mo Billing Basis", val: actualMo * 6, color: ORANGE },
+  ];
+  finBars.forEach((fb, i) => {
+    const by = y - 24 - i * 14;
+    const barMax = halfW - 175;
+    const barLen = Math.max(fb.val > 0 ? 6 : 0, Math.round((fb.val / maxFin) * barMax));
+    page.drawText(`${fb.label}: ${formatINR(fb.val)}`, { x: rightChartX + 8, y: by, size: 7, font: fontBold, color: INK });
+    page.drawRectangle({ x: rightChartX + 145, y: by - 2, width: barMax, height: 8, color: CLOUD });
+    if (barLen > 0) {
+      page.drawRectangle({ x: rightChartX + 145, y: by - 2, width: barLen, height: 8, color: fb.color });
+    }
+  });
+
+  y -= 84;
+  const drawTableHeader = (p: typeof page, topY: number) => {
+    p.drawRectangle({ x: 34, y: topY - 18, width: width - 68, height: 18, color: INK });
     const hCols = [
       { x: 40, t: "Store ID & Name" },
       { x: 182, t: "Status & Track" },
@@ -900,19 +995,19 @@ export async function generatePortfolioSummaryPdf(params: {
       { x: 640, t: "Agreement / Feedback" },
     ];
     for (const col of hCols) {
-      page.drawText(col.t, { x: col.x, y: y - 12.5, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
+      p.drawText(col.t, { x: col.x, y: topY - 12.5, size: 7.8, font: fontBold, color: rgb(1, 1, 1) });
     }
-    y -= 26;
+    return topY - 26;
   };
 
-  drawTableHeader();
+  y = drawTableHeader(page, y);
 
   for (const c of cases) {
-    if (y < 52) {
+    if (y < 54) {
       page = doc.addPage([841.89, 595.28]);
-      drawHeader();
-      y = height - 98;
-      drawTableHeader();
+      pagesList.push(page);
+      drawHeader(page);
+      y = drawTableHeader(page, height - 96);
     }
     const isApp = c.stage === "APPROVED";
     const isRej = c.stage === "REJECTED";
@@ -923,22 +1018,22 @@ export async function generatePortfolioSummaryPdf(params: {
         ? "Rejected"
         : "Under Discussion"
       : c.stage.replace(/_/g, " ");
-    const rev = isApp ? c.agreedRent ?? c.currentRent : c.targetRent;
+    const rev = isApp ? c.agreedRent ?? c.currentRent : c.proposedRent ?? c.targetRent;
     const saveMo = Math.max(0, c.currentRent - rev);
     const revFrom = c.revisedRentEffectiveDate || c.agreementEffectiveDate || (isApp ? "Immediate" : "-");
     const feedback = isRej
-      ? c.declineReason || c.description || "Landlord not ready"
+      ? c.declineReason || c.description || "Landlord Not Ready"
       : c.agreementStatus !== "NONE"
-      ? `Deed: ${c.agreementStatus.replace(/_/g, " ")}`
+      ? `Doc: ${DOCUMENT_STATUS_LABELS[c.agreementStatus] || c.agreementStatus}`
       : c.description || "-";
 
     page.drawText(sanitizePdfText(`${c.propertyCode} - ${c.clientName}`).slice(0, 26), { x: 40, y, size: 7.8, font: fontBold, color: INK });
     page.drawText(
       sanitizePdfText(`${stageStr} (${c.caseTrack === "LEASE_RENEWAL" ? "Renewal" : "Neg."})`).slice(0, 22),
-      { x: 182, y, size: 7.5, font: fontBold, color: isApp ? INK : ORANGE }
+      { x: 182, y, size: 7.5, font: fontBold, color: isApp ? GREEN : isRej ? RED : AMBER }
     );
     page.drawText(
-      sanitizePdfText(`P: ${fmtShortDate(c.createdAt)} | D: ${fmtShortDate(c.vendorAssignedAt)}`).slice(0, 24),
+      sanitizePdfText(`P: ${fmtShortDate(c.portalAssignedAt || c.createdAt)} | D: ${fmtShortDate(c.vendorAssignedAt)}`).slice(0, 24),
       { x: 288, y, size: 7.3, font: fontRegular, color: GRAPHITE }
     );
     page.drawText(
@@ -954,12 +1049,20 @@ export async function generatePortfolioSummaryPdf(params: {
       y,
       size: 7.3,
       font: fontRegular,
-      color: isRej ? rgb(185 / 255, 28 / 255, 28 / 255) : GRAPHITE,
+      color: isRej ? RED : GRAPHITE,
     });
 
     y -= 18;
     page.drawLine({ start: { x: 34, y: y + 6 }, end: { x: width - 34, y: y + 6 }, thickness: 0.4, color: BORDER });
   }
+
+  // Standardized Footer Pagination on every page
+  pagesList.forEach((p, idx) => {
+    p.drawText(
+      sanitizePdfText(`Rental Portal Enterprise ERP  |  Page ${idx + 1} of ${pagesList.length}  |  Confidential Management Report`),
+      { x: 34, y: 22, size: 7.5, font: fontRegular, color: GRAPHITE }
+    );
+  });
 
   return doc.save();
 }

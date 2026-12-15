@@ -1,0 +1,1032 @@
+"use client";
+
+import React, { useRef, useState } from "react";
+import {
+  ArrowLeft,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Download,
+  Eye,
+  FileCheck2,
+  FileText,
+  History,
+  IndianRupee,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  UserCheck,
+  X,
+} from "lucide-react";
+import {
+  DocumentType,
+  NegotiationCase,
+  SiteDocumentItem,
+  UserRole,
+} from "@/types/portal";
+import {
+  DOCUMENT_STATUS_LABELS,
+  DOCUMENT_TYPES,
+  LEASE_RENEWAL_STEPS,
+  REJECTION_REASONS,
+  RENT_NEGOTIATION_STEPS,
+} from "@/lib/constants";
+import { CaseTrackBadge, StatusBadge } from "./StatusBadge";
+
+interface SiteDetailViewProps {
+  siteCase: NegotiationCase;
+  role: UserRole;
+  onBack: () => void;
+  onRefresh: () => Promise<void>;
+  onOpenAgreementModal: (c: NegotiationCase) => void;
+  onOpenInspectEdit?: (c: NegotiationCase) => void;
+}
+
+function fmtDateTime(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function fmtDate(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+export function SiteDetailView({
+  siteCase: c,
+  role,
+  onBack,
+  onRefresh,
+  onOpenAgreementModal,
+  onOpenInspectEdit,
+}: SiteDetailViewProps) {
+  const isClient = role === "CLIENT";
+  const isAdmin = role === "ADMIN";
+  const [subTab, setSubTab] = useState<
+    "overview" | "workflow" | "savings" | "documents" | "vendor" | "timeline"
+  >("overview");
+
+  // Reopen state
+  const [showReopen, setShowReopen] = useState(false);
+  const [reopenReason, setReopenReason] = useState("");
+  const [reopening, setReopening] = useState(false);
+
+  // Client Remark state
+  const [clientRemark, setClientRemark] = useState("");
+  const [savingRemark, setSavingRemark] = useState(false);
+
+  // Document Upload & In-Browser Preview state
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [docType, setDocType] = useState<DocumentType>("SUPPORTING_DOC");
+  const [docTitle, setDocTitle] = useState("");
+  const [docRemarks, setDocRemarks] = useState("");
+  const [docClientVisible, setDocClientVisible] = useState(true);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<SiteDocumentItem | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+
+  const s = c.savings;
+  const isRenewal = c.caseTrack === "LEASE_RENEWAL";
+  const steps = isRenewal ? LEASE_RENEWAL_STEPS : RENT_NEGOTIATION_STEPS;
+
+  // Calculate active milestone step index for interactive workflow stepper
+  const completedStepIdx = (() => {
+    const isExec =
+      c.agreementStatus === "EXECUTED" || c.agreementStatus === "APPROVED_SENT";
+    if (c.billId) return steps.length - 1;
+    if (isExec && s?.isEffectiveNow) return steps.length - 2;
+    if (isExec) return isRenewal ? 11 : 12;
+    if (c.agreementStatus === "CLIENT_APPROVED") return isRenewal ? 9 : 10;
+    if (
+      c.agreementStatus === "SENT_TO_CLIENT" ||
+      c.agreementStatus === "UNDER_CLIENT_REVIEW"
+    ) {
+      return isRenewal ? 7 : 9;
+    }
+    if (c.agreementStatus !== "NONE") return isRenewal ? 6 : 8;
+    if (c.stage === "APPROVED") return isRenewal ? 5 : 7;
+    if (c.proposedRent || c.agreedRent) return isRenewal ? 4 : 5;
+    if (c.stage === "IN_DISCUSSION") return 3;
+    if (c.vendorAssignedAt) return 2;
+    return 1;
+  })();
+
+  const handleReopenSite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reopenReason.trim()) return;
+    setActionError(null);
+    setReopening(true);
+    try {
+      const res = await fetch(`/api/cases/${c.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reopenReason: reopenReason.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Could not reopen rejected site.");
+        return;
+      }
+      setShowReopen(false);
+      setReopenReason("");
+      setActionMsg("Rejected site reopened cleanly (history preserved).");
+      await onRefresh();
+    } finally {
+      setReopening(false);
+    }
+  };
+
+  const handleAddClientRemark = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!clientRemark.trim()) return;
+    setSavingRemark(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/cases/${c.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description: clientRemark.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Could not save remark.");
+        return;
+      }
+      setClientRemark("");
+      setActionMsg("Remark added to site timeline.");
+      await onRefresh();
+    } finally {
+      setSavingRemark(false);
+    }
+  };
+
+  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setActionError(null);
+    setUploadingDoc(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = "";
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      const base64 = btoa(binary);
+      const res = await fetch(`/api/cases/${c.id}/documents`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          docType,
+          title: docTitle.trim() || file.name,
+          fileName: file.name,
+          mimeType: file.type || "application/pdf",
+          dataBase64: base64,
+          isClientVisible: docClientVisible,
+          remarks: docRemarks.trim(),
+          markExecuted:
+            isAdmin &&
+            (docType === "EXECUTED_AGREEMENT" || docType === "EXECUTED_ADDENDUM"),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Document upload failed.");
+        return;
+      }
+      setDocTitle("");
+      setDocRemarks("");
+      setActionMsg(`Uploaded ${file.name} (v${data.document.version}).`);
+      await onRefresh();
+    } finally {
+      setUploadingDoc(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleDeleteDoc = async (docId: string) => {
+    const res = await fetch(`/api/cases/${c.id}/documents/${docId}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setActionMsg("Document removed.");
+      await onRefresh();
+    }
+  };
+
+  return (
+    <div className="space-y-5 animate-fade-up">
+      {/* Breadcrumb & Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="rounded-xl bg-white border border-[#E5E7EB] hover:border-[#121214] px-3 py-2 text-xs font-bold text-[#121214] inline-flex items-center gap-1.5 transition"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Sites
+          </button>
+          <div className="text-xs font-semibold text-[#52525B]">
+            Sites /{" "}
+            <span className="font-mono font-bold text-[#121214]">
+              {c.propertyCode}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={`/api/contracts/${c.id}/pdf`}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-xl bg-white border border-[#E5E7EB] hover:border-[#FF5800] text-[#121214] px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#FF5800]" />
+            Site Summary PDF
+          </a>
+          <button
+            type="button"
+            onClick={() => onOpenAgreementModal(c)}
+            className="rounded-xl bg-[#121214] hover:bg-[#FF5800] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 transition"
+          >
+            <FileCheck2 className="w-3.5 h-3.5" />
+            Agreement Center ({DOCUMENT_STATUS_LABELS[c.agreementStatus] || c.agreementStatus})
+          </button>
+          {isAdmin && onOpenInspectEdit && (
+            <button
+              type="button"
+              onClick={() => onOpenInspectEdit(c)}
+              className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-3.5 py-2 text-xs font-bold"
+            >
+              Update Stage / Terms
+            </button>
+          )}
+        </div>
+      </div>
+
+      {actionError && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-bold text-red-700">
+          {actionError}
+        </div>
+      )}
+      {actionMsg && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-bold text-emerald-700">
+          {actionMsg}
+        </div>
+      )}
+
+      {/* Hero Site Identity Header Card */}
+      <div className="rounded-2xl bg-[#121214] text-white p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-lg bg-[#FF5800] px-2.5 py-1 font-mono text-xs font-extrabold">
+                {c.propertyCode}
+              </span>
+              <StatusBadge stage={c.stage} clientMode={isClient} />
+              <CaseTrackBadge track={c.caseTrack} daysToExpiry={c.daysToExpiry} />
+              <span className="rounded-full bg-white/15 px-3 py-1 text-[10px] font-bold">
+                Doc: {DOCUMENT_STATUS_LABELS[c.agreementStatus] || c.agreementStatus}
+              </span>
+              {c.reopenCount > 0 && (
+                <span className="rounded-full bg-amber-500/25 text-[#FFAC80] px-2.5 py-0.5 text-[10px] font-bold">
+                  Reopened ×{c.reopenCount}
+                </span>
+              )}
+            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold">{c.clientName}</h1>
+            <p className="text-xs text-white/80">
+              {c.propertyAddress}
+              {c.city ? `, ${c.city}` : ""}
+              {c.state ? `, ${c.state}` : ""}
+              {c.pincode ? ` - ${c.pincode}` : ""}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
+            <div className="rounded-xl bg-white/10 p-3">
+              <div className="text-[10px] uppercase text-[#FFAC80] font-bold">
+                Existing Rent
+              </div>
+              <div className="text-lg font-extrabold tabular-nums">
+                ₹{c.currentRent.toLocaleString("en-IN")}
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/10 p-3">
+              <div className="text-[10px] uppercase text-[#FFAC80] font-bold">
+                {c.stage === "APPROVED" ? "Revised Rent" : "Proposed / Target"}
+              </div>
+              <div className="text-lg font-extrabold tabular-nums">
+                ₹{(s?.oneMonthRevisedRent ?? c.targetRent).toLocaleString("en-IN")}
+              </div>
+            </div>
+            <div className="rounded-xl bg-emerald-600/30 border border-emerald-400/40 p-3">
+              <div className="text-[10px] uppercase text-emerald-300 font-bold">
+                36-Mo Saving
+              </div>
+              <div className="text-lg font-extrabold text-emerald-300 tabular-nums">
+                ₹
+                {(
+                  (s?.thirtySixMonthSavings || s?.projectedThirtySixMonthSavings) ??
+                  0
+                ).toLocaleString("en-IN")}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#FF5800]/25 border border-[#FF5800] p-3">
+              <div className="text-[10px] uppercase text-[#FFAC80] font-bold">
+                Portal Assigned
+              </div>
+              <div className="text-sm font-extrabold tabular-nums mt-0.5">
+                {fmtDate(c.portalAssignedAt)}
+              </div>
+              <div className="text-[10px] text-white/75">
+                {s?.daysSincePortalAssignment ?? 0}d in portal
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-Navigation Pills */}
+      <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[#E5E7EB] rounded-2xl p-1.5">
+        {(
+          [
+            ["overview", "Site & Dates Overview"],
+            ["workflow", `${isRenewal ? "Lease Renewal (13-Step)" : "Rent Negotiation (15-Step)"}`],
+            ["savings", "36-Mo & Realized Savings"],
+            ["documents", `Agreements & Docs (${(c.documents?.length ?? 0) + (c.agreementVersions?.length ?? 0)})`],
+            ...(!isClient ? ([["vendor", `Vendor History (${c.vendorHistory?.length ?? 0})`]] as const) : []),
+            ["timeline", `Activity Timeline (${c.auditTrail.length})`],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setSubTab(key as typeof subTab)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+              subTab === key
+                ? "bg-[#FF5800] text-white"
+                : "text-[#424242] hover:text-[#121214] hover:bg-[#F4F5F7]"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: SITE DETAILS & SEPARATE DATES */}
+      {subTab === "overview" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7 rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-4">
+            <h2 className="text-sm font-extrabold text-[#121214] flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[#FF5800]" />
+              Complete Site, Lease &amp; Landlord Profile
+            </h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+              {!isClient && (
+                <div>
+                  <span className="text-gray-500 block">Client Organization</span>
+                  <strong className="text-[#121214]">
+                    {c.clientAccount?.name || "Admin Direct"}
+                  </strong>
+                </div>
+              )}
+              <div>
+                <span className="text-gray-500 block">Premises / Area</span>
+                <strong className="text-[#121214]">
+                  {c.premisesType} {c.carpetAreaSqFt ? `(${c.carpetAreaSqFt} sq.ft.)` : ""}
+                </strong>
+              </div>
+              <div>
+                <span className="text-gray-500 block">Landlord Name</span>
+                <strong className="text-[#121214]">{c.landlordName || "—"}</strong>
+              </div>
+              <div>
+                <span className="text-gray-500 block">Landlord Contact</span>
+                <strong className="font-mono text-[#121214]">
+                  {isClient && c.stage !== "APPROVED" ? "Confidential (Desk Active)" : c.landlordPhone || "—"}
+                </strong>
+              </div>
+              <div>
+                <span className="text-gray-500 block">Existing Lease Start</span>
+                <strong className="text-[#121214]">{c.liveDate || "—"}</strong>
+              </div>
+              <div>
+                <span className="text-gray-500 block">Existing Lease Expiry</span>
+                <strong className="text-[#121214]">{c.leaseEndDate || "—"}</strong>
+              </div>
+              <div>
+                <span className="text-gray-500 block">Lease Duration / Remaining</span>
+                <strong className="text-[#121214]">
+                  {s?.leaseDurationMonths ?? c.leaseTermMonths}m ({s?.remainingLeaseMonths ?? 0}m left)
+                </strong>
+              </div>
+              <div>
+                <span className="text-gray-500 block">Escalation Schedule</span>
+                <strong className="text-[#121214]">{c.escalationRule || "Standard / None"}</strong>
+              </div>
+              <div>
+                <span className="text-gray-500 block">Revised Rent Effective From</span>
+                <strong className="text-[#FF5800]">
+                  {c.revisedRentEffectiveDate || c.agreementEffectiveDate || "Pending Approval"}
+                </strong>
+              </div>
+            </div>
+
+            {/* Rejected Section + Reopen Flow */}
+            {c.stage === "REJECTED" && (
+              <div className="rounded-xl bg-red-50 border border-red-200 p-4 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-extrabold text-red-800">
+                    Confirmed Rejection — Reason: {c.declineReason || REJECTION_REASONS[0]}
+                  </span>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setShowReopen((v) => !v)}
+                      className="rounded-lg bg-[#121214] hover:bg-[#FF5800] text-white px-3 py-1.5 text-[11px] font-bold inline-flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Reopen Rejected Site
+                    </button>
+                  )}
+                </div>
+                <p className="text-[#121214]">{c.description || "No additional remarks."}</p>
+                {showReopen && (
+                  <form onSubmit={handleReopenSite} className="pt-2 flex flex-col sm:flex-row gap-2">
+                    <input
+                      required
+                      value={reopenReason}
+                      onChange={(e) => setReopenReason(e.target.value)}
+                      placeholder="Mandatory reason to reopen (prior rejection history will be preserved)..."
+                      className="flex-1 rounded-lg bg-white border border-red-300 px-3 py-1.5 text-xs"
+                    />
+                    <button
+                      disabled={reopening}
+                      type="submit"
+                      className="rounded-lg bg-emerald-600 text-white px-4 py-1.5 text-xs font-bold"
+                    >
+                      {reopening ? "Reopening..." : "Confirm Reopen"}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {/* Client Remarks Form */}
+            {isClient && (
+              <form onSubmit={handleAddClientRemark} className="rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] p-3.5 space-y-2">
+                <label className="text-xs font-bold text-[#121214] block">
+                  Add Client Remark / Feedback
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    value={clientRemark}
+                    onChange={(e) => setClientRemark(e.target.value)}
+                    placeholder="Provide remarks or renewal preferences for Rental Portal..."
+                    className="flex-1 rounded-lg bg-white border border-[#E5E7EB] px-3 py-2 text-xs"
+                  />
+                  <button
+                    disabled={savingRemark}
+                    type="submit"
+                    className="rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <Send className="w-3 h-3" />
+                    Submit
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Right 5 Cols: Immutable Milestone Dates Matrix */}
+          <div className="lg:col-span-5 rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-3">
+            <h2 className="text-sm font-extrabold text-[#121214] flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-[#FF5800]" />
+              Audited Milestone Dates (Separated)
+            </h2>
+            <div className="divide-y divide-[#F4F5F7] text-xs">
+              {[
+                ["Assigned to Rental Portal Date", fmtDateTime(c.portalAssignedAt), true],
+                [
+                  isClient ? "Negotiation Desk Assigned Date" : "Original Vendor Assigned Date",
+                  fmtDateTime(c.originalVendorAssignedAt),
+                  false,
+                ],
+                ...(!isClient
+                  ? [["Latest Vendor Assignment Date", fmtDateTime(c.vendorAssignedAt), false] as const]
+                  : []),
+                ["First Landlord Contact Date", fmtDateTime(c.firstLandlordContactAt), false],
+                ["Last Follow-Up Date", fmtDateTime(c.lastFollowUpAt), false],
+                ["Next Scheduled Follow-Up", fmtDate(c.nextFollowUpAt), false],
+                ["Landlord Acceptance / Response Date", fmtDateTime(c.landlordAcceptedAt || c.landlordResponseAt), false],
+                ["Negotiation Completion Date", fmtDateTime(c.negotiationCompletedAt || c.approvedAt), false],
+                ["Client Approval Date", fmtDateTime(c.clientApprovedAt), false],
+                ["Agreement Execution Date", fmtDateTime(c.agreementExecutedAt), false],
+                ["Revised Rent Effective Date", c.revisedRentEffectiveDate || "Not Set", true],
+              ].map(([lbl, val, hi]) => (
+                <div key={String(lbl)} className="py-2 flex items-center justify-between gap-2">
+                  <span className="text-[#52525B] font-semibold">{lbl}</span>
+                  <span className={`font-mono font-bold ${hi ? "text-[#FF5800]" : "text-[#121214]"}`}>
+                    {val}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: DEDICATED LEASE RENEWAL / RENT NEGOTIATION WORKFLOW STEPPER */}
+      {subTab === "workflow" && (
+        <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold text-[#121214]">
+                {isRenewal ? "Lease Renewal Workflow (13 Stages)" : "Rent Negotiation Workflow (15 Stages)"}
+              </h2>
+              <p className="text-xs text-[#52525B]">
+                {isRenewal
+                  ? "Supports full Lease Renewal even when rent remains unchanged (0% false savings)."
+                  : "Tracks negotiation through Landlord Acceptance, Addendum Draft, Client Approval, Execution & Billing."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenAgreementModal(c)}
+              className="rounded-xl bg-[#FF5800] text-white px-4 py-2 text-xs font-bold"
+            >
+              Open Agreement Workflow
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {steps.map((stepTitle, idx) => {
+              const done = idx < completedStepIdx;
+              const current = idx === completedStepIdx;
+              return (
+                <div
+                  key={stepTitle}
+                  className={`rounded-xl border p-3 flex items-center gap-3 text-xs ${
+                    done
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                      : current
+                      ? "bg-[#FFF3ED] border-[#FF5800] text-[#121214]"
+                      : "bg-[#F8F9FA] border-[#E5E7EB] text-gray-500"
+                  }`}
+                >
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ${
+                      done
+                        ? "bg-emerald-600 text-white"
+                        : current
+                        ? "bg-[#FF5800] text-white"
+                        : "bg-gray-200 text-gray-600"
+                    }`}
+                  >
+                    {done ? "✓" : idx + 1}
+                  </span>
+                  <span className="font-bold">{stepTitle}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          {c.renewals && c.renewals.length > 0 && (
+            <div className="space-y-2 pt-2">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#424242]">
+                Preserved Lease Renewal Cycle History
+              </h3>
+              <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB] rounded-xl overflow-hidden text-xs">
+                {c.renewals.map((rn) => (
+                  <div key={rn.id} className="p-3 bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-extrabold text-[#121214]">
+                        Cycle #{rn.renewalCycle} • {rn.status.replace(/_/g, " ")}
+                      </span>
+                      <div className="text-[11px] text-[#52525B]">
+                        Previous: {rn.previousStartDate || "—"} to {rn.previousEndDate || "—"} (₹
+                        {rn.previousRent.toLocaleString("en-IN")}) → New: {rn.newStartDate || "—"} (₹
+                        {rn.renewedRent.toLocaleString("en-IN")})
+                      </div>
+                    </div>
+                    {rn.rentUnchanged && (
+                      <span className="rounded-full bg-blue-100 text-blue-800 px-2.5 py-0.5 text-[10px] font-bold">
+                        Rent Unchanged Renewal
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: COMPLETE SAVINGS & 36-MONTH ENGINE BREAKDOWN */}
+      {subTab === "savings" && s && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-4">
+              <div className="text-[10px] font-bold uppercase text-[#52525B]">
+                Projected Monthly / 36-Mo Saving
+              </div>
+              <div className="text-2xl font-extrabold text-amber-600 mt-1 tabular-nums">
+                ₹{s.projectedMonthlySavings.toLocaleString("en-IN")}/mo
+              </div>
+              <div className="text-xs font-semibold text-[#52525B] mt-0.5">
+                36-Mo Proj: ₹{s.projectedThirtySixMonthSavings.toLocaleString("en-IN")}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-4">
+              <div className="text-[10px] font-bold uppercase text-[#52525B]">
+                Approved Monthly / Annual Saving
+              </div>
+              <div className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">
+                ₹{s.monthlySavings.toLocaleString("en-IN")}/mo
+              </div>
+              <div className="text-xs font-semibold text-[#52525B] mt-0.5">
+                Annual: ₹{s.annualSavings.toLocaleString("en-IN")}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#121214] text-white p-4">
+              <div className="text-[10px] font-bold uppercase text-[#FFAC80]">
+                Realized Savings To Date
+              </div>
+              <div className="text-2xl font-extrabold mt-1 tabular-nums">
+                ₹{s.realizedSavingsToDate.toLocaleString("en-IN")}
+              </div>
+              <div className="text-[11px] text-white/75 mt-0.5">
+                {s.isEffectiveNow
+                  ? `Accruing from ${c.revisedRentEffectiveDate || c.agreementEffectiveDate}`
+                  : "Starts only from confirmed Revised Rent Effective Date"}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#FF5800] text-white p-4">
+              <div className="text-[10px] font-bold uppercase text-white/85">
+                Billed Savings Fee Basis
+              </div>
+              <div className="text-2xl font-extrabold mt-1 tabular-nums">
+                ₹{s.billedSavingsBasis.toLocaleString("en-IN")}
+              </div>
+              <div className="text-[11px] text-white/90 mt-0.5">
+                Default: Monthly Saving × 6 + ₹1,800 Legal
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-2">
+              <h3 className="font-extrabold text-[#121214] uppercase tracking-wider text-[11px]">
+                One Month &amp; 36-Month Lease Comparison
+              </h3>
+              <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
+                <span>1-Month Existing Rent:</span>
+                <strong>₹{s.oneMonthExistingRent.toLocaleString("en-IN")}</strong>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
+                <span>1-Month Revised Rent:</span>
+                <strong>₹{s.oneMonthRevisedRent.toLocaleString("en-IN")}</strong>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
+                <span>36-Month Existing Rent Total:</span>
+                <strong>₹{s.thirtySixMonthExistingRent.toLocaleString("en-IN")}</strong>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
+                <span>36-Month Revised Rent Total:</span>
+                <strong>₹{s.thirtySixMonthRevisedRent.toLocaleString("en-IN")}</strong>
+              </div>
+              <div className="flex justify-between py-1.5 text-emerald-700 font-extrabold">
+                <span>Total Savings for 36 Months:</span>
+                <span>₹{s.thirtySixMonthSavings.toLocaleString("en-IN")}</span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="font-extrabold text-[#121214] uppercase tracking-wider text-[11px]">
+                Lease Horizon &amp; Realization Rules
+              </h3>
+              <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
+                <span>Configured Lease Term:</span>
+                <strong>{s.leaseDurationMonths} Months</strong>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
+                <span>Remaining Lease Duration:</span>
+                <strong>{s.remainingLeaseMonths} Months</strong>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
+                <span>Partial-Month Proration:</span>
+                <strong>{c.partialMonthProration ? "Enabled (Daily Exact)" : "Full Month Only"}</strong>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
+                <span>Total Approved Term Saving ({s.leaseDurationMonths}m):</span>
+                <strong>₹{s.approvedSavingsTotal.toLocaleString("en-IN")}</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: DOCUMENT & VERSIONING CENTER */}
+      {subTab === "documents" && (
+        <div className="space-y-4">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
+            onChange={handleUploadFile}
+            className="hidden"
+          />
+
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#121214]">
+                  Upload Lease / Addendum / Executed Legal PDF
+                </h2>
+                <p className="text-xs text-[#52525B]">
+                  Supports Existing Lease, Drafts, Final Agreements, Executed Copies &amp; Supporting Documents (up to 6 MB).
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={uploadingDoc}
+                onClick={() => fileRef.current?.click()}
+                className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {uploadingDoc ? "Uploading..." : "Select & Upload PDF"}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <select
+                value={docType}
+                onChange={(e) => setDocType(e.target.value as DocumentType)}
+                className="px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] font-bold"
+              >
+                {DOCUMENT_TYPES.map((dt) => (
+                  <option key={dt.value} value={dt.value}>
+                    {dt.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                value={docTitle}
+                onChange={(e) => setDocTitle(e.target.value)}
+                placeholder="Document title (e.g. Executed Renewal Deed)"
+                className="px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB]"
+              />
+              <input
+                value={docRemarks}
+                onChange={(e) => setDocRemarks(e.target.value)}
+                placeholder="Version remarks (optional)"
+                className="px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB]"
+              />
+            </div>
+
+            {!isClient && (
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#424242]">
+                <input
+                  type="checkbox"
+                  checked={docClientVisible}
+                  onChange={(e) => setDocClientVisible(e.target.checked)}
+                  className="accent-[#FF5800]"
+                />
+                Visible to Client Organization in Document Center
+              </label>
+            )}
+          </div>
+
+          {/* Uploaded Binary Documents Table */}
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] divide-y divide-[#F4F5F7]">
+            <div className="px-5 py-3 bg-[#F8F9FA] text-xs font-extrabold text-[#121214]">
+              Uploaded Documents ({c.documents?.length ?? 0})
+            </div>
+            {!c.documents || c.documents.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#52525B]">
+                No files uploaded yet. Upload Existing Leases, Addendums, or Executed Agreements above.
+              </div>
+            ) : (
+              c.documents.map((d) => (
+                <div key={d.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-[#FFF3ED] text-[#C2410C] px-2 py-0.5 font-mono text-[10px] font-bold">
+                        {d.docType.replace(/_/g, " ")} v{d.version}
+                      </span>
+                      <strong className="text-[#121214]">{d.title}</strong>
+                      <span className="text-[10px] text-gray-500">
+                        ({Math.max(1, Math.round(d.fileSize / 1024))} KB)
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#52525B] mt-0.5">
+                      Uploaded by {d.uploadedBy} on {fmtDateTime(d.createdAt)}
+                      {d.remarks ? ` • ${d.remarks}` : ""}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDoc(d)}
+                      className="rounded-lg bg-[#121214] text-white px-3 py-1.5 font-bold inline-flex items-center gap-1"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Preview
+                    </button>
+                    <a
+                      href={`/api/cases/${c.id}/documents/${d.id}?download=1`}
+                      className="rounded-lg bg-[#F4F5F7] border border-[#E5E7EB] text-[#121214] px-3 py-1.5 font-bold inline-flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#FF5800]" />
+                      Download
+                    </a>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDoc(d.id)}
+                        className="rounded-lg bg-red-50 text-red-700 p-1.5 hover:bg-red-600 hover:text-white transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Agreement Version History */}
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] divide-y divide-[#F4F5F7]">
+            <div className="px-5 py-3 bg-[#F8F9FA] text-xs font-extrabold text-[#121214] flex items-center justify-between">
+              <span>Agreement &amp; Addendum Version History ({c.agreementVersions?.length ?? 0})</span>
+              <button
+                type="button"
+                onClick={() => onOpenAgreementModal(c)}
+                className="text-[#FF5800] hover:underline"
+              >
+                Open Legal Editor / Approval →
+              </button>
+            </div>
+            {!c.agreementVersions || c.agreementVersions.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#52525B]">
+                No drafted agreement versions yet. Use Agreement Center to create or approve a draft.
+              </div>
+            ) : (
+              c.agreementVersions.map((v) => (
+                <div key={v.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-[#FF5800]">v{v.versionNumber}</span>
+                      <strong className="text-[#121214]">{v.title}</strong>
+                      <span className="rounded-full bg-[#F4F5F7] px-2.5 py-0.5 text-[10px] font-bold text-[#121214]">
+                        {DOCUMENT_STATUS_LABELS[v.docStatus] || v.docStatus}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#52525B] mt-0.5">
+                      By {isClient ? "Negotiation Desk" : v.createdBy} on {fmtDateTime(v.createdAt)} •
+                      Rent: ₹{v.currentRent.toLocaleString("en-IN")} → ₹
+                      {v.revisedRent.toLocaleString("en-IN")}
+                      {v.clientRemarks ? ` • Client Remarks: "${v.clientRemarks}"` : ""}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: VENDOR ASSIGNMENT & REASSIGNMENT HISTORY (Admin/Vendor) */}
+      {subTab === "vendor" && !isClient && (
+        <div className="rounded-2xl bg-white border border-[#E5E7EB] divide-y divide-[#F4F5F7]">
+          <div className="px-5 py-3.5 bg-[#F8F9FA] flex items-center justify-between">
+            <span className="text-xs font-extrabold text-[#121214] flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-[#FF5800]" />
+              Vendor Assignment &amp; Reassignment Audit History
+            </span>
+            <span className="text-[11px] font-mono text-[#52525B]">
+              Original Assigned: {fmtDate(c.originalVendorAssignedAt)}
+            </span>
+          </div>
+          {!c.vendorHistory || c.vendorHistory.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[#52525B]">
+              Current Vendor: {c.assignedNegotiator} • Assigned: {fmtDateTime(c.vendorAssignedAt)}
+            </div>
+          ) : (
+            c.vendorHistory.map((vh) => (
+              <div key={vh.id} className="p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <strong className="text-[#121214]">{vh.vendorName}</strong>
+                    {vh.isOriginal && (
+                      <span className="rounded bg-[#121214] text-[#FFAC80] px-2 py-0.5 text-[10px] font-bold">
+                        Original Assignment
+                      </span>
+                    )}
+                    {!vh.unassignedAt && (
+                      <span className="rounded bg-emerald-100 text-emerald-700 px-2 py-0.5 text-[10px] font-bold">
+                        Currently Active
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#52525B] mt-0.5">
+                    Assigned by {vh.assignedBy} • Reason: {vh.reason || "Standard Assignment"}
+                  </div>
+                </div>
+                <div className="text-right font-mono text-[11px] text-[#424242]">
+                  <div>From: {fmtDateTime(vh.assignedAt)}</div>
+                  {vh.unassignedAt && <div>To: {fmtDateTime(vh.unassignedAt)}</div>}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* TAB 6: CHRONOLOGICAL ACTIVITY TIMELINE */}
+      {subTab === "timeline" && (
+        <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-3">
+          <h2 className="text-sm font-extrabold text-[#121214] flex items-center gap-2">
+            <History className="w-4 h-4 text-[#FF5800]" />
+            Complete Chronological Activity Timeline
+          </h2>
+          <div className="space-y-3 border-l-2 border-[#FFAC80] ml-2 pl-4">
+            {c.auditTrail.map((a) => (
+              <div key={a.id} className="relative text-xs pb-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#FF5800] absolute -left-[22px] top-1 ring-4 ring-white" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-[#121214]">
+                    {a.action.replace(/_/g, " ")}{" "}
+                    <span className="font-normal text-[#52525B]">by {a.actor}</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-gray-500">
+                    {fmtDateTime(a.timestamp)}
+                  </span>
+                </div>
+                <p className="text-[#424242] mt-0.5">{a.detail}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* In-Browser PDF Preview Modal */}
+      {previewDoc && (
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-4xl h-[86vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="bg-[#121214] text-white px-5 py-3 flex items-center justify-between">
+              <div className="text-xs font-bold">
+                {previewDoc.title} ({previewDoc.fileName}) — v{previewDoc.version}
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={`/api/cases/${c.id}/documents/${previewDoc.id}?download=1`}
+                  className="rounded-lg bg-[#FF5800] text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="p-1 rounded hover:bg-white/15"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={`/api/cases/${c.id}/documents/${previewDoc.id}`}
+              className="flex-1 w-full bg-[#F4F5F7]"
+              title={previewDoc.title}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

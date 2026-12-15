@@ -9,26 +9,36 @@ import {
   Calculator,
   X,
   Plus,
-  TrendingUp,
+  Download,
+  CreditCard,
+  Layers,
+  BadgePercent,
 } from "lucide-react";
 import {
+  AppSettingsData,
   AutoBill,
+  BillStatus,
   InvoiceRateType,
   NegotiationCase,
+  UserRole,
 } from "@/types/portal";
+import { BILLING_STATUS_LABELS, formatDateIN } from "@/lib/constants";
+import { exportPortfolioExcel } from "@/lib/exportExcel";
 import {
   MiniRingKpiCard,
   SignalActionKpiCard,
   StageDonutChart,
   VerticalRentColumnChart,
 } from "./PortalCharts";
-import { CaseTrackBadge, getCaseTrackTheme } from "./StatusBadge";
+import { BillingStatusBadge, CaseTrackBadge, getCaseTrackTheme } from "./StatusBadge";
 
 interface AccountsBillsViewProps {
   bills: AutoBill[];
   cases: NegotiationCase[];
   onRefresh: () => Promise<void>;
   readOnly?: boolean;
+  role?: UserRole;
+  settings?: AppSettingsData;
 }
 
 export function AccountsBillsView({
@@ -36,57 +46,114 @@ export function AccountsBillsView({
   cases,
   onRefresh,
   readOnly = false,
+  role = "ADMIN",
+  settings,
 }: AccountsBillsViewProps) {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [editingBill, setEditingBill] = useState<AutoBill | null>(null);
   const [creatingForCase, setCreatingForCase] =
     useState<NegotiationCase | null>(null);
+  const [consolidateIds, setConsolidateIds] = useState<string[]>([]);
+  const [consolidateOpen, setConsolidateOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+
+  // Payment & Adjustment Modals
+  const [paymentBill, setPaymentBill] = useState<AutoBill | null>(null);
+  const [payAmount, setPayAmount] = useState<string>("");
+  const [payMethod, setPayMethod] = useState<string>("NEFT/RTGS");
+  const [payRef, setPayRef] = useState<string>("");
+  const [payNotes, setPayNotes] = useState<string>("");
+
+  const [adjustBill, setAdjustBill] = useState<AutoBill | null>(null);
+  const [adjType, setAdjType] = useState<"CREDIT_NOTE" | "DISCOUNT" | "SURCHARGE">("CREDIT_NOTE");
+  const [adjAmount, setAdjAmount] = useState<string>("");
+  const [adjReason, setAdjReason] = useState<string>("");
 
   // Rate-based Invoice builder state (Default: Total Saving x 6 Months + Legal Charges 1800)
   const [rateType, setRateType] =
     useState<InvoiceRateType>("SIX_MONTH_SAVINGS_FEE");
   const [rateValue, setRateValue] = useState<string>("100");
-  const [legalCharges, setLegalCharges] = useState<string>("1800");
+  const [legalCharges, setLegalCharges] = useState<string>(
+    String(settings?.defaultLegalCharges ?? 1800)
+  );
+  const [otherCharges, setOtherCharges] = useState<string>("0");
+  const [discountAmount, setDiscountAmount] = useState<string>("0");
   const [revisedRentFrom, setRevisedRentFrom] = useState<string>("");
-  const [gstPercent, setGstPercent] = useState<string>("18");
+  const [dueDate, setDueDate] = useState<string>("");
+  const [gstPercent, setGstPercent] = useState<string>(
+    String(settings?.defaultGstPercent ?? 18)
+  );
+  const [serviceEventType, setServiceEventType] = useState<string>("RENT_NEGOTIATION");
   const [invoiceNotes, setInvoiceNotes] = useState<string>("");
   const [savingRate, setSavingRate] = useState(false);
   const [billError, setBillError] = useState<string | null>(null);
 
   const approvedStoresWithoutInvoice = useMemo(() => {
-    const invoicedCaseIds = new Set(bills.map((b) => b.caseId));
+    const invoicedIds = new Set<string>();
+    bills.forEach((b) => {
+      if (b.status !== "CANCELLED") {
+        invoicedIds.add(b.caseId);
+        (b.consolidatedCaseIds || []).forEach((cid) => invoicedIds.add(cid));
+      }
+    });
     return cases.filter(
-      (c) => c.stage === "APPROVED" && !invoicedCaseIds.has(c.id)
+      (c) => c.stage === "APPROVED" && c.billingEligible !== false && !invoicedIds.has(c.id)
     );
   }, [cases, bills]);
 
   const openCreateModal = (c: NegotiationCase) => {
     setCreatingForCase(c);
     setEditingBill(null);
-    setRateType("SIX_MONTH_SAVINGS_FEE");
+    setConsolidateOpen(false);
+    const useRenewalFee =
+      c.caseTrack === "LEASE_RENEWAL" &&
+      (c.renewalChargeApplicable || settings?.optionalRenewalOneMonthFee) &&
+      Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent)) === 0;
+    setRateType(useRenewalFee ? "ONE_MONTH_RENEWAL_FEE" : "SIX_MONTH_SAVINGS_FEE");
     setRateValue("100");
-    setLegalCharges("1800");
+    setLegalCharges(String(settings?.defaultLegalCharges ?? 1800));
+    setOtherCharges("0");
+    setDiscountAmount("0");
     setRevisedRentFrom(
       c.revisedRentEffectiveDate || c.agreementEffectiveDate || "Immediate"
     );
-    setGstPercent("18");
+    const defaultDue = new Date();
+    defaultDue.setDate(defaultDue.getDate() + 15);
+    setDueDate(defaultDue.toISOString().slice(0, 10));
+    setGstPercent(String(settings?.defaultGstPercent ?? 18));
+    setServiceEventType(c.caseTrack === "LEASE_RENEWAL" ? "LEASE_RENEWAL" : "RENT_NEGOTIATION");
     setInvoiceNotes(
-      `6-Mo Rent Saving Settlement for ${c.propertyCode} (${c.approvedPercent ?? 0}% negotiated)`
+      useRenewalFee
+        ? `1-Mo Lease Renewal Fee for ${c.propertyCode}`
+        : `6-Mo Rent Saving Settlement for ${c.propertyCode} (${c.approvedPercent ?? 0}% negotiated)`
     );
   };
 
   const openEditRateModal = (b: AutoBill) => {
     setEditingBill(b);
     setCreatingForCase(null);
+    setConsolidateOpen(false);
     setRateType(b.rateType || "SIX_MONTH_SAVINGS_FEE");
     setRateValue(String(b.rateValue ?? 100));
     setLegalCharges(String(b.legalCharges ?? b.conveyanceFee ?? 1800));
+    setOtherCharges(String(b.otherCharges ?? 0));
+    setDiscountAmount(String(b.discountAmount ?? 0));
     setRevisedRentFrom(b.revisedRentFrom || "");
+    setDueDate(b.dueDate ? b.dueDate.slice(0, 10) : "");
     setGstPercent(String(b.gstPercent ?? 18));
+    setServiceEventType(b.serviceEventType || "RENT_NEGOTIATION");
     setInvoiceNotes(b.invoiceNotes || "");
   };
 
   const activeSavings = useMemo(() => {
+    if (consolidateOpen) {
+      const selected = cases.filter((c) => consolidateIds.includes(c.id));
+      const monthly = selected.reduce(
+        (s, c) => s + Math.max(0, c.currentRent - (c.agreedRent ?? c.targetRent)),
+        0
+      );
+      return { monthly, sixMonth: monthly * 6, annual: monthly * 12 };
+    }
     if (editingBill) {
       return {
         monthly: editingBill.monthlySavings,
@@ -101,15 +168,20 @@ export function AccountsBillsView({
       return { monthly, sixMonth: monthly * 6, annual: monthly * 12 };
     }
     return { monthly: 0, sixMonth: 0, annual: 0 };
-  }, [editingBill, creatingForCase]);
+  }, [consolidateOpen, consolidateIds, cases, editingBill, creatingForCase]);
 
   const liveCalc = useMemo(() => {
     const rv = Number(rateValue) || 0;
     const leg = Number(legalCharges) || 0;
+    const oth = Number(otherCharges) || 0;
+    const disc = Number(discountAmount) || 0;
     const gstPct = Number(gstPercent) || 0;
     let base = 0;
     if (rateType === "SIX_MONTH_SAVINGS_FEE") {
       base = Math.round((activeSavings.sixMonth * rv) / 100);
+    } else if (rateType === "ONE_MONTH_RENEWAL_FEE") {
+      const oneMo = creatingForCase?.currentRent || (consolidateOpen ? cases.filter(c => consolidateIds.includes(c.id)).reduce((s, c) => s + c.currentRent, 0) : 0);
+      base = Math.round((oneMo * rv) / 100);
     } else if (rateType === "ANNUAL_SAVINGS_PCT") {
       base = Math.round((activeSavings.annual * rv) / 100);
     } else if (rateType === "MONTHLY_SAVINGS_PCT") {
@@ -117,28 +189,34 @@ export function AccountsBillsView({
     } else {
       base = Math.round(rv);
     }
-    const subtotal = base + Math.round(leg);
+    const subtotal = Math.max(0, base + Math.round(leg) + Math.round(oth) - Math.round(disc));
     const gstAmount = Math.round((subtotal * gstPct) / 100);
     const total = subtotal + gstAmount;
-    return { base, legal: Math.round(leg), gstAmount, total };
-  }, [activeSavings, rateType, rateValue, legalCharges, gstPercent]);
+    return { base, legal: Math.round(leg), oth: Math.round(oth), disc: Math.round(disc), gstAmount, total };
+  }, [activeSavings, rateType, rateValue, legalCharges, otherCharges, discountAmount, gstPercent, creatingForCase, consolidateOpen, consolidateIds, cases]);
 
   const handleSaveInvoiceRate = async (e: React.FormEvent) => {
     e.preventDefault();
     setBillError(null);
     setSavingRate(true);
     try {
-      if (creatingForCase) {
+      if (creatingForCase || consolidateOpen) {
         const res = await fetch("/api/bills", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            caseId: creatingForCase.id,
+            caseId: creatingForCase?.id,
+            caseIds: consolidateOpen ? consolidateIds : undefined,
             rateType,
             rateValue: Number(rateValue) || 0,
             legalCharges: Number(legalCharges) || 0,
+            otherCharges: Number(otherCharges) || 0,
+            discountAmount: Number(discountAmount) || 0,
             revisedRentFrom: revisedRentFrom.trim(),
+            dueDate: dueDate || undefined,
             gstPercent: Number(gstPercent) || 0,
+            serviceEventType: consolidateOpen ? "CONSOLIDATED" : serviceEventType,
+            status: "AUTO_SUBMITTED",
             invoiceNotes,
           }),
         });
@@ -148,6 +226,8 @@ export function AccountsBillsView({
           return;
         }
         setCreatingForCase(null);
+        setConsolidateOpen(false);
+        setConsolidateIds([]);
         await onRefresh();
       } else if (editingBill) {
         const res = await fetch(`/api/bills/${editingBill.id}`, {
@@ -157,7 +237,10 @@ export function AccountsBillsView({
             rateType,
             rateValue: Number(rateValue) || 0,
             legalCharges: Number(legalCharges) || 0,
+            otherCharges: Number(otherCharges) || 0,
+            discountAmount: Number(discountAmount) || 0,
             revisedRentFrom: revisedRentFrom.trim(),
+            dueDate: dueDate || undefined,
             gstPercent: Number(gstPercent) || 0,
             invoiceNotes,
           }),
@@ -175,10 +258,7 @@ export function AccountsBillsView({
     }
   };
 
-  const handleStatusChange = async (
-    billId: string,
-    status: "APPROVED" | "PAID"
-  ) => {
+  const handleStatusChange = async (billId: string, status: BillStatus) => {
     setBillError(null);
     setUpdatingId(billId);
     try {
@@ -198,16 +278,83 @@ export function AccountsBillsView({
     }
   };
 
-  const autoSubmittedBills = bills.filter((b) => b.status === "AUTO_SUBMITTED");
-  const approvedBillsOnly = bills.filter((b) => b.status === "APPROVED");
-  const pendingBills = bills.filter((b) => b.status !== "PAID");
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentBill || !(Number(payAmount) > 0)) return;
+    setBillError(null);
+    setSavingRate(true);
+    try {
+      const res = await fetch(`/api/bills/${paymentBill.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          payment: {
+            amount: Number(payAmount),
+            method: payMethod,
+            referenceNo: payRef,
+            notes: payNotes,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setBillError(data?.error || "Could not record payment.");
+        return;
+      }
+      setPaymentBill(null);
+      setPayAmount("");
+      setPayRef("");
+      setPayNotes("");
+      await onRefresh();
+    } finally {
+      setSavingRate(false);
+    }
+  };
+
+  const handleRecordAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustBill || !(Number(adjAmount) > 0) || !adjReason.trim()) return;
+    setBillError(null);
+    setSavingRate(true);
+    try {
+      const res = await fetch(`/api/bills/${adjustBill.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          adjustment: {
+            adjustmentType: adjType,
+            amount: Number(adjAmount),
+            reason: adjReason.trim(),
+          },
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setBillError(data?.error || "Could not record billing adjustment.");
+        return;
+      }
+      setAdjustBill(null);
+      setAdjAmount("");
+      setAdjReason("");
+      await onRefresh();
+    } finally {
+      setSavingRate(false);
+    }
+  };
+
   const paidBills = bills.filter((b) => b.status === "PAID");
-  const totalPending = pendingBills.reduce(
-    (acc, b) => acc + b.totalBillAmount,
-    0
+  const pendingBills = bills.filter(
+    (b) => b.status !== "PAID" && b.status !== "CANCELLED"
   );
-  const totalPaid = paidBills.reduce((acc, b) => acc + b.totalBillAmount, 0);
-  const totalAllBilled = totalPending + totalPaid;
+  const partialBills = bills.filter((b) => b.status === "PARTIALLY_PAID");
+  const totalPaid = bills.reduce((acc, b) => acc + (b.paidAmount || 0), 0);
+  const totalAllBilled = bills
+    .filter((b) => b.status !== "CANCELLED")
+    .reduce((acc, b) => acc + b.totalBillAmount, 0);
+  const totalPending = Math.max(0, totalAllBilled - totalPaid);
+  const filteredBills = bills.filter(
+    (b) => statusFilter === "ALL" || b.status === statusFilter
+  );
   const totalGst = bills.reduce((acc, b) => acc + b.gstAmount, 0);
   const potentialMonthlySavings = approvedStoresWithoutInvoice.reduce(
     (acc, c) =>
@@ -345,9 +492,9 @@ export function AccountsBillsView({
             centerValue={`${paidBills.length}/${approvedPortfolioCases.length}`}
             centerLabel="Settled Stores"
             segments={[
-              { label: "Paid / Settled", value: paidBills.length, color: "#121214" },
-              { label: "Approved (Awaiting Pay)", value: approvedBillsOnly.length, color: "#FF5800" },
-              { label: "Auto Submitted", value: autoSubmittedBills.length, color: "#FFAC80" },
+              { label: "Paid / Settled", value: paidBills.length, color: "#059669" },
+              { label: "Partially Paid", value: partialBills.length, color: "#2563EB" },
+              { label: "Pending Collection", value: pendingBills.length - partialBills.length, color: "#FF5800" },
               { label: "Unbilled Approved Sites", value: approvedStoresWithoutInvoice.length, color: "#D1D5DB" },
             ]}
           />
@@ -373,43 +520,90 @@ export function AccountsBillsView({
       {/* Approved Stores Ready for Accounts Rate-Based Invoicing */}
       {!readOnly && approvedStoresWithoutInvoice.length > 0 && (
         <div className="rounded-2xl bg-white border-2 border-[#F15A24]/40 p-5 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#F15A24]">
-                Ready for Accounts Invoicing
+                Ready for Accounts Invoicing ({approvedStoresWithoutInvoice.length})
               </span>
               <h3 className="text-base font-extrabold text-[#18181B]">
-                Approved Stores Without Invoice ({approvedStoresWithoutInvoice.length})
+                Approved Stores Without Invoice — Single or Consolidated Billing
               </h3>
             </div>
+            {approvedStoresWithoutInvoice.length > 1 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (consolidateIds.length < 2) {
+                      setConsolidateIds(approvedStoresWithoutInvoice.map((c) => c.id));
+                    }
+                    setConsolidateOpen(true);
+                    setCreatingForCase(null);
+                    setEditingBill(null);
+                    setRateType("SIX_MONTH_SAVINGS_FEE");
+                    setRateValue("100");
+                    setLegalCharges(
+                      String(
+                        (settings?.defaultLegalCharges ?? 1800) *
+                          (consolidateIds.length || approvedStoresWithoutInvoice.length)
+                      )
+                    );
+                    setOtherCharges("0");
+                    setDiscountAmount("0");
+                    setGstPercent(String(settings?.defaultGstPercent ?? 18));
+                    setInvoiceNotes("Consolidated Multi-Site Billing Invoice");
+                  }}
+                  className="rounded-xl bg-[#121214] hover:bg-black text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Layers className="w-3.5 h-3.5 text-[#FFAC80]" />
+                  Consolidated Invoice ({consolidateIds.length || "All"})
+                </button>
+              </div>
+            )}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {approvedStoresWithoutInvoice.map((c) => {
               const tTheme = getCaseTrackTheme(c.caseTrack);
+              const checked = consolidateIds.includes(c.id);
               return (
               <div
                 key={c.id}
                 className={`rounded-xl bg-[#FAFAFB] border border-[#E5E7EB] ${tTheme.borderClass} p-4 flex items-center justify-between gap-3`}
               >
-                <div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className="font-mono text-xs font-bold"
-                      style={{ color: tTheme.hex }}
-                    >
-                      {c.propertyCode} • {c.approvedPercent ?? 0}% saved
-                    </span>
-                    <CaseTrackBadge
-                      track={c.caseTrack}
-                      daysToExpiry={c.daysToExpiry}
-                    />
-                  </div>
-                  <div className="font-bold text-[#18181B] text-sm mt-1">
-                    {c.clientName}
-                  </div>
-                  <div className="text-xs text-[#52525B]">
-                    Existing ₹{c.currentRent.toLocaleString("en-IN")} → Approved ₹
-                    {(c.agreedRent ?? c.targetRent).toLocaleString("en-IN")}
+                <div className="flex items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) =>
+                      setConsolidateIds((prev) =>
+                        e.target.checked
+                          ? [...prev, c.id]
+                          : prev.filter((id) => id !== c.id)
+                      )
+                    }
+                    className="mt-1 accent-[#FF5800]"
+                    title="Select for consolidated invoice"
+                  />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className="font-mono text-xs font-bold"
+                        style={{ color: tTheme.hex }}
+                      >
+                        {c.propertyCode} • {c.approvedPercent ?? 0}% saved
+                      </span>
+                      <CaseTrackBadge
+                        track={c.caseTrack}
+                        daysToExpiry={c.daysToExpiry}
+                      />
+                    </div>
+                    <div className="font-bold text-[#18181B] text-sm mt-1">
+                      {c.clientName}
+                    </div>
+                    <div className="text-xs text-[#52525B]">
+                      Existing ₹{c.currentRent.toLocaleString("en-IN")} → Approved ₹
+                      {(c.agreedRent ?? c.targetRent).toLocaleString("en-IN")} • Portal Assigned: {formatDateIN(c.portalAssignedAt)}
+                    </div>
                   </div>
                 </div>
                 <button
@@ -426,19 +620,65 @@ export function AccountsBillsView({
         </div>
       )}
 
+      {/* Filter Bar & Excel Export */}
+      <div className="rounded-2xl bg-white border border-[#E5E7EB] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ["ALL", "All"],
+              ["DRAFT", "Draft"],
+              ["AUTO_SUBMITTED", "Generated"],
+              ["SENT", "Sent"],
+              ["PARTIALLY_PAID", "Partially Paid"],
+              ["PAID", "Paid"],
+              ["OVERDUE", "Overdue"],
+              ["CANCELLED", "Cancelled"],
+            ] as const
+          ).map(([val, lbl]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setStatusFilter(val)}
+              className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                statusFilter === val
+                  ? "bg-[#121214] text-white"
+                  : "bg-[#F4F5F7] text-[#424242] hover:text-[#121214]"
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            void exportPortfolioExcel({
+              cases,
+              bills,
+              role,
+              preset: "BILLING",
+            })
+          }
+          className="rounded-xl bg-[#121214] hover:bg-black text-white px-3.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5"
+        >
+          <Download className="w-3.5 h-3.5 text-[#FFAC80]" />
+          Export Billing Workbook (.xlsx)
+        </button>
+      </div>
+
       {/* Existing Invoices List */}
       <div className="space-y-3">
-        {bills.length === 0 ? (
+        {filteredBills.length === 0 ? (
           <div className="rounded-2xl bg-white border border-[#E5E7EB] p-10 text-center text-sm text-[#52525B]">
-            No invoices created yet. Once a store is Approved, Accounts can
-            generate or customize invoices by rate here.
+            No invoices matching the active filter.
           </div>
         ) : (
-          bills.map((b) => {
+          filteredBills.map((b) => {
             const matchedCase = cases.find((c) => c.id === b.caseId);
             const tTheme = matchedCase
               ? getCaseTrackTheme(matchedCase.caseTrack)
               : null;
+            const balanceDue = Math.max(0, b.totalBillAmount - (b.paidAmount || 0));
             return (
             <div
               key={b.id}
@@ -457,23 +697,18 @@ export function AccountsBillsView({
                   >
                     {b.propertyCode}
                   </span>
+                  {b.isConsolidated && (
+                    <span className="rounded-full bg-purple-50 border border-purple-200 text-purple-700 px-2 py-0.5 text-[10px] font-bold">
+                      Consolidated ({b.consolidatedCaseIds?.length || 1} sites)
+                    </span>
+                  )}
                   {matchedCase && (
                     <CaseTrackBadge
                       track={matchedCase.caseTrack}
                       daysToExpiry={matchedCase.daysToExpiry}
                     />
                   )}
-                  <span
-                    className={`rounded-full text-[11px] font-bold px-2.5 py-0.5 uppercase ${
-                      b.status === "PAID"
-                        ? "bg-emerald-100 text-emerald-700"
-                        : b.status === "APPROVED"
-                        ? "bg-[#121214] text-white"
-                        : "bg-[#FF5800] text-white"
-                    }`}
-                  >
-                    {b.status.replace("_", " ")}
-                  </span>
+                  <BillingStatusBadge status={b.status} />
                 </div>
 
                 <h3 className="text-lg font-extrabold text-[#18181B]">
@@ -481,11 +716,21 @@ export function AccountsBillsView({
                 </h3>
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#52525B]">
-                  <span>Vendor: {b.negotiatorName}</span>
+                  {role !== "CLIENT" && <span>Vendor: {b.negotiatorName}</span>}
+                  {matchedCase && (
+                    <span>
+                      Portal Assigned:{" "}
+                      <strong className="text-[#18181B]">
+                        {formatDateIN(matchedCase.portalAssignedAt)}
+                      </strong>
+                    </span>
+                  )}
                   <span>
                     Basis:{" "}
                     {b.rateType === "SIX_MONTH_SAVINGS_FEE"
                       ? `Total Saving × 6 Mos (${b.rateValue}%)`
+                      : b.rateType === "ONE_MONTH_RENEWAL_FEE"
+                      ? `1-Mo Lease Renewal Fee (${b.rateValue}%)`
                       : b.rateType === "FIXED_FEE"
                       ? `Fixed ₹${b.rateValue}`
                       : `${b.rateValue}% (${
@@ -505,17 +750,35 @@ export function AccountsBillsView({
                   <span>GST: {b.gstPercent}%</span>
                   <span className="inline-flex items-center gap-1 text-gray-500">
                     <Clock className="w-3.5 h-3.5" />
-                    {new Date(b.submittedAt).toLocaleDateString("en-IN")}
+                    {formatDateIN(b.submittedAt)}
+                    {b.dueDate ? ` • Due ${formatDateIN(b.dueDate)}` : ""}
                   </span>
                 </div>
+                {(b.payments && b.payments.length > 0) || (b.adjustments && b.adjustments.length > 0) ? (
+                  <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-semibold text-[#52525B]">
+                    <span className="rounded bg-emerald-50 text-emerald-700 px-2 py-0.5">
+                      Paid ₹{(b.paidAmount || 0).toLocaleString("en-IN")}
+                    </span>
+                    <span className="rounded bg-amber-50 text-amber-800 px-2 py-0.5">
+                      Outstanding ₹{balanceDue.toLocaleString("en-IN")}
+                    </span>
+                    {b.adjustments && b.adjustments.length > 0 && (
+                      <span className="rounded bg-blue-50 text-blue-700 px-2 py-0.5">
+                        {b.adjustments.length} Adjustment(s)
+                      </span>
+                    )}
+                  </div>
+                ) : null}
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-t border-[#E5E7EB] lg:border-t-0 pt-3 lg:pt-0">
                 <div className="rounded-xl bg-[#FAFAFB] px-4 py-2.5 text-left sm:text-right border border-[#E5E7EB]">
                   <div className="text-[11px] text-[#52525B]">
-                    6-Mo Saving Fee ₹{b.commissionAmount.toLocaleString("en-IN")} + Legal ₹
-                    {(b.legalCharges ?? b.conveyanceFee).toLocaleString("en-IN")} + GST ₹
-                    {b.gstAmount.toLocaleString("en-IN")}
+                    Fee ₹{b.commissionAmount.toLocaleString("en-IN")} + Legal ₹
+                    {(b.legalCharges ?? b.conveyanceFee).toLocaleString("en-IN")}
+                    {(b.otherCharges || 0) > 0 ? ` + Other ₹${b.otherCharges?.toLocaleString("en-IN")}` : ""}
+                    {(b.discountAmount || 0) > 0 ? ` - Disc ₹${b.discountAmount?.toLocaleString("en-IN")}` : ""}
+                    {" "} + GST ₹{b.gstAmount.toLocaleString("en-IN")}
                   </div>
                   <div className="text-xl font-extrabold text-[#18181B] tabular-nums flex items-center sm:justify-end gap-0.5">
                     <IndianRupee className="w-4 h-4 text-[#F15A24]" />
@@ -533,32 +796,51 @@ export function AccountsBillsView({
                     <FileText className="w-3.5 h-3.5 text-[#F15A24]" />
                     Invoice PDF
                   </a>
-                  {!readOnly && b.status !== "PAID" && (
-                    <button
-                      onClick={() => openEditRateModal(b)}
-                      className="rounded-xl bg-white border border-[#E5E7EB] hover:border-[#F15A24] text-[#18181B] px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
-                    >
-                      <Calculator className="w-3.5 h-3.5 text-[#F15A24]" />
-                      Edit Rate
-                    </button>
+                  {!readOnly && b.status !== "PAID" && b.status !== "CANCELLED" && (
+                    <>
+                      <button
+                        onClick={() => openEditRateModal(b)}
+                        className="rounded-xl bg-white border border-[#E5E7EB] hover:border-[#F15A24] text-[#18181B] px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        <Calculator className="w-3.5 h-3.5 text-[#F15A24]" />
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => {
+                          setPaymentBill(b);
+                          setPayAmount(String(balanceDue || b.totalBillAmount));
+                        }}
+                        className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        Payment
+                      </button>
+                      <button
+                        onClick={() => setAdjustBill(b)}
+                        className="rounded-xl bg-[#F4F5F7] hover:bg-[#E5E7EB] text-[#121214] px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        <BadgePercent className="w-3.5 h-3.5" />
+                        Credit Note
+                      </button>
+                    </>
                   )}
-                  {!readOnly && b.status === "AUTO_SUBMITTED" && (
+                  {!readOnly && (b.status === "AUTO_SUBMITTED" || b.status === "DRAFT") && (
                     <button
                       disabled={updatingId === b.id}
-                      onClick={() => handleStatusChange(b.id, "APPROVED")}
-                      className="rounded-xl bg-[#18181B] hover:bg-black text-white px-3.5 py-2 text-xs font-bold"
+                      onClick={() => handleStatusChange(b.id, "SENT")}
+                      className="rounded-xl bg-[#18181B] hover:bg-black text-white px-3 py-2 text-xs font-bold"
                     >
-                      Approve
+                      Mark Sent
                     </button>
                   )}
-                  {!readOnly && b.status !== "PAID" && (
+                  {!readOnly && b.status !== "PAID" && b.status !== "CANCELLED" && (
                     <button
                       disabled={updatingId === b.id}
                       onClick={() => handleStatusChange(b.id, "PAID")}
-                      className="rounded-xl bg-[#F15A24] hover:bg-[#DC4B17] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1"
+                      className="rounded-xl bg-[#059669] hover:bg-emerald-700 text-white px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      Mark Paid
+                      Paid
                     </button>
                   )}
                 </div>
@@ -569,25 +851,28 @@ export function AccountsBillsView({
         )}
       </div>
 
-      {/* RATE-BASED INVOICE MODAL */}
-      {(creatingForCase || editingBill) && (
+      {/* RATE-BASED & CONSOLIDATED INVOICE MODAL */}
+      {(creatingForCase || editingBill || consolidateOpen) && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white text-[#18181B] max-w-md w-full rounded-2xl shadow-xl border border-[#E5E7EB] overflow-hidden">
+          <div className="bg-white text-[#18181B] max-w-lg w-full rounded-2xl shadow-xl border border-[#E5E7EB] overflow-hidden max-h-[92vh] overflow-y-auto">
             <div className="bg-[#F15A24] text-white p-5 flex items-center justify-between">
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-widest text-white/85">
                   Accounts Rate Calculator
                 </span>
                 <h3 className="text-lg font-extrabold">
-                  {creatingForCase
+                  {consolidateOpen
+                    ? `Consolidated Invoice (${consolidateIds.length} Sites)`
+                    : creatingForCase
                     ? `Make Invoice — ${creatingForCase.propertyCode}`
-                    : `Edit Rate — ${editingBill?.billNumber}`}
+                    : `Edit Invoice — ${editingBill?.billNumber}`}
                 </h3>
               </div>
               <button
                 onClick={() => {
                   setCreatingForCase(null);
                   setEditingBill(null);
+                  setConsolidateOpen(false);
                 }}
                 className="p-1.5 rounded-lg hover:bg-white/15"
               >
@@ -622,6 +907,9 @@ export function AccountsBillsView({
                     <option value="SIX_MONTH_SAVINGS_FEE">
                       Total Saving × 6 Months
                     </option>
+                    <option value="ONE_MONTH_RENEWAL_FEE">
+                      1-Month Rent Lease Renewal Charge
+                    </option>
                     <option value="ANNUAL_SAVINGS_PCT">
                       % of Annual Rent Savings
                     </option>
@@ -645,14 +933,12 @@ export function AccountsBillsView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div>
                   <label className="block font-bold text-drox-graphite mb-1">
                     {rateType === "FIXED_FEE"
                       ? "Flat Fee (₹)"
-                      : rateType === "SIX_MONTH_SAVINGS_FEE"
-                      ? "6-Mo Weight (%)"
-                      : "Rate (%)"}
+                      : "Weight (%)"}
                   </label>
                   <input
                     type="number"
@@ -675,6 +961,31 @@ export function AccountsBillsView({
                 </div>
                 <div>
                   <label className="block font-bold text-drox-graphite mb-1">
+                    Other Charges (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={otherCharges}
+                    onChange={(e) => setOtherCharges(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-drox-snow border border-gray-200 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-drox-graphite mb-1">
+                    Discount (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={discountAmount}
+                    onChange={(e) => setDiscountAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-drox-snow border border-gray-200 font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-drox-graphite mb-1">
                     GST (%)
                   </label>
                   <input
@@ -682,6 +993,17 @@ export function AccountsBillsView({
                     step="0.5"
                     value={gstPercent}
                     onChange={(e) => setGstPercent(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-drox-snow border border-gray-200 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-drox-graphite mb-1">
+                    Due Date
+                  </label>
+                  <input
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-drox-snow border border-gray-200 font-bold"
                   />
                 </div>
@@ -701,15 +1023,27 @@ export function AccountsBillsView({
 
               <div className="rounded-2xl bg-drox-ink text-white p-4 space-y-1">
                 <div className="flex justify-between text-gray-300">
-                  <span>Savings Settlement Fee:</span>
+                  <span>Service Charges:</span>
                   <span>₹{liveCalc.base.toLocaleString("en-IN")}</span>
                 </div>
                 <div className="flex justify-between text-gray-300">
                   <span>Legal &amp; Document Charges:</span>
                   <span>₹{liveCalc.legal.toLocaleString("en-IN")}</span>
                 </div>
+                {liveCalc.oth > 0 && (
+                  <div className="flex justify-between text-gray-300">
+                    <span>Other Approved Charges:</span>
+                    <span>₹{liveCalc.oth.toLocaleString("en-IN")}</span>
+                  </div>
+                )}
+                {liveCalc.disc > 0 && (
+                  <div className="flex justify-between text-emerald-300">
+                    <span>Credit / Discount:</span>
+                    <span>-₹{liveCalc.disc.toLocaleString("en-IN")}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-gray-300">
-                  <span>GST ({gstPercent}% — CGST+SGST):</span>
+                  <span>GST ({gstPercent}%):</span>
                   <span>₹{liveCalc.gstAmount.toLocaleString("en-IN")}</span>
                 </div>
                 <div className="flex justify-between text-base font-extrabold text-drox-peach pt-1 border-t border-white/10">
@@ -724,6 +1058,7 @@ export function AccountsBillsView({
                   onClick={() => {
                     setCreatingForCase(null);
                     setEditingBill(null);
+                    setConsolidateOpen(false);
                   }}
                   className="px-4 py-2 font-semibold text-drox-graphite"
                 >
@@ -735,6 +1070,148 @@ export function AccountsBillsView({
                   className="rounded-xl bg-drox-orange hover:bg-drox-orange-hover text-white px-5 py-2 font-bold drox-orange-glow"
                 >
                   {savingRate ? "Saving Invoice..." : "Save & Generate Invoice"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* PAYMENT RECORDING MODAL */}
+      {paymentBill && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white text-[#18181B] max-w-md w-full rounded-2xl shadow-xl border border-[#E5E7EB] overflow-hidden">
+            <div className="bg-[#121214] text-white p-4 flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-bold uppercase text-[#FFAC80]">
+                  Record Payment Receipt
+                </div>
+                <h3 className="text-sm font-extrabold">{paymentBill.billNumber}</h3>
+              </div>
+              <button onClick={() => setPaymentBill(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleRecordPayment} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-bold mb-1">Amount Received (₹) *</label>
+                <input
+                  type="number"
+                  required
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] font-bold"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold mb-1">Method</label>
+                  <select
+                    value={payMethod}
+                    onChange={(e) => setPayMethod(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB]"
+                  >
+                    <option value="NEFT/RTGS">NEFT / RTGS</option>
+                    <option value="UPI">UPI</option>
+                    <option value="CHEQUE">Cheque</option>
+                    <option value="TDS_ADJUSTMENT">TDS / Adjustment</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">UTR / Ref No</label>
+                  <input
+                    value={payRef}
+                    onChange={(e) => setPayRef(e.target.value)}
+                    placeholder="UTR..."
+                    className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Notes</label>
+                <input
+                  value={payNotes}
+                  onChange={(e) => setPayNotes(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setPaymentBill(null)} className="px-4 py-2 font-bold">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingRate}
+                  className="rounded-xl bg-[#059669] text-white px-4 py-2 font-bold"
+                >
+                  Save Payment
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CREDIT NOTE / ADJUSTMENT MODAL */}
+      {adjustBill && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white text-[#18181B] max-w-md w-full rounded-2xl shadow-xl border border-[#E5E7EB] overflow-hidden">
+            <div className="bg-[#121214] text-white p-4 flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-bold uppercase text-[#FFAC80]">
+                  Credit Note / Invoice Adjustment
+                </div>
+                <h3 className="text-sm font-extrabold">{adjustBill.billNumber}</h3>
+              </div>
+              <button onClick={() => setAdjustBill(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleRecordAdjustment} className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold mb-1">Adjustment Type</label>
+                  <select
+                    value={adjType}
+                    onChange={(e) => setAdjType(e.target.value as "CREDIT_NOTE" | "DISCOUNT" | "SURCHARGE")}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] font-bold"
+                  >
+                    <option value="CREDIT_NOTE">Credit Note (-)</option>
+                    <option value="DISCOUNT">Discount (-)</option>
+                    <option value="SURCHARGE">Additional Surcharge (+)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Amount (₹) *</label>
+                  <input
+                    type="number"
+                    required
+                    value={adjAmount}
+                    onChange={(e) => setAdjAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] font-bold"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Mandatory Reason *</label>
+                <input
+                  required
+                  value={adjReason}
+                  onChange={(e) => setAdjReason(e.target.value)}
+                  placeholder="Reason for credit note or adjustment..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setAdjustBill(null)} className="px-4 py-2 font-bold">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingRate}
+                  className="rounded-xl bg-[#FF5800] text-white px-4 py-2 font-bold"
+                >
+                  Apply Adjustment
                 </button>
               </div>
             </form>

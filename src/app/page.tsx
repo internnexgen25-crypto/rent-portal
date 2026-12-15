@@ -24,6 +24,15 @@ import {
   AlertTriangle,
   Flame,
   MailCheck,
+  Briefcase,
+  RefreshCw as RefreshTrackIcon,
+  TrendingDown,
+  ShieldCheck,
+  BarChart3,
+  Settings,
+  ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { evaluateCaseSla } from "@/lib/sla";
 import { RentalPortalLogo } from "@/components/DroxcareLogo";
@@ -39,7 +48,13 @@ import {
 } from "@/components/FieldNegotiatorView";
 import { AccountsBillsView } from "@/components/AccountsBillsView";
 import { ClientPortalView, ClientTab } from "@/components/ClientPortalView";
-import { AutoBill, NegotiationCase, PublicUser } from "@/types/portal";
+import {
+  AppSettingsData,
+  AutoBill,
+  InAppNotificationItem,
+  NegotiationCase,
+  PublicUser,
+} from "@/types/portal";
 
 interface PortalPayload {
   user: PublicUser;
@@ -47,6 +62,7 @@ interface PortalPayload {
   bills: AutoBill[];
   vendors: PublicUser[];
   users: PublicUser[];
+  settings?: AppSettingsData;
 }
 
 export default function HomePage() {
@@ -72,6 +88,8 @@ export default function HomePage() {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [sendingSla, setSendingSla] = useState(false);
   const [slaFeedback, setSlaFeedback] = useState<string | null>(null);
+  const [notifications, setNotifications] = useState<InAppNotificationItem[]>([]);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -79,10 +97,16 @@ export default function HomePage() {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 15000);
     try {
-      const res = await fetch("/api/cases", {
-        cache: "no-store",
-        signal: controller.signal,
-      });
+      const [res, notifRes] = await Promise.all([
+        fetch("/api/cases", {
+          cache: "no-store",
+          signal: controller.signal,
+        }),
+        fetch("/api/notifications", {
+          cache: "no-store",
+          signal: controller.signal,
+        }).catch(() => null),
+      ]);
       if (res.status === 401) {
         setUser(null);
         setData(null);
@@ -98,6 +122,10 @@ export default function HomePage() {
       const payload = (await res.json()) as PortalPayload;
       setUser(payload.user);
       setData(payload);
+      if (notifRes && notifRes.ok) {
+        const np = await notifRes.json().catch(() => null);
+        if (np?.notifications) setNotifications(np.notifications);
+      }
     } catch (err) {
       setLoadError(
         err instanceof Error && err.name === "AbortError"
@@ -209,10 +237,20 @@ export default function HomePage() {
       ? (data?.cases || []).filter(
           (c) =>
             c.agreementStatus === "SENT_TO_CLIENT" ||
-            c.agreementStatus === "APPROVED_SENT"
+            c.agreementStatus === "UNDER_CLIENT_REVIEW" ||
+            c.agreementStatus === "APPROVED_SENT" ||
+            c.agreementStatus === "EXECUTED"
         )
       : [];
+  const unreadNotifs = notifications.filter((n) => !n.isRead).length;
+  const pendingClientApprovals = (data?.cases || []).filter(
+    (c) =>
+      c.agreementStatus === "SENT_TO_CLIENT" ||
+      c.agreementStatus === "UNDER_CLIENT_REVIEW" ||
+      c.agreementStatus === "REVISION_REQUESTED"
+  ).length;
   const totalAlertCount =
+    unreadNotifs +
     urgentSlaAlerts.length +
     (user.role === "ADMIN" ? pendingAgreements : clientReadyAgreements.length);
 
@@ -255,6 +293,17 @@ export default function HomePage() {
     }
   };
 
+  const handleMarkNotificationsRead = async (ids?: string[]) => {
+    await fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ids ? { ids } : { markAllRead: true }),
+    });
+    setNotifications((prev) =>
+      prev.map((n) => (!ids || ids.includes(n.id) ? { ...n, isRead: true } : n))
+    );
+  };
+
   const navBtnClass = (active: boolean) =>
     `w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold transition border-l-[3px] rounded-r-lg ${
       active
@@ -264,8 +313,14 @@ export default function HomePage() {
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-[#E5E7EB] text-[#121214]">
-      <div className="h-16 px-5 flex items-center justify-between border-b border-[#F4F5F7]">
-        <RentalPortalLogo variant="light" size="sm" />
+      <div className="h-16 px-4 flex items-center justify-between border-b border-[#F4F5F7]">
+        {!sidebarCollapsed ? (
+          <RentalPortalLogo variant="light" size="sm" />
+        ) : (
+          <span className="w-8 h-8 rounded-lg bg-[#FF5800] text-white font-extrabold text-xs flex items-center justify-center mx-auto">
+            RP
+          </span>
+        )}
         <button
           onClick={() => setMobileMenuOpen(false)}
           className="lg:hidden p-1.5 rounded-lg text-[#424242] hover:text-[#121214] hover:bg-[#F4F5F7]"
@@ -275,7 +330,7 @@ export default function HomePage() {
       </div>
 
       {/* Primary Action Button right under Logo (Reference Layout) */}
-      <div className="p-4">
+      <div className="p-3">
         {user.role === "ADMIN" && (
           <button
             onClick={() => {
@@ -284,10 +339,11 @@ export default function HomePage() {
               setAddModalSignal((n) => n + 1);
               setMobileMenuOpen(false);
             }}
-            className="w-full rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white py-2.5 px-4 text-xs font-bold tracking-wide inline-flex items-center justify-center gap-2 shadow-sm transition"
+            className="w-full rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white py-2.5 px-3 text-xs font-bold tracking-wide inline-flex items-center justify-center gap-2 shadow-sm transition"
+            title="Add New Store"
           >
-            <Plus className="w-4 h-4" />
-            ADD NEW STORE
+            <Plus className="w-4 h-4 shrink-0" />
+            {!sidebarCollapsed && <span>ADD NEW STORE</span>}
           </button>
         )}
         {user.role === "CLIENT" && (
@@ -296,10 +352,11 @@ export default function HomePage() {
               setClientTab("submit");
               setMobileMenuOpen(false);
             }}
-            className="w-full rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white py-2.5 px-4 text-xs font-bold tracking-wide inline-flex items-center justify-center gap-2 shadow-sm transition"
+            className="w-full rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white py-2.5 px-3 text-xs font-bold tracking-wide inline-flex items-center justify-center gap-2 shadow-sm transition"
+            title="New Reduction Request"
           >
-            <Plus className="w-4 h-4" />
-            NEW REDUCTION REQUEST
+            <Plus className="w-4 h-4 shrink-0" />
+            {!sidebarCollapsed && <span>NEW SITE REQUEST</span>}
           </button>
         )}
         {user.role === "VENDOR" && (
@@ -309,42 +366,111 @@ export default function HomePage() {
               setVendorPage("call-sheet");
               setMobileMenuOpen(false);
             }}
-            className="w-full rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white py-2.5 px-4 text-xs font-bold tracking-wide inline-flex items-center justify-center gap-2 shadow-sm transition"
+            className="w-full rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white py-2.5 px-3 text-xs font-bold tracking-wide inline-flex items-center justify-center gap-2 shadow-sm transition"
+            title="Upload Call Sheet"
           >
-            <FileSpreadsheet className="w-4 h-4" />
-            UPLOAD CALL SHEET
+            <FileSpreadsheet className="w-4 h-4 shrink-0" />
+            {!sidebarCollapsed && <span>UPLOAD CALL SHEET</span>}
           </button>
         )}
-        {user.role === "ACCOUNTS" && (
+        {user.role === "ACCOUNTS" && !sidebarCollapsed && (
           <div className="w-full rounded-lg bg-[#121214] text-white py-2.5 px-4 text-xs font-bold tracking-wide text-center">
             FINANCE &amp; INVOICES
           </div>
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto pr-3 space-y-1">
+      <div className="flex-1 overflow-y-auto pr-2 space-y-0.5">
         {user.role === "ADMIN" && (
           <>
             <button
-              onClick={() => selectAdminSection("overview")}
+              onClick={() => {
+                setStageFilter("ALL");
+                selectAdminSection("overview");
+              }}
               className={navBtnClass(!adminViewBills && adminView === "overview")}
             >
               <span className="inline-flex items-center gap-3">
-                <LayoutDashboard className="w-4 h-4" />
-                Overview
+                <LayoutDashboard className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Dashboard</span>}
               </span>
             </button>
 
             <button
-              onClick={() => selectAdminSection("cases")}
-              className={navBtnClass(!adminViewBills && adminView === "cases")}
+              onClick={() => selectAdminSection("clients")}
+              className={navBtnClass(!adminViewBills && adminView === "clients")}
             >
               <span className="inline-flex items-center gap-3">
-                <Building2 className="w-4 h-4" />
-                Sites &amp; Stages
+                <Briefcase className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Clients</span>}
               </span>
-              <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
-                {data?.cases.length ?? 0}
+            </button>
+
+            <div className="pt-1">
+              <button
+                onClick={() => {
+                  setStageFilter("ALL");
+                  selectAdminSection("cases");
+                }}
+                className={navBtnClass(!adminViewBills && adminView === "cases")}
+              >
+                <span className="inline-flex items-center gap-3">
+                  <Building2 className="w-4 h-4 shrink-0" />
+                  {!sidebarCollapsed && <span>Site Management</span>}
+                </span>
+                {!sidebarCollapsed && (
+                  <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
+                    {data?.cases.length ?? 0}
+                  </span>
+                )}
+              </button>
+              {!sidebarCollapsed && (
+                <div className="ml-8 mt-0.5 space-y-0.5 border-l border-[#E5E7EB] pl-2">
+                  {(
+                    [
+                      ["ALL", "All Sites"],
+                      ["IN_DISCUSSION", "Under Discussion"],
+                      ["APPROVED", "Approved"],
+                      ["REJECTED", "Rejected"],
+                    ] as const
+                  ).map(([st, lbl]) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => {
+                        setStageFilter(st);
+                        selectAdminSection("cases");
+                      }}
+                      className={`w-full text-left px-2 py-1 rounded text-[11px] font-semibold transition ${
+                        !adminViewBills && adminView === "cases" && stageFilter === st
+                          ? "text-[#FF5800] bg-[#FFF3EC]"
+                          : "text-[#52525B] hover:text-[#121214]"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              onClick={() => selectAdminSection("lease-renewal")}
+              className={navBtnClass(!adminViewBills && adminView === "lease-renewal")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <RefreshTrackIcon className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Lease Renewal</span>}
+              </span>
+            </button>
+
+            <button
+              onClick={() => selectAdminSection("rent-negotiation")}
+              className={navBtnClass(!adminViewBills && adminView === "rent-negotiation")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <TrendingDown className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Rent Negotiation</span>}
               </span>
             </button>
 
@@ -353,55 +479,43 @@ export default function HomePage() {
               className={navBtnClass(!adminViewBills && adminView === "agreements")}
             >
               <span className="inline-flex items-center gap-3">
-                <FileCheck2 className="w-4 h-4" />
-                Agreements
-              </span>
-              <span
-                className={`rounded-full font-mono text-[10px] px-2 py-0.5 font-bold ${
-                  pendingAgreements > 0
-                    ? "bg-[#F15A24] text-white"
-                    : "bg-[#F3F4F6] text-[#18181B]"
-                }`}
-              >
-                {pendingAgreements > 0
-                  ? `${pendingAgreements} Pending`
-                  : data?.cases.filter((c) => c.stage === "APPROVED").length ?? 0}
+                <FileCheck2 className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Agreements &amp; Addendums</span>}
               </span>
             </button>
 
             <button
-              onClick={() => selectAdminSection("excel")}
-              className={navBtnClass(!adminViewBills && adminView === "excel")}
+              onClick={() => selectAdminSection("approvals")}
+              className={navBtnClass(!adminViewBills && adminView === "approvals")}
             >
               <span className="inline-flex items-center gap-3">
-                <FileSpreadsheet className="w-4 h-4" />
-                Excel Hub
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Client Approvals</span>}
+              </span>
+              {!sidebarCollapsed && pendingAgreements > 0 && (
+                <span className="rounded-full font-mono text-[10px] px-2 py-0.5 font-bold bg-[#F15A24] text-white">
+                  {pendingAgreements}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => selectAdminSection("vendors")}
+              className={navBtnClass(!adminViewBills && adminView === "vendors")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <Users className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Vendor Management</span>}
               </span>
             </button>
 
             <button
-              onClick={() => selectAdminSection("calls")}
-              className={navBtnClass(!adminViewBills && adminView === "calls")}
+              onClick={() => selectAdminSection("savings")}
+              className={navBtnClass(!adminViewBills && adminView === "savings")}
             >
               <span className="inline-flex items-center gap-3">
-                <PhoneCall className="w-4 h-4" />
-                Call Logs
-              </span>
-              <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
-                {totalCalls}
-              </span>
-            </button>
-
-            <button
-              onClick={() => selectAdminSection("audit")}
-              className={navBtnClass(!adminViewBills && adminView === "audit")}
-            >
-              <span className="inline-flex items-center gap-3">
-                <Activity className="w-4 h-4" />
-                Audit Logs
-              </span>
-              <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
-                {totalAudits}
+                <BarChart3 className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Savings Analytics</span>}
               </span>
             </button>
 
@@ -413,11 +527,48 @@ export default function HomePage() {
               className={navBtnClass(adminViewBills)}
             >
               <span className="inline-flex items-center gap-3">
-                <ReceiptIndianRupee className="w-4 h-4" />
-                Invoices
+                <ReceiptIndianRupee className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Billing &amp; Invoices</span>}
               </span>
-              <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#FFF3EE] text-[#F15A24] font-bold">
-                {data?.bills.length ?? 0}
+              {!sidebarCollapsed && (
+                <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#FFF3EE] text-[#F15A24] font-bold">
+                  {data?.bills.length ?? 0}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => selectAdminSection("reports")}
+              className={navBtnClass(!adminViewBills && adminView === "reports")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Reports &amp; Exports</span>}
+              </span>
+            </button>
+
+            <button
+              onClick={() => selectAdminSection("audit")}
+              className={navBtnClass(!adminViewBills && adminView === "audit")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <Activity className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Activity Logs</span>}
+              </span>
+              {!sidebarCollapsed && (
+                <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
+                  {totalAudits}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => selectAdminSection("calls")}
+              className={navBtnClass(!adminViewBills && adminView === "calls")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <PhoneCall className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Call Logs ({totalCalls})</span>}
               </span>
             </button>
 
@@ -426,11 +577,18 @@ export default function HomePage() {
               className={navBtnClass(!adminViewBills && adminView === "users")}
             >
               <span className="inline-flex items-center gap-3">
-                <Users className="w-4 h-4" />
-                Team &amp; Logins
+                <Users className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Team &amp; Logins</span>}
               </span>
-              <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
-                {data?.users.length ?? 0}
+            </button>
+
+            <button
+              onClick={() => selectAdminSection("settings")}
+              className={navBtnClass(!adminViewBills && adminView === "settings")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <Settings className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Settings</span>}
               </span>
             </button>
           </>
@@ -446,8 +604,8 @@ export default function HomePage() {
               className={navBtnClass(clientTab === "overview")}
             >
               <span className="inline-flex items-center gap-3">
-                <LayoutDashboard className="w-4 h-4" />
-                Overview &amp; Charts
+                <LayoutDashboard className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Dashboard</span>}
               </span>
             </button>
 
@@ -459,24 +617,26 @@ export default function HomePage() {
               className={navBtnClass(clientTab === "sites")}
             >
               <span className="inline-flex items-center gap-3">
-                <Building2 className="w-4 h-4" />
-                My Sites
+                <Building2 className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>My Sites</span>}
               </span>
-              <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
-                {data?.cases.length ?? 0}
-              </span>
+              {!sidebarCollapsed && (
+                <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
+                  {data?.cases.length ?? 0}
+                </span>
+              )}
             </button>
 
             <button
               onClick={() => {
-                setClientTab("timeline");
+                setClientTab("lease-renewal");
                 setMobileMenuOpen(false);
               }}
-              className={navBtnClass(clientTab === "timeline")}
+              className={navBtnClass(clientTab === "lease-renewal")}
             >
               <span className="inline-flex items-center gap-3">
-                <Activity className="w-4 h-4" />
-                Timeline &amp; Status
+                <RefreshTrackIcon className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Lease Renewal</span>}
               </span>
             </button>
 
@@ -488,12 +648,84 @@ export default function HomePage() {
               className={navBtnClass(clientTab === "agreements")}
             >
               <span className="inline-flex items-center gap-3">
-                <FileCheck2 className="w-4 h-4" />
-                Agreements
+                <FileCheck2 className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Agreements &amp; Addendums</span>}
               </span>
-              <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#F3F4F6] text-[#18181B]">
-                {data?.cases.filter((c) => c.agreementStatus === "APPROVED_SENT").length ?? 0}
+            </button>
+
+            <button
+              onClick={() => {
+                setClientTab("approvals");
+                setMobileMenuOpen(false);
+              }}
+              className={navBtnClass(clientTab === "approvals")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Pending Approvals</span>}
               </span>
+              {!sidebarCollapsed && pendingClientApprovals > 0 && (
+                <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#2563EB] text-white font-bold">
+                  {pendingClientApprovals}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => {
+                setClientTab("savings");
+                setMobileMenuOpen(false);
+              }}
+              className={navBtnClass(clientTab === "savings")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <BarChart3 className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Savings Summary</span>}
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setClientTab("billing");
+                setMobileMenuOpen(false);
+              }}
+              className={navBtnClass(clientTab === "billing")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <ReceiptIndianRupee className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Billing &amp; Invoices</span>}
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setClientTab("reports");
+                setMobileMenuOpen(false);
+              }}
+              className={navBtnClass(clientTab === "reports")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Reports</span>}
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setClientTab("notifications");
+                setMobileMenuOpen(false);
+              }}
+              className={navBtnClass(clientTab === "notifications")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <Bell className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Notifications</span>}
+              </span>
+              {!sidebarCollapsed && unreadNotifs > 0 && (
+                <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#FF5800] text-white font-bold">
+                  {unreadNotifs}
+                </span>
+              )}
             </button>
 
             <button
@@ -504,21 +736,8 @@ export default function HomePage() {
               className={navBtnClass(clientTab === "excel")}
             >
               <span className="inline-flex items-center gap-3">
-                <FileSpreadsheet className="w-4 h-4" />
-                Upload Excel
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                setClientTab("submit");
-                setMobileMenuOpen(false);
-              }}
-              className={navBtnClass(clientTab === "submit")}
-            >
-              <span className="inline-flex items-center gap-3">
-                <Plus className="w-4 h-4" />
-                New Request
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Upload Excel</span>}
               </span>
             </button>
           </>
@@ -681,7 +900,11 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen flex bg-[#F4F5F7] text-[#121214]">
-      <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen z-20">
+      <aside
+        className={`hidden lg:block shrink-0 sticky top-0 h-screen z-20 transition-all duration-200 ${
+          sidebarCollapsed ? "w-16" : "w-60"
+        }`}
+      >
         {sidebarContent}
       </aside>
 
@@ -704,6 +927,18 @@ export default function HomePage() {
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((v) => !v)}
+              className="hidden lg:inline-flex p-2 rounded-lg text-[#424242] hover:text-[#121214] hover:bg-[#F4F5F7]"
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
             </button>
 
             {user.role === "ADMIN" ? (
@@ -936,6 +1171,26 @@ export default function HomePage() {
               : "max-w-[1400px]"
           }`}
         >
+          {/* Breadcrumb Bar */}
+          <div className="mb-4 flex items-center gap-1.5 text-[11px] font-semibold text-[#52525B]">
+            <span className="text-[#121214] font-bold">Rental Portal ERP</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+            <span>{user.role}</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+            <span className="text-[#FF5800] font-bold capitalize">
+              {user.role === "ADMIN"
+                ? adminViewBills
+                  ? "Billing & Invoices"
+                  : adminView.replace(/-/g, " ")
+                : user.role === "CLIENT"
+                ? clientTab.replace(/-/g, " ")
+                : user.role === "VENDOR"
+                ? vendorTab === "bills"
+                  ? "My Invoices"
+                  : vendorPage.replace(/-/g, " ")
+                : "Billing & Invoices"}
+            </span>
+          </div>
           {loadError ? (
             <div className="rounded-2xl bg-white border border-[#E5E7EB] p-10 text-center space-y-4">
               <div className="text-sm font-bold text-red-600">{loadError}</div>
@@ -955,17 +1210,27 @@ export default function HomePage() {
               </div>
             </div>
           ) : !data ? (
-            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-12 text-center space-y-3">
-              <div className="w-8 h-8 border-4 border-[#F15A24] border-t-transparent rounded-full animate-spin mx-auto" />
-              <div className="text-xs font-semibold text-[#52525B]">
-                Loading workspace...
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((k) => (
+                  <div
+                    key={k}
+                    className="h-24 rounded-xl bg-white border border-[#E5E7EB] p-4 animate-pulse"
+                  >
+                    <div className="h-3 w-20 bg-[#F4F5F7] rounded mb-3" />
+                    <div className="h-6 w-28 bg-[#E5E7EB] rounded" />
+                  </div>
+                ))}
               </div>
+              <div className="h-64 rounded-2xl bg-white border border-[#E5E7EB] animate-pulse" />
             </div>
           ) : user.role === "ADMIN" ? (
             adminViewBills ? (
               <AccountsBillsView
                 bills={data.bills}
                 cases={data.cases}
+                settings={data.settings}
+                role="ADMIN"
                 onRefresh={loadData}
               />
             ) : (
@@ -981,6 +1246,7 @@ export default function HomePage() {
                 bills={data.bills}
                 vendors={data.vendors}
                 users={data.users}
+                settings={data.settings}
                 onRefresh={loadData}
                 openAddModalSignal={addModalSignal}
               />
@@ -991,6 +1257,10 @@ export default function HomePage() {
               tab={clientTab}
               onChangeTab={setClientTab}
               cases={data.cases}
+              bills={data.bills}
+              notifications={notifications}
+              settings={data.settings}
+              onMarkNotificationsRead={handleMarkNotificationsRead}
               onRefresh={loadData}
             />
           ) : user.role === "VENDOR" ? (
@@ -1007,6 +1277,8 @@ export default function HomePage() {
               <AccountsBillsView
                 bills={data.bills}
                 cases={data.cases}
+                settings={data.settings}
+                role="VENDOR"
                 onRefresh={loadData}
                 readOnly
               />
@@ -1015,6 +1287,8 @@ export default function HomePage() {
             <AccountsBillsView
               bills={data.bills}
               cases={data.cases}
+              settings={data.settings}
+              role="ACCOUNTS"
               onRefresh={loadData}
             />
           )}

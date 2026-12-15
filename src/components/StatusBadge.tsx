@@ -10,10 +10,12 @@ import {
 } from "lucide-react";
 import {
   AgreementStatus,
+  BillStatus,
   CaseTrack,
   NegotiationStage,
   VendorAccessStatus,
 } from "@/types/portal";
+import { BILLING_STATUS_LABELS, DOCUMENT_STATUS_LABELS } from "@/lib/constants";
 
 const STAGE_MAP: Record<
   NegotiationStage,
@@ -57,31 +59,31 @@ const CLIENT_THREE_STAGE_MAP: Record<
 > = {
   NOT_ASSIGNED: {
     label: "Under Discussion",
-    bg: "bg-orange-50/90 border border-drox-peach/80",
-    text: "text-drox-orange",
-    dot: "bg-drox-orange",
+    bg: "bg-amber-50 border border-amber-200",
+    text: "text-amber-800",
+    dot: "bg-amber-500",
   },
   ASSIGNED: {
     label: "Under Discussion",
-    bg: "bg-orange-50/90 border border-drox-peach/80",
-    text: "text-drox-orange",
-    dot: "bg-drox-orange",
+    bg: "bg-amber-50 border border-amber-200",
+    text: "text-amber-800",
+    dot: "bg-amber-500",
   },
   IN_DISCUSSION: {
     label: "Under Discussion",
-    bg: "bg-orange-50/90 border border-drox-peach/80",
-    text: "text-drox-orange",
-    dot: "bg-drox-orange",
+    bg: "bg-amber-50 border border-amber-200",
+    text: "text-amber-800",
+    dot: "bg-amber-500",
   },
   REJECTED: {
     label: "Rejected",
-    bg: "bg-red-50/90 border border-red-200",
+    bg: "bg-red-50 border border-red-200",
     text: "text-red-700",
     dot: "bg-red-500",
   },
   APPROVED: {
     label: "Approved",
-    bg: "bg-emerald-50/90 border border-emerald-200",
+    bg: "bg-emerald-50 border border-emerald-200",
     text: "text-emerald-700",
     dot: "bg-emerald-500",
   },
@@ -197,29 +199,88 @@ export function CaseTrackBadge({
 }
 
 export function AgreementStatusBadge({ status }: { status: AgreementStatus }) {
-  if (status === "APPROVED_SENT") {
+  const label = DOCUMENT_STATUS_LABELS[status] || status.replace(/_/g, " ");
+  if (status === "EXECUTED" || status === "APPROVED_SENT") {
     return (
       <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
         <FileCheck2 className="w-3 h-3 text-emerald-700" />
-        Approved &amp; Executed
+        {label}
       </span>
     );
   }
-  if (status === "SENT_TO_CLIENT") {
+  if (status === "CLIENT_APPROVED" || status === "FINAL_DOCUMENT_CREATED") {
     return (
-      <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200 whitespace-nowrap">
-        <Clock className="w-3 h-3 text-blue-700" />
-        Draft Sent for Client Approval
+      <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+        <FileCheck2 className="w-3 h-3 text-emerald-600" />
+        {label}
       </span>
     );
   }
-  if (status === "PENDING_ADMIN") {
+  if (
+    status === "SENT_TO_CLIENT" ||
+    status === "UNDER_CLIENT_REVIEW" ||
+    status === "PENDING_EXECUTION"
+  ) {
     return (
-      <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
-        <Clock className="w-3 h-3 text-amber-700" />
-        Draft Awaiting Admin Review
+      <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
+        <Clock className="w-3 h-3 text-blue-600" />
+        {label}
+      </span>
+    );
+  }
+  if (status === "REVISION_REQUESTED") {
+    return (
+      <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-red-50 text-red-700 border border-red-200 whitespace-nowrap">
+        <Clock className="w-3 h-3 text-red-600" />
+        {label}
+      </span>
+    );
+  }
+  if (
+    status === "DRAFT_CREATED" ||
+    status === "PENDING_ADMIN" ||
+    status === "DRAFT_PENDING"
+  ) {
+    return (
+      <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+        <Clock className="w-3 h-3 text-amber-600" />
+        {label}
       </span>
     );
   }
   return null;
+}
+
+export function BillingStatusBadge({ status }: { status: BillStatus }) {
+  const label = BILLING_STATUS_LABELS[status] || status.replace(/_/g, " ");
+  if (status === "PAID") {
+    return (
+      <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+        {label}
+      </span>
+    );
+  }
+  if (status === "PARTIALLY_PAID" || status === "SENT" || status === "AUTO_SUBMITTED" || status === "APPROVED") {
+    return (
+      <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
+        <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+        {label}
+      </span>
+    );
+  }
+  if (status === "OVERDUE" || status === "CANCELLED") {
+    return (
+      <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-red-50 text-red-700 border border-red-200 whitespace-nowrap">
+        <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+        {label}
+      </span>
+    );
+  }
+  return (
+    <span className="rounded-full inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+      {label}
+    </span>
+  );
 }

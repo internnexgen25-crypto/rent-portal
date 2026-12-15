@@ -11,15 +11,34 @@ export type CaseTrack = "RENT_NEGOTIATION" | "LEASE_RENEWAL";
 
 export type AgreementStatus =
   | "NONE"
+  | "DRAFT_PENDING"
+  | "DRAFT_CREATED"
   | "PENDING_ADMIN"
   | "SENT_TO_CLIENT"
-  | "APPROVED_SENT";
+  | "UNDER_CLIENT_REVIEW"
+  | "REVISION_REQUESTED"
+  | "CLIENT_APPROVED"
+  | "FINAL_DOCUMENT_CREATED"
+  | "PENDING_EXECUTION"
+  | "APPROVED_SENT"
+  | "EXECUTED";
 
 export type AgreementType =
   | "RENT_REDUCTION_ADDENDUM"
   | "LEASE_RENEWAL_AGREEMENT"
   | "LEAVE_AND_LICENSE_AGREEMENT"
   | "SUPPLEMENTAL_LEASE_AMENDMENT";
+
+export type DocumentType =
+  | "EXISTING_LEASE"
+  | "LEASE_RENEWAL"
+  | "DRAFT_AGREEMENT"
+  | "FINAL_AGREEMENT"
+  | "DRAFT_ADDENDUM"
+  | "FINAL_ADDENDUM"
+  | "EXECUTED_AGREEMENT"
+  | "EXECUTED_ADDENDUM"
+  | "SUPPORTING_DOC";
 
 export type UserRole = "ADMIN" | "CLIENT" | "VENDOR" | "ACCOUNTS";
 
@@ -29,9 +48,22 @@ export type CallOutcome = "ATTENDED" | "NOT_ATTENDED";
 
 export type InvoiceRateType =
   | "SIX_MONTH_SAVINGS_FEE"
+  | "ONE_MONTH_RENEWAL_FEE"
   | "ANNUAL_SAVINGS_PCT"
   | "MONTHLY_SAVINGS_PCT"
   | "FIXED_FEE";
+
+export type BillStatus =
+  | "NOT_ELIGIBLE"
+  | "READY_FOR_BILLING"
+  | "DRAFT"
+  | "AUTO_SUBMITTED"
+  | "SENT"
+  | "PARTIALLY_PAID"
+  | "APPROVED"
+  | "PAID"
+  | "OVERDUE"
+  | "CANCELLED";
 
 export interface UserAccount {
   id: string;
@@ -91,12 +123,34 @@ export interface CallLog {
   notes: string;
 }
 
+export interface PaymentRecordItem {
+  id: string;
+  billId: string;
+  amount: number;
+  paymentDate: string;
+  method: string;
+  referenceNo: string;
+  notes: string;
+  recordedBy: string;
+}
+
+export interface BillingAdjustmentItem {
+  id: string;
+  billId: string;
+  adjustmentType: "CREDIT_NOTE" | "ADJUSTMENT";
+  amount: number;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+}
+
 export interface AutoBill {
   id: string;
   billNumber: string;
   caseId: string;
   propertyCode: string;
   clientName: string;
+  clientUserId?: string;
   vendorId: string;
   negotiatorName: string;
   monthlySavings: number;
@@ -107,15 +161,25 @@ export interface AutoBill {
   commissionAmount: number;
   conveyanceFee: number;
   legalCharges: number;
+  otherCharges: number;
+  discountAmount: number;
   revisedRentFrom?: string;
+  serviceEventType?: string;
+  isConsolidated?: boolean;
+  consolidatedCaseIds?: string[];
   gstPercent: number;
   gstAmount: number;
   totalBillAmount: number;
+  paidAmount: number;
+  dueDate?: string;
+  sentAt?: string;
   invoiceNotes?: string;
-  status: "AUTO_SUBMITTED" | "APPROVED" | "PAID";
+  status: BillStatus;
   submittedAt: string;
   approvedAt?: string;
   paidAt?: string;
+  payments?: PaymentRecordItem[];
+  adjustments?: BillingAdjustmentItem[];
 }
 
 export interface AuditEntry {
@@ -127,12 +191,137 @@ export interface AuditEntry {
   detail: string;
 }
 
+export interface VendorAssignmentItem {
+  id: string;
+  caseId: string;
+  vendorId: string;
+  vendorName: string;
+  assignedBy: string;
+  assignedAt: string;
+  unassignedAt?: string;
+  reason: string;
+  isOriginal: boolean;
+}
+
+export interface SiteDocumentItem {
+  id: string;
+  caseId: string;
+  docType: DocumentType;
+  title: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  version: number;
+  uploadedBy: string;
+  uploadedByRole: string;
+  status: string;
+  isClientVisible: boolean;
+  remarks: string;
+  createdAt: string;
+}
+
+export interface AgreementVersionItem {
+  id: string;
+  caseId: string;
+  versionNumber: number;
+  agreementType: AgreementType;
+  docStatus: AgreementStatus;
+  title: string;
+  effectiveDate: string;
+  expiryDate: string;
+  currentRent: number;
+  proposedRent?: number;
+  revisedRent: number;
+  securityDepositNote: string;
+  escalationClause: string;
+  specialClauses: string;
+  bodyText: string;
+  clientRemarks: string;
+  createdBy: string;
+  createdByRole: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  executedAt?: string;
+  createdAt: string;
+}
+
+export interface LeaseRenewalRecordItem {
+  id: string;
+  caseId: string;
+  renewalCycle: number;
+  previousStartDate: string;
+  previousEndDate: string;
+  newStartDate: string;
+  newEndDate: string;
+  termMonths: number;
+  previousRent: number;
+  renewedRent: number;
+  rentUnchanged: boolean;
+  status: string;
+  billingApplicable: boolean;
+  notes: string;
+  completedAt?: string;
+  createdAt: string;
+}
+
+export interface SavingsBreakdown {
+  oneMonthExistingRent: number;
+  oneMonthProposedRent: number;
+  oneMonthRevisedRent: number;
+  monthlySavings: number;
+  projectedMonthlySavings: number;
+  annualSavings: number;
+  projectedAnnualSavings: number;
+  leaseDurationMonths: number;
+  remainingLeaseMonths: number;
+  thirtySixMonthExistingRent: number;
+  thirtySixMonthRevisedRent: number;
+  thirtySixMonthSavings: number;
+  projectedThirtySixMonthSavings: number;
+  approvedSavingsTotal: number;
+  realizedSavingsToDate: number;
+  billedSavingsBasis: number;
+  daysSincePortalAssignment: number;
+  isEffectiveNow: boolean;
+}
+
+export interface AppSettingsData {
+  id: string;
+  defaultLegalCharges: number;
+  defaultServiceMonths: number;
+  defaultLeaseDurationMonths: number;
+  defaultGstPercent: number;
+  optionalRenewalOneMonthFee: boolean;
+  followUpReminderDays: number;
+  slaDiscussionHours: number;
+  slaCloseDays: number;
+  companyName: string;
+  companyGstin: string;
+  companyAddress: string;
+  bankDetails: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface InAppNotificationItem {
+  id: string;
+  targetRole?: string;
+  targetUserId?: string;
+  caseId?: string;
+  title: string;
+  message: string;
+  category: string;
+  isRead: boolean;
+  linkTab?: string;
+  createdAt: string;
+}
+
 export interface NegotiationCase {
   id: string;
   propertyCode: string;
-  clientUserId?: string; // Redacted for VENDOR
-  clientAccount?: ClientSummary; // Visible ONLY to ADMIN / ACCOUNTS; redacted for VENDOR
-  clientName: string; // Store / Premises Name
+  clientUserId?: string;
+  clientAccount?: ClientSummary;
+  clientName: string;
   premisesType: string;
   carpetAreaSqFt?: number;
   landlordName: string;
@@ -151,19 +340,21 @@ export interface NegotiationCase {
   currentRent: number;
   securityDeposit?: number;
   targetRent: number;
+  proposedRent?: number;
   agreedRent?: number;
   approvedPercent?: number;
   revisedRentEffectiveDate?: string;
   description?: string;
   leaseTermMonths: number;
   leaseEndDate?: string;
+  escalationRule?: string;
+  partialMonthProration: boolean;
+  leaseRenewalEnabled: boolean;
+  billingEligible: boolean;
+  renewalChargeApplicable: boolean;
   caseTrack: CaseTrack;
   trackReason?: string;
   daysToExpiry?: number | null;
-  vendorAssignedAt?: string;
-  approvedAt?: string;
-  rejectedAt?: string;
-  thirtySixMonthSavings?: number;
   agreementStatus: AgreementStatus;
   agreementType?: AgreementType;
   agreementTitle?: string;
@@ -179,14 +370,39 @@ export interface NegotiationCase {
   agreementDraftedAt?: string;
   agreementApprovedBy?: string;
   agreementApprovedAt?: string;
-  assignedVendorId: string; // Redacted ("") for CLIENT
-  assignedNegotiator: string; // Redacted for CLIENT
+  agreementExecutedAt?: string;
+  currentAgreementVersion: number;
+  assignedVendorId: string;
+  assignedNegotiator: string;
   vendorAccessStatus: VendorAccessStatus;
   scheduledWorkWindow?: string;
   stage: NegotiationStage;
+  negotiationProgress: number;
+  rejectionFeedbackPending: boolean;
   declineReason?: string;
+  reopenCount: number;
+  reopenReason?: string;
   notes?: string;
-  callLogs: CallLog[]; // Empty ([]) for CLIENT
+  portalAssignedAt: string;
+  originalVendorAssignedAt?: string;
+  vendorAssignedAt?: string;
+  firstLandlordContactAt?: string;
+  lastFollowUpAt?: string;
+  nextFollowUpAt?: string;
+  expectedCompletionDate?: string;
+  negotiationCompletedAt?: string;
+  landlordAcceptedAt?: string;
+  clientApprovedAt?: string;
+  landlordResponseAt?: string;
+  approvedAt?: string;
+  rejectedAt?: string;
+  thirtySixMonthSavings?: number;
+  savings?: SavingsBreakdown;
+  callLogs: CallLog[];
+  vendorHistory?: VendorAssignmentItem[];
+  documents?: SiteDocumentItem[];
+  agreementVersions?: AgreementVersionItem[];
+  renewals?: LeaseRenewalRecordItem[];
   billId?: string;
   createdAt: string;
   updatedAt: string;
