@@ -259,24 +259,18 @@ body {
 }
 
 .chalk-board-script {
-  font-family: "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", cursive, sans-serif;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 6px rgba(0, 0, 0, 0.25);
+  font-family: "Caveat", ui-rounded, "SF Pro Rounded", sans-serif;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
 .chalk-sketch-number {
-  font-family: "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", cursive, sans-serif;
-  background-image: repeating-linear-gradient(
-    -48deg,
-    rgba(255, 255, 255, 0.96) 0px,
-    rgba(255, 255, 255, 0.96) 1.7px,
-    rgba(255, 255, 255, 0.28) 1.7px,
-    rgba(255, 255, 255, 0.28) 3.9px
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-stroke: 1.2px rgba(255, 255, 255, 0.95);
-  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.24));
+  font-family: "Cabin Sketch", ui-rounded, "SF Pro Rounded", sans-serif;
+  color: #ffffff;
+  letter-spacing: 0.03em;
+  text-shadow:
+    0 0 14px rgba(255, 255, 255, 0.24),
+    0 3px 10px rgba(0, 0, 0, 0.32);
 }
 
 .portal-card-hover {

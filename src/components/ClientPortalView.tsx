@@ -1317,17 +1317,17 @@ export function ClientPortalView({
                 </svg>
 
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
-                  <span className="chalk-board-script text-[11px] font-bold tracking-wide text-[#FEF08A] -rotate-1">
+                  <span className="chalk-board-script text-[16px] font-bold text-[#FEF08A] leading-tight">
                     Actual Negotiated Saving
                   </span>
-                  <div className="text-[26px] sm:text-[29px] font-extrabold mt-0.5 leading-none -rotate-1">
+                  <div className="text-[31px] sm:text-[34px] font-bold mt-1 leading-none">
                     <AnimatedSavingNumber
                       value={metrics.actualRemainingLeaseSaving}
                       replayKey={chalkReplayKey}
                       className="chalk-sketch-number"
                     />
                   </div>
-                  <span className="chalk-board-script text-[10.5px] font-semibold text-white/90 mt-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-100/95 mt-1.5">
                     Total Lease-Left Saved
                   </span>
                 </div>
@@ -1336,7 +1336,7 @@ export function ClientPortalView({
               <div className="relative z-10 w-full pt-2.5 border-t border-white/20 flex items-center justify-between text-[11px] text-white">
                 <span className="rounded-lg bg-white/15 backdrop-blur-sm px-2.5 py-1">
                   Monthly:{" "}
-                  <strong className="chalk-board-script text-white">
+                  <strong className="text-white font-extrabold">
                     <AnimatedSavingNumber
                       value={metrics.actualMonthlySaving}
                       suffix="/mo"
