@@ -752,20 +752,209 @@ export function HorizontalMetricChart({
   );
 }
 
-/* Client Live Timeline & Chronological Status Graph (Strictly 3 Client Stages) */
+/* Client Zomato-Style Live Order Tracker (Strictly External Client Milestones) */
 const CLIENT_MILESTONES = [
-  "Submitted",
-  "Under Discussion",
-  "Negotiating",
-  "Approved",
-  "Deed Executed",
+  { key: "given", title: "Site Given", sub: "Received on Portal" },
+  { key: "negotiating", title: "Negotiation Started", sub: "Under Discussion" },
+  { key: "approved", title: "Rent Approved", sub: "Final Terms Ready" },
+  { key: "agreement", title: "Agreement Draft & Approved", sub: "Client Sign-Off" },
+  { key: "billing", title: "Billing Issued", sub: "6-Mo Saving + ₹1,800" },
 ] as const;
 
 function getMilestoneIndex(c: NegotiationCase): number {
-  if (c.agreementStatus === "APPROVED_SENT") return 4;
-  if (c.stage === "APPROVED") return 3;
-  if (c.stage === "IN_DISCUSSION" || c.stage === "REJECTED") return 2;
+  const isAgApproved =
+    c.agreementStatus === "CLIENT_APPROVED" ||
+    c.agreementStatus === "FINAL_DOCUMENT_CREATED" ||
+    c.agreementStatus === "PENDING_EXECUTION" ||
+    c.agreementStatus === "APPROVED_SENT" ||
+    c.agreementStatus === "EXECUTED";
+  if (c.billId || (isAgApproved && c.stage === "APPROVED")) return 4;
+  if (
+    c.agreementStatus === "SENT_TO_CLIENT" ||
+    c.agreementStatus === "UNDER_CLIENT_REVIEW" ||
+    c.agreementStatus === "REVISION_REQUESTED" ||
+    isAgApproved
+  ) {
+    return 3;
+  }
+  if (c.stage === "APPROVED" || c.stage === "REJECTED") return 2;
+  // Once assigned/in discussion, show Negotiation Started!
   return 1;
+}
+
+export function ZomatoSiteTracker({
+  siteCase: c,
+  onReviewAgreement,
+  compact = false,
+}: {
+  siteCase: NegotiationCase;
+  onReviewAgreement?: (c: NegotiationCase) => void;
+  compact?: boolean;
+}) {
+  const isRejected = c.stage === "REJECTED";
+  const isApproved = c.stage === "APPROVED";
+  const isExec =
+    c.agreementStatus === "EXECUTED" ||
+    c.agreementStatus === "APPROVED_SENT" ||
+    c.agreementStatus === "CLIENT_APPROVED";
+  const draftReady =
+    c.agreementStatus === "SENT_TO_CLIENT" ||
+    c.agreementStatus === "UNDER_CLIENT_REVIEW" ||
+    c.agreementStatus === "REVISION_REQUESTED";
+
+  const activeIdx = getMilestoneIndex(c);
+  const revisedRent = isApproved
+    ? c.agreedRent ?? c.currentRent
+    : c.agreedRent && c.agreedRent < c.currentRent
+    ? c.agreedRent
+    : c.targetRent;
+  const monthlySaving = Math.max(0, c.currentRent - revisedRent);
+  const effectiveFrom =
+    c.revisedRentEffectiveDate ||
+    c.agreementEffectiveDate ||
+    (isApproved ? "Immediate" : "Upon Approval");
+  const leaseMonths = c.leaseTermMonths || 36;
+  const estBill = monthlySaving * 6 + (isApproved ? 1800 : 0);
+
+  return (
+    <div
+      className={`rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] ${
+        compact ? "p-3 space-y-2.5" : "p-4 space-y-3.5"
+      }`}
+    >
+      {/* Top Bar: Lease Duration, Effective Month & Billing Basis */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-md bg-white border border-[#E5E7EB] px-2 py-0.5 font-bold text-[#121214]">
+            Lease: {leaseMonths} Months
+          </span>
+          <span className="rounded-md bg-white border border-[#E5E7EB] px-2 py-0.5 font-bold text-[#FF5800]">
+            Revised Rent From: {isApproved ? effectiveFrom : "Upon Approval"}
+          </span>
+          <span className="rounded-md bg-white border border-[#E5E7EB] px-2 py-0.5 font-semibold text-[#424242]">
+            Portal Assigned: {shortDate(c.portalAssignedAt || c.createdAt) || "Recent"}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          {draftReady && onReviewAgreement && (
+            <button
+              type="button"
+              onClick={() => onReviewAgreement(c)}
+              className="rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white px-2.5 py-1 text-[10.5px] font-bold transition"
+            >
+              Review &amp; Approve Draft →
+            </button>
+          )}
+          {isApproved && (
+            <span className="font-bold text-emerald-700 tabular-nums">
+              Billing Basis: ₹{estBill.toLocaleString("en-IN")} (6m + ₹1,800)
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Zomato-Style 5-Node Horizontal Stepper */}
+      <div className="relative pt-1">
+        <div className="grid grid-cols-5 gap-1.5 items-start">
+          {CLIENT_MILESTONES.map((step, idx) => {
+            const stoppedRejected = isRejected && idx === 2;
+            const pastRejected = isRejected && idx > 2;
+            const completed =
+              !isRejected &&
+              (idx < activeIdx ||
+                (idx === 4 && (Boolean(c.billId) || (isExec && isApproved))) ||
+                (idx === 3 && isExec) ||
+                (idx === 2 && isApproved));
+            const current =
+              !isRejected && !completed && idx === activeIdx;
+
+            const circleCls = stoppedRejected
+              ? "bg-red-600 text-white ring-4 ring-red-100"
+              : completed
+              ? "bg-emerald-600 text-white"
+              : current
+              ? "bg-[#FF5800] text-white ring-4 ring-orange-100"
+              : pastRejected
+              ? "bg-gray-200 text-gray-400"
+              : "bg-white border-2 border-gray-300 text-gray-400";
+
+            const barCls =
+              idx === 0
+                ? ""
+                : stoppedRejected
+                ? "bg-red-400"
+                : !isRejected && idx <= activeIdx
+                ? completed
+                  ? "bg-emerald-500"
+                  : "bg-[#FF5800]"
+                : "bg-gray-200";
+
+            const subLabel =
+              idx === 0
+                ? shortDate(c.portalAssignedAt || c.createdAt) || step.sub
+                : idx === 1
+                ? !isRejected && activeIdx === 1
+                  ? "Negotiating Now"
+                  : "Completed"
+                : idx === 2
+                ? stoppedRejected
+                  ? "Declined"
+                  : isApproved
+                  ? `Saved ₹${monthlySaving.toLocaleString("en-IN")}/mo`
+                  : "Pending"
+                : idx === 3
+                ? isExec
+                  ? "Approved"
+                  : draftReady
+                  ? "Action Needed"
+                  : "After Approval"
+                : c.billId
+                ? "Invoice Issued"
+                : isExec && isApproved
+                ? "Ready (6×m)"
+                : "After Agreement";
+
+            return (
+              <div key={step.key} className="relative flex flex-col items-center text-center">
+                {/* Connecting line behind icon */}
+                {idx > 0 && (
+                  <div
+                    className={`hidden sm:block absolute top-3 -left-1/2 w-full h-0.5 ${barCls}`}
+                    style={{ zIndex: 0 }}
+                  />
+                )}
+                <div
+                  className={`relative z-10 w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-extrabold transition ${circleCls}`}
+                >
+                  {stoppedRejected ? (
+                    <XCircle className="w-3.5 h-3.5" />
+                  ) : completed ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : (
+                    idx + 1
+                  )}
+                </div>
+                <div
+                  className={`mt-1.5 text-[10px] font-bold leading-tight ${
+                    stoppedRejected
+                      ? "text-red-700"
+                      : completed || current
+                      ? "text-[#121214]"
+                      : "text-gray-400"
+                  }`}
+                >
+                  {stoppedRejected ? "Rejected" : step.title}
+                </div>
+                <div className="text-[9px] font-medium text-[#52525B] mt-0.5 leading-tight">
+                  {subLabel}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function shortDate(iso?: string): string {
@@ -900,7 +1089,7 @@ export function ClientStatusTimelineChart({
               return (
                 <div
                   key={c.id}
-                  className={`rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] border-l-4 ${borderAccent} p-3.5 space-y-2.5`}
+                  className={`rounded-xl bg-white border border-[#E5E7EB] border-l-4 ${borderAccent} p-3.5 space-y-2.5`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -929,65 +1118,24 @@ export function ClientStatusTimelineChart({
                         <Calendar className="w-3 h-3" />
                         {leaseRange}
                       </span>
-                      {c.agreementStatus === "APPROVED_SENT" &&
-                        onSelectAgreement && (
-                          <button
-                            type="button"
-                            onClick={() => onSelectAgreement(c)}
-                            className="rounded-md bg-[#121214] text-white px-2 py-0.5 font-bold hover:bg-[#FF5800] transition"
-                          >
-                            Deed Ready
-                          </button>
-                        )}
+                      {c.billId && (
+                        <a
+                          href={`/api/bills/${c.billId}/pdf`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-md bg-emerald-600 text-white px-2 py-0.5 font-bold hover:bg-emerald-700 transition"
+                        >
+                          Invoice PDF
+                        </a>
+                      )}
                     </div>
                   </div>
 
-                  {/* 5-Step Time Stepper */}
-                  <div className="grid grid-cols-5 gap-1 items-center">
-                    {CLIENT_MILESTONES.map((stepLabel, idx) => {
-                      const done = !isRejected && idx <= activeStep;
-                      const currentStop = isRejected && idx === 2;
-                      return (
-                        <div key={stepLabel} className="space-y-1">
-                          <div className="flex items-center">
-                            <div
-                              className="h-1.5 flex-1 rounded-full transition-all"
-                              style={{
-                                backgroundColor: currentStop
-                                  ? "#DC2626"
-                                  : done
-                                  ? accentHex
-                                  : "#E5E7EB",
-                              }}
-                            />
-                          </div>
-                          <div className="flex items-center gap-1 text-[9.5px] font-bold truncate">
-                            {currentStop ? (
-                              <XCircle className="w-3 h-3 text-red-600 shrink-0" />
-                            ) : done ? (
-                              <CheckCircle2
-                                className="w-3 h-3 shrink-0"
-                                style={{ color: accentHex }}
-                              />
-                            ) : (
-                              <Clock className="w-2.5 h-2.5 text-gray-400 shrink-0" />
-                            )}
-                            <span
-                              className={
-                                currentStop
-                                  ? "text-red-700"
-                                  : done
-                                  ? "text-[#121214]"
-                                  : "text-gray-400"
-                              }
-                            >
-                              {currentStop ? "Rejected" : stepLabel}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <ZomatoSiteTracker
+                    siteCase={c}
+                    onReviewAgreement={onSelectAgreement}
+                    compact
+                  />
                 </div>
               );
             })}

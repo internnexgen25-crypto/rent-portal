@@ -605,7 +605,7 @@ export default function HomePage() {
             >
               <span className="inline-flex items-center gap-3">
                 <LayoutDashboard className="w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span>Dashboard</span>}
+                {!sidebarCollapsed && <span>Overview &amp; Charts</span>}
               </span>
             </button>
 
@@ -629,14 +629,14 @@ export default function HomePage() {
 
             <button
               onClick={() => {
-                setClientTab("lease-renewal");
+                setClientTab("timeline");
                 setMobileMenuOpen(false);
               }}
-              className={navBtnClass(clientTab === "lease-renewal")}
+              className={navBtnClass(clientTab === "timeline")}
             >
               <span className="inline-flex items-center gap-3">
-                <RefreshTrackIcon className="w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span>Lease Renewal</span>}
+                <Activity className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Timeline &amp; Status</span>}
               </span>
             </button>
 
@@ -649,81 +649,19 @@ export default function HomePage() {
             >
               <span className="inline-flex items-center gap-3">
                 <FileCheck2 className="w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span>Agreements &amp; Addendums</span>}
+                {!sidebarCollapsed && <span>Agreements &amp; Billing</span>}
               </span>
-            </button>
-
-            <button
-              onClick={() => {
-                setClientTab("approvals");
-                setMobileMenuOpen(false);
-              }}
-              className={navBtnClass(clientTab === "approvals")}
-            >
-              <span className="inline-flex items-center gap-3">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span>Pending Approvals</span>}
-              </span>
-              {!sidebarCollapsed && pendingClientApprovals > 0 && (
-                <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#2563EB] text-white font-bold">
-                  {pendingClientApprovals}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => {
-                setClientTab("savings");
-                setMobileMenuOpen(false);
-              }}
-              className={navBtnClass(clientTab === "savings")}
-            >
-              <span className="inline-flex items-center gap-3">
-                <BarChart3 className="w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span>Savings Summary</span>}
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                setClientTab("billing");
-                setMobileMenuOpen(false);
-              }}
-              className={navBtnClass(clientTab === "billing")}
-            >
-              <span className="inline-flex items-center gap-3">
-                <ReceiptIndianRupee className="w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span>Billing &amp; Invoices</span>}
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                setClientTab("reports");
-                setMobileMenuOpen(false);
-              }}
-              className={navBtnClass(clientTab === "reports")}
-            >
-              <span className="inline-flex items-center gap-3">
-                <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span>Reports</span>}
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                setClientTab("notifications");
-                setMobileMenuOpen(false);
-              }}
-              className={navBtnClass(clientTab === "notifications")}
-            >
-              <span className="inline-flex items-center gap-3">
-                <Bell className="w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span>Notifications</span>}
-              </span>
-              {!sidebarCollapsed && unreadNotifs > 0 && (
-                <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#FF5800] text-white font-bold">
-                  {unreadNotifs}
+              {!sidebarCollapsed && (
+                <span
+                  className={`rounded-full font-mono text-[10px] px-2 py-0.5 font-bold ${
+                    pendingClientApprovals > 0
+                      ? "bg-[#2563EB] text-white"
+                      : "bg-[#F3F4F6] text-[#18181B]"
+                  }`}
+                >
+                  {pendingClientApprovals > 0
+                    ? `${pendingClientApprovals} Due`
+                    : data?.bills.length ?? 0}
                 </span>
               )}
             </button>
@@ -738,6 +676,19 @@ export default function HomePage() {
               <span className="inline-flex items-center gap-3">
                 <FileSpreadsheet className="w-4 h-4 shrink-0" />
                 {!sidebarCollapsed && <span>Upload Excel</span>}
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setClientTab("submit");
+                setMobileMenuOpen(false);
+              }}
+              className={navBtnClass(clientTab === "submit")}
+            >
+              <span className="inline-flex items-center gap-3">
+                <Plus className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>New Request</span>}
               </span>
             </button>
           </>

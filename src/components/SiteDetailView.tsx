@@ -36,6 +36,7 @@ import {
   RENT_NEGOTIATION_STEPS,
 } from "@/lib/constants";
 import { CaseTrackBadge, StatusBadge } from "./StatusBadge";
+import { ZomatoSiteTracker } from "./PortalCharts";
 
 interface SiteDetailViewProps {
   siteCase: NegotiationCase;
@@ -367,17 +368,31 @@ export function SiteDetailView({
         </div>
       </div>
 
+      {/* Zomato-Style Live Order Tracker for Clients */}
+      {isClient && (
+        <ZomatoSiteTracker
+          siteCase={c}
+          onReviewAgreement={onOpenAgreementModal}
+        />
+      )}
+
       {/* Sub-Navigation Pills */}
       <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[#E5E7EB] rounded-2xl p-1.5">
         {(
-          [
-            ["overview", "Site & Dates Overview"],
-            ["workflow", `${isRenewal ? "Lease Renewal (13-Step)" : "Rent Negotiation (15-Step)"}`],
-            ["savings", "36-Mo & Realized Savings"],
-            ["documents", `Agreements & Docs (${(c.documents?.length ?? 0) + (c.agreementVersions?.length ?? 0)})`],
-            ...(!isClient ? ([["vendor", `Vendor History (${c.vendorHistory?.length ?? 0})`]] as const) : []),
-            ["timeline", `Activity Timeline (${c.auditTrail.length})`],
-          ] as const
+          isClient
+            ? ([
+                ["overview", "Site & Dates Overview"],
+                ["savings", "Savings & Billing"],
+                ["documents", `Agreements & Docs (${(c.documents?.length ?? 0) + (c.agreementVersions?.length ?? 0)})`],
+              ] as const)
+            : ([
+                ["overview", "Site & Dates Overview"],
+                ["workflow", `${isRenewal ? "Lease Renewal (13-Step)" : "Rent Negotiation (15-Step)"}`],
+                ["savings", "36-Mo & Realized Savings"],
+                ["documents", `Agreements & Docs (${(c.documents?.length ?? 0) + (c.agreementVersions?.length ?? 0)})`],
+                ["vendor", `Vendor History (${c.vendorHistory?.length ?? 0})`],
+                ["timeline", `Activity Timeline (${c.auditTrail.length})`],
+              ] as const)
         ).map(([key, label]) => (
           <button
             key={key}
@@ -523,28 +538,33 @@ export function SiteDetailView({
           <div className="lg:col-span-5 rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-3">
             <h2 className="text-sm font-extrabold text-[#121214] flex items-center gap-2">
               <Calendar className="w-4 h-4 text-[#FF5800]" />
-              Audited Milestone Dates (Separated)
+              {isClient ? "Site Milestone Summary" : "Audited Milestone Dates (Separated)"}
             </h2>
             <div className="divide-y divide-[#F4F5F7] text-xs">
-              {[
-                ["Assigned to Rental Portal Date", fmtDateTime(c.portalAssignedAt), true],
-                [
-                  isClient ? "Negotiation Desk Assigned Date" : "Original Vendor Assigned Date",
-                  fmtDateTime(c.originalVendorAssignedAt),
-                  false,
-                ],
-                ...(!isClient
-                  ? [["Latest Vendor Assignment Date", fmtDateTime(c.vendorAssignedAt), false] as const]
-                  : []),
-                ["First Landlord Contact Date", fmtDateTime(c.firstLandlordContactAt), false],
-                ["Last Follow-Up Date", fmtDateTime(c.lastFollowUpAt), false],
-                ["Next Scheduled Follow-Up", fmtDate(c.nextFollowUpAt), false],
-                ["Landlord Acceptance / Response Date", fmtDateTime(c.landlordAcceptedAt || c.landlordResponseAt), false],
-                ["Negotiation Completion Date", fmtDateTime(c.negotiationCompletedAt || c.approvedAt), false],
-                ["Client Approval Date", fmtDateTime(c.clientApprovedAt), false],
-                ["Agreement Execution Date", fmtDateTime(c.agreementExecutedAt), false],
-                ["Revised Rent Effective Date", c.revisedRentEffectiveDate || "Not Set", true],
-              ].map(([lbl, val, hi]) => (
+              {(isClient
+                ? [
+                    ["Site Given to Rental Portal", fmtDateTime(c.portalAssignedAt), true],
+                    ["Negotiation Status", c.stage === "APPROVED" ? "Rent Approved" : c.stage === "REJECTED" ? "Rejected" : "Negotiation Underway", false],
+                    ["Total Lease Duration", `${s?.leaseDurationMonths ?? c.leaseTermMonths} Months (${s?.remainingLeaseMonths ?? 0}m remaining)`, false],
+                    ["Approved / Finalized Date", fmtDateTime(c.negotiationCompletedAt || c.approvedAt), false],
+                    ["Negotiated Rent Effective Month", c.revisedRentEffectiveDate || c.agreementEffectiveDate || "Upon Approval", true],
+                    ["Agreement Client Approval Date", fmtDateTime(c.clientApprovedAt), false],
+                    ["Agreement Executed Date", fmtDateTime(c.agreementExecutedAt), false],
+                  ]
+                : [
+                    ["Assigned to Rental Portal Date", fmtDateTime(c.portalAssignedAt), true],
+                    ["Original Vendor Assigned Date", fmtDateTime(c.originalVendorAssignedAt), false],
+                    ["Latest Vendor Assignment Date", fmtDateTime(c.vendorAssignedAt), false],
+                    ["First Landlord Contact Date", fmtDateTime(c.firstLandlordContactAt), false],
+                    ["Last Follow-Up Date", fmtDateTime(c.lastFollowUpAt), false],
+                    ["Next Scheduled Follow-Up", fmtDate(c.nextFollowUpAt), false],
+                    ["Landlord Acceptance / Response Date", fmtDateTime(c.landlordAcceptedAt || c.landlordResponseAt), false],
+                    ["Negotiation Completion Date", fmtDateTime(c.negotiationCompletedAt || c.approvedAt), false],
+                    ["Client Approval Date", fmtDateTime(c.clientApprovedAt), false],
+                    ["Agreement Execution Date", fmtDateTime(c.agreementExecutedAt), false],
+                    ["Revised Rent Effective Date", c.revisedRentEffectiveDate || "Not Set", true],
+                  ]
+              ).map(([lbl, val, hi]) => (
                 <div key={String(lbl)} className="py-2 flex items-center justify-between gap-2">
                   <span className="text-[#52525B] font-semibold">{lbl}</span>
                   <span className={`font-mono font-bold ${hi ? "text-[#FF5800]" : "text-[#121214]"}`}>
