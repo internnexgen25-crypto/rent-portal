@@ -62,13 +62,11 @@ const CURRENCY_COLS = new Set([
   "Annual Savings",
   "Total Remaining Lease Savings",
   "Projected Remaining Lease Savings",
-  "36-Mo Lease Savings",
   "Realized Savings To Date",
   "1-Mo Existing Rent",
   "1-Mo Revised Rent",
-  "36-Mo Existing Rent",
-  "36-Mo Revised Rent",
-  "Projected 36-Mo Savings",
+  "Lease-Left Existing Rent",
+  "Lease-Left Revised Rent",
   "6-Mo Saving Fee",
   "Legal & Doc Charges",
   "GST Amount",
@@ -239,7 +237,6 @@ export async function buildPortfolioExcelBytes(params: {
     { section: "Savings", metric: "Approved Monthly Savings", val: sumActualMo, isInr: true, note: "Verified monthly cut" },
     { section: "Savings", metric: "Approved Annual Savings", val: sumActualMo * 12, isInr: true, note: "12-month annualized" },
     { section: "Savings", metric: "Total Lease-Left Savings (Months Left)", val: sumRemainingActual, isInr: true, note: "Monthly Saved × Remaining Lease Months" },
-    { section: "Savings", metric: "36-Month Reference Savings", val: sumActualMo * 36, isInr: true, note: "36-month standard ref" },
     { section: "Projected", metric: "Projected Monthly Savings", val: sumProjMo, isInr: true, note: "Under discussion targets" },
     { section: "Projected", metric: "Projected Lease-Left Savings", val: sumRemainingProj, isInr: true, note: "Projected × Remaining Lease Months" },
     { section: "Realized", metric: "Realized Savings To Date", val: sumRealized, isInr: true, note: "Effective-date prorated" },
@@ -383,7 +380,6 @@ export async function buildPortfolioExcelBytes(params: {
         s?.remainingLeaseSavings ?? monthlySave * (s?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36),
       "Projected Remaining Lease Savings":
         s?.projectedRemainingLeaseSavings ?? projSave * (s?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36),
-      "36-Mo Lease Savings": monthlySave * 36,
       "Realized Savings To Date": s?.realizedSavingsToDate ?? 0,
       "Revised Rent Effective Date": c.revisedRentEffectiveDate || c.agreementEffectiveDate || "—",
       "Lease Start Date": c.liveDate ? fmtDmy(c.liveDate) : "—",
@@ -455,7 +451,6 @@ export async function buildPortfolioExcelBytes(params: {
         "Projected Monthly Savings": totProj,
         "Annual Savings": totMo * 12,
         "Total Remaining Lease Savings": totRem,
-        "36-Mo Lease Savings": totMo * 36,
         "Realized Savings To Date": totReal,
       });
     }
@@ -499,14 +494,12 @@ export async function buildPortfolioExcelBytes(params: {
       "Remaining Months": s?.remainingLeaseMonths ?? 0,
       "Total Remaining Lease Savings": s?.remainingLeaseSavings ?? 0,
       "Projected Remaining Lease Savings": s?.projectedRemainingLeaseSavings ?? 0,
-      "36-Mo Existing Rent": s?.thirtySixMonthExistingRent ?? c.currentRent * 36,
-      "36-Mo Revised Rent": s?.thirtySixMonthRevisedRent ?? (c.agreedRent ?? c.currentRent) * 36,
-      "36-Mo Lease Savings": s?.thirtySixMonthSavings ?? 0,
-      "Projected 36-Mo Savings": s?.projectedThirtySixMonthSavings ?? 0,
+      "Lease-Left Existing Rent": (s?.oneMonthExistingRent ?? c.currentRent) * (s?.remainingLeaseMonths ?? 0),
+      "Lease-Left Revised Rent": (s?.oneMonthRevisedRent ?? c.agreedRent ?? c.currentRent) * (s?.remainingLeaseMonths ?? 0),
       "Realized Savings To Date": s?.realizedSavingsToDate ?? 0,
     };
   });
-  appendBrandedSheet("Savings Analysis", "36-MONTH & EFFECTIVE-DATE SAVINGS BREAKDOWN", savingsRows);
+  appendBrandedSheet("Savings Analysis", "LEASE-LEFT & EFFECTIVE-DATE SAVINGS BREAKDOWN", savingsRows);
 
   // Sheet 7: Lease Renewals
   const renewalRows = renewals.map((c) => {

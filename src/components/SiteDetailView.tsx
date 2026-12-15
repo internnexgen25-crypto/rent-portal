@@ -343,12 +343,12 @@ export function SiteDetailView({
             </div>
             <div className="rounded-xl bg-emerald-600/30 border border-emerald-400/40 p-3">
               <div className="text-[10px] uppercase text-emerald-300 font-bold">
-                36-Mo Saving
+                Lease-Left Saving ({s?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36}m)
               </div>
               <div className="text-lg font-extrabold text-emerald-300 tabular-nums">
                 ₹
                 {(
-                  (s?.thirtySixMonthSavings || s?.projectedThirtySixMonthSavings) ??
+                  (s?.remainingLeaseSavings || s?.projectedRemainingLeaseSavings) ??
                   0
                 ).toLocaleString("en-IN")}
               </div>
@@ -388,7 +388,7 @@ export function SiteDetailView({
             : ([
                 ["overview", "Site & Dates Overview"],
                 ["workflow", `${isRenewal ? "Lease Renewal (13-Step)" : "Rent Negotiation (15-Step)"}`],
-                ["savings", "36-Mo & Realized Savings"],
+                ["savings", "Lease-Left & Realized Savings"],
                 ["documents", `Agreements & Docs (${(c.documents?.length ?? 0) + (c.agreementVersions?.length ?? 0)})`],
                 ["vendor", `Vendor History (${c.vendorHistory?.length ?? 0})`],
                 ["timeline", `Activity Timeline (${c.auditTrail.length})`],
@@ -663,19 +663,19 @@ export function SiteDetailView({
         </div>
       )}
 
-      {/* TAB 3: COMPLETE SAVINGS & 36-MONTH ENGINE BREAKDOWN */}
+      {/* TAB 3: COMPLETE SAVINGS & LEASE-LEFT ENGINE BREAKDOWN */}
       {subTab === "savings" && s && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <div className="rounded-2xl bg-white border border-[#E5E7EB] p-4">
               <div className="text-[10px] font-bold uppercase text-[#52525B]">
-                Projected Monthly / 36-Mo Saving
+                Projected Monthly / Lease-Left
               </div>
               <div className="text-2xl font-extrabold text-amber-600 mt-1 tabular-nums">
                 ₹{s.projectedMonthlySavings.toLocaleString("en-IN")}/mo
               </div>
               <div className="text-xs font-semibold text-[#52525B] mt-0.5">
-                36-Mo Proj: ₹{s.projectedThirtySixMonthSavings.toLocaleString("en-IN")}
+                {s.remainingLeaseMonths}m Left Proj: ₹{s.projectedRemainingLeaseSavings.toLocaleString("en-IN")}
               </div>
             </div>
 
@@ -721,7 +721,7 @@ export function SiteDetailView({
           <div className="rounded-2xl bg-white border border-[#E5E7EB] p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div className="space-y-2">
               <h3 className="font-extrabold text-[#121214] uppercase tracking-wider text-[11px]">
-                One Month &amp; 36-Month Lease Comparison
+                One Month &amp; Remaining Lease Comparison ({s.remainingLeaseMonths}m Left)
               </h3>
               <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
                 <span>1-Month Existing Rent:</span>
@@ -732,12 +732,12 @@ export function SiteDetailView({
                 <strong>₹{s.oneMonthRevisedRent.toLocaleString("en-IN")}</strong>
               </div>
               <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
-                <span>36-Month Existing Rent Total:</span>
-                <strong>₹{s.thirtySixMonthExistingRent.toLocaleString("en-IN")}</strong>
+                <span>Lease-Left Existing Rent ({s.remainingLeaseMonths}m):</span>
+                <strong>₹{(s.oneMonthExistingRent * s.remainingLeaseMonths).toLocaleString("en-IN")}</strong>
               </div>
               <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
-                <span>36-Month Revised Rent Total:</span>
-                <strong>₹{s.thirtySixMonthRevisedRent.toLocaleString("en-IN")}</strong>
+                <span>Lease-Left Revised Rent ({s.remainingLeaseMonths}m):</span>
+                <strong>₹{(s.oneMonthRevisedRent * s.remainingLeaseMonths).toLocaleString("en-IN")}</strong>
               </div>
               <div className="flex justify-between py-1.5 bg-emerald-50/70 px-2.5 rounded-xl border border-emerald-200 text-emerald-800 font-extrabold">
                 <span>Total Remaining Lease Saving ({s.remainingLeaseMonths}m Left × ₹{s.monthlySavings.toLocaleString("en-IN")}):</span>
@@ -746,10 +746,6 @@ export function SiteDetailView({
               <div className="flex justify-between py-1.5 text-emerald-700 font-bold">
                 <span>Projected Total ({s.remainingLeaseMonths}m Left):</span>
                 <span>₹{s.projectedRemainingLeaseSavings.toLocaleString("en-IN")}</span>
-              </div>
-              <div className="flex justify-between py-1.5 text-[#52525B] font-semibold">
-                <span>36-Month Benchmark Reference:</span>
-                <span>₹{s.thirtySixMonthSavings.toLocaleString("en-IN")}</span>
               </div>
             </div>
 

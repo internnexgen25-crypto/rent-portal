@@ -199,7 +199,6 @@ export async function generateContractPdf(
   const remMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
   const remainingLeaseSaving =
     c.savings?.remainingLeaseSavings ?? monthlySaving * remMonths;
-  const thirtySixMonthSaving = monthlySaving * 36;
   const pctApproved =
     c.approvedPercent ??
     (c.currentRent > 0
@@ -218,7 +217,7 @@ export async function generateContractPdf(
   );
   drawRow(
     "Lease-Left Total Saving:",
-    `${formatINR(remainingLeaseSaving)} (${remMonths} mos left x ${formatINR(monthlySaving)}) | 36-Mo Ref: ${formatINR(thirtySixMonthSaving)}`
+    `${formatINR(remainingLeaseSaving)} (${remMonths} mos left x ${formatINR(monthlySaving)})`
   );
   drawRow(
     "Billing Formula Basis:",
@@ -915,6 +914,11 @@ export async function generatePortfolioSummaryPdf(params: {
         Math.max(0, c.currentRent - (c.proposedRent ?? c.targetRent))),
     0
   );
+  const remainingLeaseTotal = approvedCases.reduce((s, c) => {
+    const remM = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
+    const mSave = c.savings?.monthlySavings ?? Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent));
+    return s + (c.savings?.remainingLeaseSavings ?? mSave * remM);
+  }, 0);
   const realizedToDate = approvedCases.reduce(
     (s, c) => s + (c.savings?.realizedSavingsToDate ?? 0),
     0
@@ -939,8 +943,8 @@ export async function generatePortfolioSummaryPdf(params: {
       accent: GREEN,
     },
     {
-      lbl: "36-MO & PROJECTED",
-      val: `${formatINR(actualMo * 36)}`,
+      lbl: "LEASE-LEFT & PROJECTED",
+      val: `${formatINR(remainingLeaseTotal)}`,
       sub: `Projected: ${formatINR(projectedMo)}/mo | Renewals: ${renewalCases.length}`,
       accent: ORANGE,
     },
@@ -1018,7 +1022,7 @@ export async function generatePortfolioSummaryPdf(params: {
       { x: 182, t: "Status & Track" },
       { x: 288, t: "Portal / Desk Date" },
       { x: 400, t: "Before -> Revised" },
-      { x: 518, t: "Eff. From / 36-Mo" },
+      { x: 518, t: "Eff. From / Lease-Left" },
       { x: 640, t: "Agreement / Feedback" },
     ];
     for (const col of hCols) {
@@ -1067,8 +1071,12 @@ export async function generatePortfolioSummaryPdf(params: {
       sanitizePdfText(`${formatINR(c.currentRent)} -> ${formatINR(rev)} (${formatINR(saveMo)}/m)`).slice(0, 24),
       { x: 400, y, size: 7.5, font: fontBold, color: INK }
     );
+    const remMos = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
+    const leaseLeftSave = isApp
+      ? c.savings?.remainingLeaseSavings ?? saveMo * remMos
+      : c.savings?.projectedRemainingLeaseSavings ?? saveMo * remMos;
     page.drawText(
-      sanitizePdfText(`${revFrom} | 36m: ${formatINR(saveMo * 36)}`).slice(0, 24),
+      sanitizePdfText(`${revFrom} | ${remMos}m: ${formatINR(leaseLeftSave)}`).slice(0, 24),
       { x: 518, y, size: 7.3, font: fontRegular, color: GRAPHITE }
     );
     page.drawText(sanitizePdfText(feedback).slice(0, 32), {

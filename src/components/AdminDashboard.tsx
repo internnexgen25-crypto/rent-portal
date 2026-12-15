@@ -3045,9 +3045,6 @@ export function AdminDashboard({
                           {sv?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36}m Left: ₹
                           {(sv?.remainingLeaseSavings ?? sv?.projectedRemainingLeaseSavings ?? 0).toLocaleString("en-IN")}
                         </div>
-                        <div className="text-[9.5px] text-gray-500">
-                          36m Ref: ₹{(sv?.thirtySixMonthSavings ?? 0).toLocaleString("en-IN")}
-                        </div>
                       </td>
                       <td className="py-2.5 px-3 tabular-nums font-extrabold">
                         ₹{(sv?.realizedSavingsToDate ?? 0).toLocaleString("en-IN")}

@@ -447,8 +447,8 @@ export async function notifyAgreementSentToClient(
         { label: "Existing Rent", value: `${inr(c.currentRent)} / mo` },
         { label: "Revised Rent", value: `${inr(agreed)} / mo`, highlight: true },
         {
-          label: "Monthly / 36-Mo Saving",
-          value: `${inr(savedMo)}/mo • ${inr(savedMo * 36)} (36 mos)`,
+          label: "Monthly / Lease-Left Saving",
+          value: `${inr(savedMo)}/mo • ${inr(c.savings?.remainingLeaseSavings ?? savedMo * (c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36))} (${c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36} mos left)`,
         },
         {
           label: "Revised Rent Effective From",

@@ -103,7 +103,7 @@ export const REPORT_PRESETS = [
   { id: "REJECTED", title: "Rejected Sites", description: "Declined/closed negotiations with standardized landlord feedback.", adminOnly: false },
   { id: "LEASE_RENEWAL", title: "Lease Renewal Report", description: "Expiring & renewed leases (including 0% rent-unchanged renewals).", adminOnly: false },
   { id: "RENT_NEGOTIATION", title: "Rent Negotiation Report", description: "Rent cut negotiations & addendum progression.", adminOnly: false },
-  { id: "PROJECTED_SAVINGS", title: "Projected Savings Report", description: "Expected monthly, annual & 36-month projected savings.", adminOnly: false },
+  { id: "PROJECTED_SAVINGS", title: "Projected Savings Report", description: "Expected monthly, annual & lease-left projected savings.", adminOnly: false },
   { id: "ACTUAL_SAVINGS", title: "Actual & Realized Savings", description: "Confirmed effective-date savings realized to date.", adminOnly: false },
   { id: "AGREEMENTS", title: "Agreement & Addendum Report", description: "Version history, client approval & execution statuses.", adminOnly: false },
   { id: "BILLING", title: "Billing & Invoice Report", description: "6-month fee, ₹1,800 legal charges, GST & payment balances.", adminOnly: false },

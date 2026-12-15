@@ -686,9 +686,6 @@ export function ClientPortalView({
             <div className="text-[10px] font-bold text-[#121214] tabular-nums">
               Lease Left ({remLeaseMonths}m): ₹{remainingLeaseTotalSaving.toLocaleString("en-IN")}
             </div>
-            <div className="text-[9.5px] text-gray-500 tabular-nums">
-              36-Mo Ref: ₹{thirtySixMonthSaving.toLocaleString("en-IN")}
-            </div>
           </div>
         </div>
 
@@ -720,9 +717,9 @@ export function ClientPortalView({
             </span>
           </div>
           <div>
-            <span className="text-gray-500 block">36-Month Total Saving</span>
+            <span className="text-gray-500 block">Lease-Left Total ({remLeaseMonths}m)</span>
             <span className="font-extrabold text-[#FF5800] tabular-nums">
-              ₹{thirtySixMonthSaving.toLocaleString("en-IN")}
+              ₹{remainingLeaseTotalSaving.toLocaleString("en-IN")}
             </span>
           </div>
           <div>
