@@ -377,3 +377,26 @@ model AuditEntry {
 
   @@index([caseId, timestamp])
 }
+
+model EncryptedChatMessage {
+  id           String   @id @default(cuid())
+  channel      String   // CLIENT_ADMIN | VENDOR_ADMIN
+  clientUserId String?
+  vendorUserId String?
+  caseId       String?
+  propertyCode String   @default("")
+  senderId     String
+  senderRole   String   // ADMIN | CLIENT | VENDOR
+  senderName   String
+  cipherText   String
+  iv           String
+  authTag      String
+  keyVersion   Int      @default(1)
+  readByAdmin  Boolean  @default(false)
+  readByPeer   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([channel, clientUserId, createdAt])
+  @@index([channel, vendorUserId, createdAt])
+  @@index([createdAt])
+}

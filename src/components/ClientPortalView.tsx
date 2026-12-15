@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Building2,
+  Calendar,
   CheckCircle2,
   Clock,
   Download,
@@ -23,6 +24,7 @@ import {
   Eye,
   Printer,
   RefreshCw,
+  X,
 } from "lucide-react";
 import {
   AppSettingsData,
@@ -139,6 +141,92 @@ export function ClientPortalView({
   const [agreementCase, setAgreementCase] = useState<NegotiationCase | null>(
     null
   );
+  const [showRenewalPopup, setShowRenewalPopup] = useState(false);
+  const [confirmingRenewalId, setConfirmingRenewalId] = useState<string | null>(
+    null
+  );
+
+  const nearExpiryConfirmNeeded = useMemo(
+    () =>
+      cases
+        .filter(
+          (c) =>
+            c.stage !== "REJECTED" &&
+            typeof c.daysToExpiry === "number" &&
+            c.daysToExpiry <= 125 &&
+            !c.leaseRenewalEnabled
+        )
+        .sort((a, b) => (a.daysToExpiry ?? 999) - (b.daysToExpiry ?? 999)),
+    [cases]
+  );
+
+  // Regular popup scheduler (every 30 mins if snoozed) + automated 24h email/notification trigger
+  useEffect(() => {
+    if (nearExpiryConfirmNeeded.length === 0) {
+      setShowRenewalPopup(false);
+      return;
+    }
+    const snoozeKey = `rp_client_renewal_snooze_${user.id}`;
+    const checkAndShow = () => {
+      try {
+        const until = Number(localStorage.getItem(snoozeKey) || "0");
+        if (!until || Date.now() >= until) {
+          setShowRenewalPopup(true);
+        }
+      } catch {
+        setShowRenewalPopup(true);
+      }
+    };
+    checkAndShow();
+    const timer = setInterval(checkAndShow, 30 * 60 * 1000);
+
+    void fetch("/api/alerts/renewal-check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "AUTO_CHECK" }),
+    }).catch(() => null);
+
+    return () => clearInterval(timer);
+  }, [nearExpiryConfirmNeeded.length, user.id]);
+
+  const handleSnoozeRenewalPopup = () => {
+    try {
+      localStorage.setItem(
+        `rp_client_renewal_snooze_${user.id}`,
+        String(Date.now() + 30 * 60 * 1000)
+      );
+    } catch {
+      // ignore storage failure
+    }
+    setShowRenewalPopup(false);
+  };
+
+  const handleConfirmRenewalWithAdmin = async (c: NegotiationCase) => {
+    setConfirmingRenewalId(c.id);
+    try {
+      const res = await fetch("/api/alerts/renewal-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "CLIENT_CONFIRM",
+          caseId: c.id,
+        }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setToast(d.error || "Could not confirm lease renewal with Admin.");
+        setTimeout(() => setToast(null), 4000);
+        return;
+      }
+      await onRefresh();
+      setToast(
+        `Lease renewal confirmed for ${c.propertyCode}! Admin notified via Email & Portal.`
+      );
+      setTimeout(() => setToast(null), 5000);
+    } finally {
+      setConfirmingRenewalId(null);
+    }
+  };
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -894,6 +982,35 @@ export function ClientPortalView({
       )}
 
       {/* Client Multi-Page Top Bar (Simple 6-Tab Structure) */}
+      {nearExpiryConfirmNeeded.length > 0 && (
+        <div className="rounded-2xl bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50 border border-amber-300 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs">
+            <span className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+              <Calendar className="w-4 h-4" />
+            </span>
+            <div>
+              <div className="font-extrabold text-[#121214]">
+                Lease Renewal Reminder (&lt; 4 Months Left): {nearExpiryConfirmNeeded.length} Store(s) Approaching Expiry
+              </div>
+              <div className="text-[11px] text-amber-900">
+                {nearExpiryConfirmNeeded
+                  .slice(0, 3)
+                  .map((c) => `${c.propertyCode} (${c.daysToExpiry}d left)`)
+                  .join(" • ")}{" "}
+                — please confirm renewal initiation with Admin.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowRenewalPopup(true)}
+            className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-3.5 py-2 text-[11px] font-bold shrink-0 transition shadow-sm"
+          >
+            Confirm Renewal with Admin →
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[#E5E7EB] rounded-2xl p-1.5">
           {(
@@ -2453,6 +2570,78 @@ export function ClientPortalView({
               className="flex-1 w-full bg-[#F4F5F7]"
               title="Executive Report Preview"
             />
+          </div>
+        </div>
+      )}
+
+      {showRenewalPopup && nearExpiryConfirmNeeded.length > 0 && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-amber-300 overflow-hidden animate-fade-up">
+            <div className="px-5 py-4 bg-gradient-to-r from-[#121214] to-amber-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Calendar className="w-5 h-5 text-amber-300 shrink-0" />
+                <div>
+                  <h3 className="text-sm font-extrabold">
+                    Lease Renewal Approaching (≤ 4 Months Left)
+                  </h3>
+                  <p className="text-[11px] text-white/80">
+                    Confirm with Rental Portal Admin to start your renewal &amp; rent optimization in time.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleSnoozeRenewalPopup}
+                className="p-1.5 rounded-lg hover:bg-white/15"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 max-h-[62vh] overflow-y-auto">
+              {nearExpiryConfirmNeeded.map((c) => (
+                <div
+                  key={c.id}
+                  className="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5 text-xs">
+                    <div className="font-extrabold text-[#121214] flex items-center gap-2">
+                      <span className="font-mono text-amber-800">{c.propertyCode}</span>
+                      <span>— {c.clientName}</span>
+                    </div>
+                    <div className="text-[11px] text-[#52525B]">
+                      {c.city} • Expiry:{" "}
+                      <strong className="text-red-700">
+                        {c.leaseEndDate || "Approaching"}
+                      </strong>{" "}
+                      ({c.daysToExpiry} days left) • Rent:{" "}
+                      <strong>₹{c.currentRent.toLocaleString("en-IN")}/mo</strong>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={confirmingRenewalId === c.id}
+                    onClick={() => void handleConfirmRenewalWithAdmin(c)}
+                    className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-3.5 py-2 text-xs font-bold shrink-0 transition disabled:opacity-60 shadow-sm"
+                  >
+                    {confirmingRenewalId === c.id
+                      ? "Notifying Admin..."
+                      : "Confirm with Admin"}
+                  </button>
+                </div>
+              ))}
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E5E7EB]">
+                <span className="text-[11px] text-gray-500">
+                  Email &amp; portal reminders repeat automatically until confirmed.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSnoozeRenewalPopup}
+                  className="px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-bold text-[#424242] hover:text-[#121214]"
+                >
+                  Remind Me Later
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

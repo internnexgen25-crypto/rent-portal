@@ -761,7 +761,12 @@ export async function notifySlaHeatReport(
 
 export async function notifyLeaseRenewalApproaching(
   cases: NegotiationCase[],
-  specificCaseId?: string
+  specificCaseId?: string,
+  options?: {
+    triggeredByRole?: "CLIENT" | "ADMIN";
+    actorName?: string;
+    confirmed?: boolean;
+  }
 ): Promise<NotificationDeliveryReport> {
   const nearExpiry = cases.filter((c) => {
     if (specificCaseId && c.id !== specificCaseId) return false;
@@ -783,7 +788,130 @@ export async function notifyLeaseRenewalApproaching(
 
   if (nearExpiry.length === 0) return report;
 
+  const isConfirmed = Boolean(options?.confirmed);
+  const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+  // 1) Notify owning Client users (In-App + Email)
+  const clientUserIds = Array.from(
+    new Set(nearExpiry.map((c) => c.clientUserId).filter((id): id is string => Boolean(id)))
+  );
+  const clientUsers =
+    clientUserIds.length > 0
+      ? await prisma.user.findMany({
+          where: { id: { in: clientUserIds }, active: true },
+          select: { id: true, name: true, email: true },
+        })
+      : [];
+
+  for (const cu of clientUsers) {
+    const ownedNear = nearExpiry.filter((c) => c.clientUserId === cu.id);
+    if (ownedNear.length === 0) continue;
+
+    // Create in-app notification for client (deduped in 24h window unless explicit confirm)
+    const existingNotif = !isConfirmed
+      ? await prisma.inAppNotification.findFirst({
+          where: {
+            targetUserId: cu.id,
+            category: "EXPIRY",
+            createdAt: { gte: since24h },
+          },
+        })
+      : null;
+
+    if (!existingNotif) {
+      await prisma.inAppNotification
+        .create({
+          data: {
+            targetRole: "CLIENT",
+            targetUserId: cu.id,
+            caseId: ownedNear[0].id,
+            title: isConfirmed
+              ? `Lease Renewal Confirmed with Admin (${ownedNear[0].propertyCode})`
+              : `${ownedNear.length} Store(s) Lease Renewal Near (< 4 Months)`,
+            message: isConfirmed
+              ? `Your lease renewal confirmation for ${ownedNear[0].propertyCode} (${ownedNear[0].clientName}) has been sent to Admin.`
+              : `${ownedNear.map((x) => `${x.propertyCode} (${x.daysToExpiry ?? 0}d left)`).join(", ")} — please confirm renewal with Admin.`,
+            category: "EXPIRY",
+            linkTab: "sites",
+          },
+        })
+        .catch(() => null);
+    }
+
+    if (report.smtpConfigured) {
+      try {
+        await sendPortalEmail({
+          recipientEmail: cu.email,
+          strict: true,
+          subject: isConfirmed
+            ? `[Renewal Confirmed] ${ownedNear[0].propertyCode} — Lease Renewal Initiated with Admin`
+            : `[Lease Renewal Near — Confirm With Admin] ${ownedNear.length} Store(s) Expiring Within 4 Months`,
+          template: {
+            badgeText: isConfirmed
+              ? "Lease Renewal Confirmed"
+              : "4-Month Lease Expiry Alert",
+            badgeTone: isConfirmed ? "green" : "orange",
+            headline: isConfirmed
+              ? "Lease Renewal Confirmed & Admin Notified"
+              : "Lease Renewal Approaching — Confirm With Admin",
+            recipientName: cu.name,
+            intro: isConfirmed
+              ? "Your lease renewal confirmation has been recorded and forwarded to the Rental Portal Admin & Legal Desk to begin landlord discussions and agreement drafting."
+              : "Your commercial lease agreement(s) below have less than 4 months (125 days) remaining before expiry. Please log in to your Client Portal and confirm lease renewal with Admin.",
+            rows: ownedNear.slice(0, 10).map((c) => ({
+              label: `${c.propertyCode} • ${c.clientName}`,
+              value: `Ends ${c.leaseEndDate || "Soon"} (${c.daysToExpiry ?? 0}d left) • Rent ${inr(c.currentRent)}/mo`,
+              highlight: true,
+            })),
+            footerText:
+              "Open Client Portal -> My Sites (or click Confirm Renewal in the popup) to lock in timely lease renewal.",
+          },
+        });
+        report.sent += 1;
+        report.recipients.push(`Client (${cu.email})`);
+      } catch (err) {
+        report.failed += 1;
+        report.errors.push(
+          `Client ${cu.email}: ${err instanceof Error ? err.message : "SMTP error"}`
+        );
+      }
+    }
+  }
+
+  // 2) Notify Admin users (In-App + Email)
   const admins = await getActiveUsersByRole("ADMIN");
+  if (admins.length > 0) {
+    const existingAdminNotif = !isConfirmed
+      ? await prisma.inAppNotification.findFirst({
+          where: {
+            targetRole: "ADMIN",
+            category: "EXPIRY",
+            createdAt: { gte: since24h },
+          },
+        })
+      : null;
+
+    if (!existingAdminNotif) {
+      await prisma.inAppNotification
+        .create({
+          data: {
+            targetRole: "ADMIN",
+            caseId: nearExpiry[0].id,
+            title:
+              isConfirmed && options?.triggeredByRole === "CLIENT"
+                ? `Client Confirmed Lease Renewal — ${nearExpiry[0].propertyCode}`
+                : `${nearExpiry.length} Site(s) Within 4 Months of Lease End`,
+            message:
+              isConfirmed && options?.triggeredByRole === "CLIENT"
+                ? `${options.actorName || "Client"} confirmed 4-month lease renewal for ${nearExpiry[0].propertyCode} (${nearExpiry[0].clientName}).`
+                : `Stores nearing lease expiry (<= 125 days): ${nearExpiry.map((x) => `${x.propertyCode} (${x.daysToExpiry ?? 0}d)`).join(", ")}.`,
+            category: "EXPIRY",
+          },
+        })
+        .catch(() => null);
+    }
+  }
+
   if (!report.smtpConfigured) {
     report.errors.push("SMTP not configured.");
     return report;
@@ -794,21 +922,33 @@ export async function notifyLeaseRenewalApproaching(
       await sendPortalEmail({
         recipientEmail: admin.email,
         strict: true,
-        subject: `[Lease Renewal Near — Confirm Action] ${nearExpiry.length} Site(s) Within 4 Months of Lease End`,
+        subject:
+          isConfirmed && options?.triggeredByRole === "CLIENT"
+            ? `[Client Confirmed Renewal] ${nearExpiry[0].propertyCode} (${nearExpiry[0].clientName})`
+            : `[Lease Renewal Near — Confirm Action] ${nearExpiry.length} Site(s) Within 4 Months of Lease End`,
         template: {
-          badgeText: "4-Month Pre-Expiry Alert",
-          badgeTone: "orange",
-          headline: "Lease Renewal Approaching — Admin Confirmation Needed",
+          badgeText:
+            isConfirmed && options?.triggeredByRole === "CLIENT"
+              ? "Client Renewal Confirmation"
+              : "4-Month Pre-Expiry Alert",
+          badgeTone:
+            isConfirmed && options?.triggeredByRole === "CLIENT" ? "green" : "orange",
+          headline:
+            isConfirmed && options?.triggeredByRole === "CLIENT"
+              ? `Client Confirmed Lease Renewal for ${nearExpiry[0].propertyCode}`
+              : "Lease Renewal Approaching — Admin Confirmation Needed",
           recipientName: admin.name,
           intro:
-            "The following commercial site(s) have less than 4 months (125 days) remaining before Lease End Date. Please confirm Lease Renewal workflow in the Admin Portal.",
+            isConfirmed && options?.triggeredByRole === "CLIENT"
+              ? `${options.actorName || "The Client"} clicked Confirm Lease Renewal in the Client Portal for the site below. Please initiate lease renewal negotiation & agreement drafting.`
+              : "The following commercial site(s) have less than 4 months (125 days) remaining before Lease End Date. Please confirm Lease Renewal workflow in the Admin Portal.",
           rows: nearExpiry.slice(0, 10).map((c) => ({
             label: `${c.propertyCode} • ${c.clientName}`,
             value: `Ends ${c.leaseEndDate || "Soon"} (${c.daysToExpiry ?? 0}d left) • Rent ${inr(c.currentRent)}/mo`,
             highlight: true,
           })),
           footerText:
-            "Open Admin Portal to confirm and initiate Lease Renewal discussion & draft agreement.",
+            "Open Admin Portal -> Lease Renewal Desk to progress this renewal cleanly.",
         },
       });
       report.sent += 1;

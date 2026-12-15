@@ -33,6 +33,7 @@ import {
   ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
+  MessageSquareLock,
 } from "lucide-react";
 import { evaluateCaseSla } from "@/lib/sla";
 import { RentalPortalLogo } from "@/components/DroxcareLogo";
@@ -48,6 +49,7 @@ import {
 } from "@/components/FieldNegotiatorView";
 import { AccountsBillsView } from "@/components/AccountsBillsView";
 import { ClientPortalView, ClientTab } from "@/components/ClientPortalView";
+import { EncryptedChatDrawer } from "@/components/EncryptedChatDrawer";
 import {
   AppSettingsData,
   AutoBill,
@@ -90,6 +92,8 @@ export default function HomePage() {
   const [slaFeedback, setSlaFeedback] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<InAppNotificationItem[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -944,6 +948,23 @@ export default function HomePage() {
               />
             </button>
 
+            {user.role !== "ACCOUNTS" && (
+              <button
+                type="button"
+                onClick={() => setChatOpen(true)}
+                title="AES-256 Encrypted Private Chat"
+                className="inline-flex relative items-center gap-1.5 px-2.5 py-2 rounded-lg bg-[#121214] hover:bg-[#1B1319] text-white text-xs font-bold transition shadow-sm"
+              >
+                <MessageSquareLock className="w-4 h-4 text-[#FF5800]" />
+                <span className="hidden sm:inline">Chat</span>
+                {chatUnread > 0 && (
+                  <span className="min-w-4 h-4 px-1 rounded-full bg-emerald-500 text-white text-[9px] font-extrabold flex items-center justify-center">
+                    {chatUnread}
+                  </span>
+                )}
+              </button>
+            )}
+
             <div className="relative">
               <button
                 type="button"
@@ -1395,6 +1416,15 @@ export default function HomePage() {
           </>
         )}
       </nav>
+      {user && data && user.role !== "ACCOUNTS" && (
+        <EncryptedChatDrawer
+          user={user}
+          cases={data.cases}
+          open={chatOpen}
+          onOpenChange={setChatOpen}
+          onUnreadChange={setChatUnread}
+        />
+      )}
       <ShutterOverlay phase={shutterPhase} statusText={shutterText} />
     </div>
   );

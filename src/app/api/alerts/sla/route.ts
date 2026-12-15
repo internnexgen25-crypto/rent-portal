@@ -75,7 +75,7 @@ export async function GET() {
 
   for (const c of cases) {
     if (
-      user.role === "ADMIN" &&
+      (user.role === "ADMIN" || user.role === "CLIENT") &&
       c.stage !== "REJECTED" &&
       typeof c.daysToExpiry === "number" &&
       c.daysToExpiry <= 125 &&
@@ -86,7 +86,10 @@ export async function GET() {
         severity: "CRITICAL",
         category: "SLA_DUE",
         title: `${c.propertyCode} — Lease Renewal Near (${c.daysToExpiry}d left, < 4 mos)`,
-        detail: `${c.clientName} lease ends ${c.leaseEndDate || "soon"}. Confirm Lease Renewal initiation now.`,
+        detail:
+          user.role === "CLIENT"
+            ? `${c.clientName} lease ends ${c.leaseEndDate || "soon"}. Click Confirm Renewal with Admin now.`
+            : `${c.clientName} lease ends ${c.leaseEndDate || "soon"}. Confirm Lease Renewal initiation now.`,
         propertyCode: c.propertyCode,
         caseId: c.id,
         timestamp: c.updatedAt,
