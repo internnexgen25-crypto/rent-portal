@@ -162,13 +162,9 @@ export function computeSavingsBreakdown(params: {
       parseFlexibleDate(params.agreementEffectiveDate);
     const startRef =
       effAnchor && effAnchor.getTime() > now.getTime() ? effAnchor : now;
-    const monthsDiff =
-      (endObj.getUTCFullYear() - startRef.getUTCFullYear()) * 12 +
-      (endObj.getUTCMonth() - startRef.getUTCMonth()) +
-      (endObj.getUTCDate() >= startRef.getUTCDate() ? 0 : 0);
-    // Include current month if lease ends later in month than start day
-    const dayBonus = endObj.getUTCDate() > startRef.getUTCDate() ? 1 : 0;
-    remainingLeaseMonths = Math.max(0, monthsDiff + dayBonus);
+    const diffMs = endObj.getTime() - startRef.getTime();
+    remainingLeaseMonths =
+      diffMs > 0 ? Math.max(1, Math.ceil(diffMs / (30.4375 * DAY_MS))) : 0;
   }
 
   const thirtySixMonthExistingRent = oneMonthExistingRent * 36;

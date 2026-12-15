@@ -80,6 +80,7 @@ import {
 } from "./StatusBadge";
 import { AgreementDraftModal } from "./AgreementDraftModal";
 import { SiteDetailView } from "./SiteDetailView";
+import { PortalModal } from "./PortalModal";
 
 export type AdminSubView =
   | "overview"
@@ -4118,68 +4119,70 @@ export function AdminDashboard({
       )}
 
       {analytics.nearExpiryRenewalsPending.length > 0 && !renewalPopupDismissed && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-amber-300 overflow-hidden animate-fade-up">
-            <div className="px-5 py-4 bg-gradient-to-r from-[#121214] to-amber-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Calendar className="w-5 h-5 text-amber-300" />
-                <div>
-                  <h3 className="text-sm font-extrabold">
-                    Lease Renewal Approaching (≤ 4 Months Left)
-                  </h3>
-                  <p className="text-[11px] text-white/80">
-                    Please confirm lease renewal initiation — email notification will be dispatched automatically.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRenewalPopupDismissed(true)}
-                className="p-1.5 rounded-lg hover:bg-white/15"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 space-y-3 max-h-[60vh] overflow-y-auto">
-              {analytics.nearExpiryRenewalsPending.map((c) => (
-                <div
-                  key={c.id}
-                  className="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-0.5 text-xs">
-                    <div className="font-extrabold text-[#121214] flex items-center gap-2">
-                      <span className="font-mono text-amber-800">{c.propertyCode}</span>
-                      <span>— {c.clientName}</span>
-                    </div>
-                    <div className="text-[11px] text-[#52525B]">
-                      {c.city} • Expiry: <strong className="text-red-700">{c.leaseEndDate || "Approaching"}</strong>{" "}
-                      ({c.daysToExpiry} days left) • Current Rent: <strong>₹{c.currentRent.toLocaleString("en-IN")}/mo</strong>
-                    </div>
+        <PortalModal>
+          <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <div className="w-full max-w-xl max-h-[86vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-amber-300 overflow-hidden">
+              <div className="px-5 py-4 bg-gradient-to-r from-[#121214] to-amber-900 text-white flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <Calendar className="w-5 h-5 text-amber-300" />
+                  <div>
+                    <h3 className="text-sm font-extrabold">
+                      Lease Renewal Approaching (≤ 4 Months Left)
+                    </h3>
+                    <p className="text-[11px] text-white/80">
+                      Please confirm lease renewal initiation — email notification will be dispatched automatically.
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={confirmingRenewalId === c.id}
-                    onClick={() => void handleConfirmLeaseRenewal(c)}
-                    className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-3.5 py-2 text-xs font-bold shrink-0 transition disabled:opacity-60"
-                  >
-                    {confirmingRenewalId === c.id
-                      ? "Confirming & Emailing..."
-                      : "Confirm Renewal & Send Email"}
-                  </button>
                 </div>
-              ))}
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
                 <button
                   type="button"
                   onClick={() => setRenewalPopupDismissed(true)}
-                  className="px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-bold text-[#424242] hover:text-[#121214]"
+                  className="p-1.5 rounded-lg hover:bg-white/15"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-5 space-y-3 overflow-y-auto flex-1 min-h-0">
+                {analytics.nearExpiryRenewalsPending.map((c) => (
+                  <div
+                    key={c.id}
+                    className="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5 text-xs">
+                      <div className="font-extrabold text-[#121214] flex items-center gap-2">
+                        <span className="font-mono text-amber-800">{c.propertyCode}</span>
+                        <span>— {c.clientName}</span>
+                      </div>
+                      <div className="text-[11px] text-[#52525B]">
+                        {c.city} • Expiry: <strong className="text-red-700">{c.leaseEndDate || "Approaching"}</strong>{" "}
+                        ({c.daysToExpiry} days left) • Current Rent: <strong>₹{c.currentRent.toLocaleString("en-IN")}/mo</strong>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={confirmingRenewalId === c.id}
+                      onClick={() => void handleConfirmLeaseRenewal(c)}
+                      className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-3.5 py-2 text-xs font-bold shrink-0 transition disabled:opacity-60"
+                    >
+                      {confirmingRenewalId === c.id
+                        ? "Confirming & Emailing..."
+                        : "Confirm Renewal & Send Email"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="px-5 py-3 bg-[#FAFAFB] border-t border-[#E5E7EB] flex items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setRenewalPopupDismissed(true)}
+                  className="px-4 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs font-bold text-[#424242] hover:text-[#121214]"
                 >
                   Remind Me Later
                 </button>
               </div>
             </div>
           </div>
-        </div>
+        </PortalModal>
       )}
 
       {deleteTarget && (

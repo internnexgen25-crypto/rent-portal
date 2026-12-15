@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { NegotiationCase, PublicUser } from "@/types/portal";
+import { PortalModal } from "./PortalModal";
 
 interface ChatMessageItem {
   id: string;
@@ -222,8 +223,9 @@ export function EncryptedChatDrawer({
 
       {/* Encrypted Chat Slide-Over Drawer */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex justify-end">
-          <div className="w-full max-w-2xl bg-white h-full shadow-2xl flex flex-col overflow-hidden animate-fade-up">
+        <PortalModal>
+          <div className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-[2px] flex justify-end">
+            <div className="w-full max-w-2xl bg-white h-full shadow-2xl flex flex-col overflow-hidden">
             {/* Header */}
             <div className="bg-gradient-to-r from-[#121214] via-[#1B1319] to-[#121214] text-white px-5 py-4 flex items-center justify-between border-b border-white/10 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
@@ -491,6 +493,7 @@ export function EncryptedChatDrawer({
             </div>
           </div>
         </div>
+        </PortalModal>
       )}
     </>
   );
