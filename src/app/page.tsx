@@ -34,6 +34,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   MessageSquareLock,
+  FileText,
 } from "lucide-react";
 import { evaluateCaseSla } from "@/lib/sla";
 import { RentalPortalLogo } from "@/components/DroxcareLogo";
@@ -936,6 +937,17 @@ export default function HomePage() {
                 <MonitorSmartphone className="w-3.5 h-3.5" />
                 {mobileFramePreview ? "Phone ON" : "Phone"}
               </button>
+            )}
+            {user.role === "VENDOR" && (
+              <a
+                href="/Rental_Portal_Vendor_User_Manual.pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-[#E5E7EB] hover:border-[#FF5800] text-[#121214] transition"
+              >
+                <FileText className="w-3.5 h-3.5 text-[#FF5800]" />
+                User Manual
+              </a>
             )}
 
             <button
