@@ -241,6 +241,7 @@ export async function getAppSettings(): Promise<AppSettingsData> {
     id: row.id,
     defaultLegalCharges: row.defaultLegalCharges,
     defaultServiceMonths: row.defaultServiceMonths,
+    defaultVendorFeeMonths: row.defaultVendorFeeMonths ?? 3,
     defaultLeaseDurationMonths: row.defaultLeaseDurationMonths,
     defaultGstPercent: row.defaultGstPercent,
     optionalRenewalOneMonthFee: row.optionalRenewalOneMonthFee,
@@ -306,6 +307,8 @@ export function calculateInvoiceTotals(params: {
   let commissionAmount = 0;
   if (params.rateType === "SIX_MONTH_SAVINGS_FEE") {
     commissionAmount = Math.round((sixMo * params.rateValue) / 100);
+  } else if (params.rateType === "THREE_MONTH_SAVINGS_FEE") {
+    commissionAmount = Math.round((params.monthlySavings * 3 * params.rateValue) / 100);
   } else if (params.rateType === "ONE_MONTH_RENEWAL_FEE") {
     const baseRent = params.existingRent ?? params.monthlySavings;
     commissionAmount = Math.round((baseRent * params.rateValue) / 100);
@@ -648,18 +651,83 @@ export function redactCaseForRole(
         cleanBody = cleanBody.split(s).join("[Verified Corporate Signatory]");
       }
     }
+    const vendorPayoutBasis = (c.savings?.monthlySavings ?? 0) * 3;
     return {
       ...c,
       clientUserId: undefined,
       clientAccount: undefined,
       agreementBody: cleanBody,
-      auditTrail: c.auditTrail.map((a) =>
-        a.actorRole === "CLIENT" ? { ...a, actor: "Client Submission" } : a
-      ),
+      savings: c.savings
+        ? {
+            ...c.savings,
+            billedSavingsBasis: vendorPayoutBasis,
+          }
+        : undefined,
+      auditTrail: c.auditTrail.map((a) => {
+        if (a.actorRole === "CLIENT") {
+          return { ...a, actor: "Client Submission" };
+        }
+        if (
+          a.action.startsWith("INVOICE_") ||
+          a.action.startsWith("BILL_") ||
+          /INV-\d{4}-\d+|SIX_MONTH_SAVINGS_FEE/i.test(a.detail)
+        ) {
+          return {
+            ...a,
+            detail: `Vendor settlement updated (${c.propertyCode}) — 3 Months Saved Rent basis.`,
+          };
+        }
+        return a;
+      }),
     };
   }
 
   return c;
+}
+
+export function redactBillForRole(b: AutoBill, role: UserRole): AutoBill {
+  const vendorFeeMonths = b.vendorFeeMonths ?? 3;
+  const vendorPayout =
+    b.vendorFeeAmount && b.vendorFeeAmount > 0
+      ? b.vendorFeeAmount
+      : Math.round(b.monthlySavings * vendorFeeMonths);
+
+  if (role === "CLIENT") {
+    return {
+      ...b,
+      vendorId: "",
+      negotiatorName: "Advisory Desk",
+      vendorFeeMonths: undefined,
+      vendorFeeAmount: undefined,
+    };
+  }
+
+  if (role === "VENDOR") {
+    return {
+      ...b,
+      clientUserId: undefined,
+      clientName: b.propertyCode,
+      sixMonthSavings: 0,
+      rateType: "THREE_MONTH_SAVINGS_FEE",
+      rateValue: 100,
+      commissionAmount: vendorPayout,
+      vendorFeeMonths,
+      vendorFeeAmount: vendorPayout,
+      conveyanceFee: 0,
+      legalCharges: 0,
+      otherCharges: 0,
+      discountAmount: 0,
+      gstPercent: 0,
+      gstAmount: 0,
+      totalBillAmount: vendorPayout,
+      paidAmount: b.status === "PAID" ? vendorPayout : 0,
+      invoiceNotes: undefined,
+      payments: [],
+      adjustments: [],
+    };
+  }
+
+  return b;
 }
 
 export function mapBillRecord(row: PrismaBillWithRelations | {
@@ -677,6 +745,8 @@ export function mapBillRecord(row: PrismaBillWithRelations | {
   rateType: string;
   rateValue: number;
   commissionAmount: number;
+  vendorFeeMonths?: number;
+  vendorFeeAmount?: number;
   conveyanceFee: number;
   legalCharges?: number;
   otherCharges?: number;
@@ -716,6 +786,11 @@ export function mapBillRecord(row: PrismaBillWithRelations | {
     createdAt: Date;
   }[];
 }): AutoBill {
+  const vMonths = row.vendorFeeMonths ?? 3;
+  const vAmount =
+    row.vendorFeeAmount && row.vendorFeeAmount > 0
+      ? row.vendorFeeAmount
+      : Math.round(row.monthlySavings * vMonths);
   return {
     id: row.id,
     billNumber: row.billNumber,
@@ -731,6 +806,8 @@ export function mapBillRecord(row: PrismaBillWithRelations | {
     rateType: (row.rateType as InvoiceRateType) || "SIX_MONTH_SAVINGS_FEE",
     rateValue: row.rateValue,
     commissionAmount: row.commissionAmount,
+    vendorFeeMonths: vMonths,
+    vendorFeeAmount: vAmount,
     conveyanceFee: row.conveyanceFee,
     legalCharges: row.legalCharges ?? row.conveyanceFee ?? 1800,
     otherCharges: row.otherCharges ?? 0,

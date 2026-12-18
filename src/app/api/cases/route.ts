@@ -10,6 +10,7 @@ import {
   getAppSettings,
   mapBillRecord,
   mapCaseRecord,
+  redactBillForRole,
   redactCaseForRole,
 } from "@/lib/store";
 import { notifySiteSubmitted } from "@/lib/notifications";
@@ -83,20 +84,16 @@ export async function GET() {
     return NextResponse.json({
       user,
       cases: myCases.map((c) => redactCaseForRole(mapCaseRecord(c), "CLIENT")),
-      bills: myBills.map((b) => ({
-        ...mapBillRecord(b),
-        vendorId: "",
-        negotiatorName: "Advisory Desk",
-      })),
+      bills: myBills.map((b) => redactBillForRole(mapBillRecord(b), "CLIENT")),
       vendors: [],
       users: [],
       settings,
     });
   }
 
-  // VENDOR: Only assigned sites; ZERO client login identity
+  // VENDOR: Only assigned sites; ZERO client login identity & ZERO client billing charges
   if (user.role === "VENDOR") {
-    const [myCases, myBills] = await Promise.all([
+    const [myCases, myBills, settings] = await Promise.all([
       prisma.negotiationCase.findMany({
         where: { assignedVendorId: user.id },
         include: CASE_INCLUDE,
@@ -107,14 +104,21 @@ export async function GET() {
         include: BILL_INCLUDE,
         orderBy: { submittedAt: "desc" },
       }),
+      getAppSettings(),
     ]);
 
     return NextResponse.json({
       user,
       cases: myCases.map((c) => redactCaseForRole(mapCaseRecord(c), "VENDOR")),
-      bills: myBills.map(mapBillRecord),
+      bills: myBills.map((b) => redactBillForRole(mapBillRecord(b), "VENDOR")),
       vendors: [],
       users: [],
+      settings: {
+        ...settings,
+        defaultServiceMonths: settings.defaultVendorFeeMonths ?? 3,
+        defaultLegalCharges: 0,
+        defaultGstPercent: 0,
+      },
     });
   }
 

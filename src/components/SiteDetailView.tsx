@@ -691,29 +691,33 @@ export function SiteDetailView({
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#121214] text-white p-4">
+            <div className="rounded-xl bg-[#121214] text-white p-4">
               <div className="text-[10px] font-bold uppercase text-[#FFAC80]">
-                Realized Savings To Date
+                {role === "VENDOR" ? "Monthly Saved Run-Rate" : "Realized Savings To Date"}
               </div>
               <div className="text-2xl font-extrabold mt-1 tabular-nums">
-                ₹{s.realizedSavingsToDate.toLocaleString("en-IN")}
+                ₹{(role === "VENDOR" ? s.monthlySavings : s.realizedSavingsToDate).toLocaleString("en-IN")}
               </div>
               <div className="text-[11px] text-white/75 mt-0.5">
-                {s.isEffectiveNow
+                {role === "VENDOR"
+                  ? "Verified monthly rent reduction on store"
+                  : s.isEffectiveNow
                   ? `Accruing from ${c.revisedRentEffectiveDate || c.agreementEffectiveDate}`
                   : "Starts only from confirmed Revised Rent Effective Date"}
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#FF5800] text-white p-4">
+            <div className="rounded-xl bg-[#FF5800] text-white p-4">
               <div className="text-[10px] font-bold uppercase text-white/85">
-                Billed Savings Fee Basis
+                {role === "VENDOR" ? "Vendor Payout Basis (3 Mos)" : "Billed Savings Fee Basis"}
               </div>
               <div className="text-2xl font-extrabold mt-1 tabular-nums">
-                ₹{s.billedSavingsBasis.toLocaleString("en-IN")}
+                ₹{(role === "VENDOR" ? s.monthlySavings * 3 : s.billedSavingsBasis).toLocaleString("en-IN")}
               </div>
               <div className="text-[11px] text-white/90 mt-0.5">
-                Default: Monthly Saving × 6 + ₹1,800 Legal
+                {role === "VENDOR"
+                  ? "Vendor Fee = Monthly Rent Saved × 3 Months"
+                  : "Default: Monthly Saving × 6 + ₹1,800 Legal"}
               </div>
             </div>
           </div>

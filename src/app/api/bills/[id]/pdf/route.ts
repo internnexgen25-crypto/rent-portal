@@ -6,6 +6,7 @@ import {
   getAppSettings,
   mapBillRecord,
   mapCaseRecord,
+  redactBillForRole,
   redactCaseForRole,
 } from "@/lib/store";
 import { generateBillPdf } from "@/lib/pdf";
@@ -41,7 +42,7 @@ export async function GET(
 
   const appSettings = await getAppSettings();
   const pdfBytes = await generateBillPdf(
-    mapBillRecord(bill),
+    redactBillForRole(mapBillRecord(bill), user.role),
     relatedCase
       ? redactCaseForRole(mapCaseRecord(relatedCase), user.role)
       : undefined,
@@ -50,7 +51,8 @@ export async function GET(
       companyGstin: appSettings.companyGstin,
       companyAddress: appSettings.companyAddress,
       bankDetails: appSettings.bankDetails,
-    }
+    },
+    user.role
   );
 
   return new NextResponse(Buffer.from(pdfBytes), {

@@ -6,6 +6,7 @@ import {
   CASE_INCLUDE,
   mapBillRecord,
   mapCaseRecord,
+  redactBillForRole,
   redactCaseForRole,
 } from "@/lib/store";
 import { generatePortfolioSummaryPdf } from "@/lib/pdf";
@@ -44,6 +45,8 @@ export async function GET(req: NextRequest) {
                 { case: { clientUserId: user.id } },
               ],
             }
+          : user.role === "VENDOR"
+          ? { vendorId: user.id }
           : {},
       include: BILL_INCLUDE,
       orderBy: { submittedAt: "desc" },
@@ -66,7 +69,9 @@ export async function GET(req: NextRequest) {
     cases = cases.filter((c) => c.clientUserId === clientFilter);
   }
 
-  const bills = rawBills.map(mapBillRecord);
+  const bills = rawBills.map((b) =>
+    redactBillForRole(mapBillRecord(b), user.role)
+  );
 
   const pdfBytes = await generatePortfolioSummaryPdf({
     cases,

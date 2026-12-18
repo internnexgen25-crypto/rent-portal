@@ -18,6 +18,7 @@ const CreateInvoiceSchema = z.object({
   rateType: z
     .enum([
       "SIX_MONTH_SAVINGS_FEE",
+      "THREE_MONTH_SAVINGS_FEE",
       "ONE_MONTH_RENEWAL_FEE",
       "ANNUAL_SAVINGS_PCT",
       "MONTHLY_SAVINGS_PCT",
@@ -109,6 +110,8 @@ export async function POST(req: NextRequest) {
     totalExistingRent += t.currentRent;
   }
   const totalSixMonthSavings = totalMonthlySavings * settings.defaultServiceMonths;
+  const vendorFeeMonths = settings.defaultVendorFeeMonths ?? 3;
+  const vendorFeeAmount = Math.round(totalMonthlySavings * vendorFeeMonths);
   const totalAnnualSavings = totalMonthlySavings * 12;
 
   const rateType =
@@ -170,6 +173,8 @@ export async function POST(req: NextRequest) {
         rateType,
         rateValue,
         commissionAmount: totals.commissionAmount,
+        vendorFeeMonths,
+        vendorFeeAmount,
         conveyanceFee: totals.legalCharges,
         legalCharges: totals.legalCharges,
         otherCharges: totals.otherCharges,
@@ -211,6 +216,7 @@ export async function POST(req: NextRequest) {
     vendorId: created.vendorId,
     negotiatorName: created.negotiatorName,
     totalBillAmount: created.totalBillAmount,
+    vendorFeeAmount,
     status: created.status,
     eventType: "INVOICE_GENERATED",
   });

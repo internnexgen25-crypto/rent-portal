@@ -237,6 +237,7 @@ export function AdminDashboard({
     defaultLegalCharges: settings?.defaultLegalCharges ?? 1800,
     defaultGstPercent: settings?.defaultGstPercent ?? 18,
     defaultServiceMonths: settings?.defaultServiceMonths ?? 6,
+    defaultVendorFeeMonths: settings?.defaultVendorFeeMonths ?? 3,
     optionalRenewalOneMonthFee: settings?.optionalRenewalOneMonthFee ?? false,
     companyName: settings?.companyName ?? "Rental Portal Commercial Lease Desk",
     companyGstin: settings?.companyGstin ?? "",
@@ -3214,12 +3215,23 @@ export function AdminDashboard({
               />
             </div>
             <div>
-              <label className="block font-bold mb-1">Default Service Months</label>
+              <label className="block font-bold mb-1">Client Service Months (Saved Rent ×)</label>
               <input
                 type="number"
                 value={settingsForm.defaultServiceMonths ?? 6}
                 onChange={(e) =>
                   setSettingsForm({ ...settingsForm, defaultServiceMonths: Number(e.target.value) })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] font-bold"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Vendor Fee Months (Saved Rent ×)</label>
+              <input
+                type="number"
+                value={settingsForm.defaultVendorFeeMonths ?? 3}
+                onChange={(e) =>
+                  setSettingsForm({ ...settingsForm, defaultVendorFeeMonths: Number(e.target.value) })
                 }
                 className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] font-bold"
               />

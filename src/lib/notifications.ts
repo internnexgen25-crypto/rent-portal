@@ -337,6 +337,7 @@ export async function notifyInvoiceEvent(params: {
   vendorId: string;
   negotiatorName: string;
   totalBillAmount: number;
+  vendorFeeAmount?: number;
   status: string;
   eventType: "INVOICE_GENERATED" | "INVOICE_APPROVED" | "INVOICE_PAID";
 }): Promise<void> {
@@ -345,7 +346,6 @@ export async function notifyInvoiceEvent(params: {
     select: { name: true, email: true },
   });
   const admins = await getActiveUsersByRole("ADMIN");
-  const recipients = [...(vendor ? [vendor] : []), ...admins];
 
   const tone =
     params.eventType === "INVOICE_PAID"
@@ -354,23 +354,52 @@ export async function notifyInvoiceEvent(params: {
       ? "orange"
       : "dark";
 
-  for (const r of recipients) {
+  for (const r of admins) {
     await sendPortalEmail({
       recipientEmail: r.email,
       subject: `${params.billNumber} (${params.status.replace(/_/g, " ")}) — ${params.propertyCode}`,
       template: {
         badgeText: params.eventType.replace(/_/g, " "),
         badgeTone: tone,
-        headline: `Invoice ${params.billNumber} — ${inr(params.totalBillAmount)}`,
+        headline: `Client Invoice ${params.billNumber} — ${inr(params.totalBillAmount)}`,
         recipientName: r.name,
-        intro: `Accounts updated settlement invoice ${params.billNumber} for ${params.clientName}.`,
+        intro: `Accounts updated client settlement invoice ${params.billNumber} for ${params.clientName}.`,
         rows: [
           { label: "Invoice No", value: params.billNumber, highlight: true },
           { label: "Site ID", value: params.propertyCode },
           { label: "Vendor", value: params.negotiatorName },
           {
-            label: "Total Payable (Incl. GST)",
+            label: "Client Payable (Incl. GST)",
             value: inr(params.totalBillAmount),
+            highlight: true,
+          },
+          ...(typeof params.vendorFeeAmount === "number"
+            ? [{ label: "Vendor Payout (3 Mos)", value: inr(params.vendorFeeAmount) }]
+            : []),
+          { label: "Status", value: params.status.replace(/_/g, " ") },
+        ],
+      },
+    }).catch(() => null);
+  }
+
+  // Vendor receives ONLY Vendor's 3-month saved-rent payout — never Client's 6-month charge
+  if (vendor && typeof params.vendorFeeAmount === "number") {
+    await sendPortalEmail({
+      recipientEmail: vendor.email,
+      subject: `Vendor Payout Update (${params.status.replace(/_/g, " ")}) — ${params.propertyCode}`,
+      template: {
+        badgeText: params.eventType.replace(/_/g, " "),
+        badgeTone: tone,
+        headline: `Vendor Settlement ${params.billNumber} — ${inr(params.vendorFeeAmount)}`,
+        recipientName: vendor.name,
+        intro: `Accounts updated your 3-month rent-saved vendor settlement for site ${params.propertyCode}.`,
+        rows: [
+          { label: "Reference No", value: params.billNumber, highlight: true },
+          { label: "Site ID", value: params.propertyCode },
+          { label: "Basis", value: "Monthly Saved Rent × 3 Months" },
+          {
+            label: "Vendor Payout Amount",
+            value: inr(params.vendorFeeAmount),
             highlight: true,
           },
           { label: "Status", value: params.status.replace(/_/g, " ") },

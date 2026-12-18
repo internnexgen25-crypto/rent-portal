@@ -182,6 +182,8 @@ model AutoBill {
   rateType         String    @default("SIX_MONTH_SAVINGS_FEE")
   rateValue        Float     @default(100)
   commissionAmount Int
+  vendorFeeMonths  Int       @default(3)
+  vendorFeeAmount  Int       @default(0)
   conveyanceFee    Int       @default(1800)
   legalCharges     Int       @default(1800)
   otherCharges     Int       @default(0)
@@ -351,6 +353,7 @@ model AppSettings {
   id                          String   @id @default("default")
   defaultLegalCharges         Int      @default(1800)
   defaultServiceMonths        Int      @default(6)
+  defaultVendorFeeMonths      Int      @default(3)
   defaultLeaseDurationMonths  Int      @default(36)
   defaultGstPercent           Float    @default(18)
   optionalRenewalOneMonthFee  Boolean  @default(false)

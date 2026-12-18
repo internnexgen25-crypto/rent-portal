@@ -7,6 +7,7 @@ import { getAppSettings } from "@/lib/store";
 const SettingsSchema = z.object({
   defaultLegalCharges: z.number().int().nonnegative().optional(),
   defaultServiceMonths: z.number().int().min(1).max(36).optional(),
+  defaultVendorFeeMonths: z.number().int().min(1).max(36).optional(),
   defaultLeaseDurationMonths: z.number().int().min(1).max(120).optional(),
   defaultGstPercent: z.number().min(0).max(50).optional(),
   optionalRenewalOneMonthFee: z.boolean().optional(),

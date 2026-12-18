@@ -261,8 +261,10 @@ export interface BillIssuerDetails {
 export async function generateBillPdf(
   bill: AutoBill,
   c?: NegotiationCase,
-  issuer?: BillIssuerDetails
+  issuer?: BillIssuerDetails,
+  role?: UserRole
 ): Promise<Uint8Array> {
+  const isVendorView = role === "VENDOR";
   const doc = await PDFDocument.create();
   const page = doc.addPage([595.28, 841.89]);
   const { width, height } = page.getSize();
@@ -296,10 +298,10 @@ export async function generateBillPdf(
     font: fontBold,
     color: INK,
   });
-  page.drawText("TAX INVOICE", {
-    x: width - margin - 130,
+  page.drawText(isVendorView ? "VENDOR PAYOUT" : "TAX INVOICE", {
+    x: width - margin - (isVendorView ? 168 : 130),
     y: y - 4,
-    size: 18,
+    size: isVendorView ? 16 : 18,
     font: fontBold,
     color: ORANGE,
   });
@@ -373,23 +375,29 @@ export async function generateBillPdf(
 
   const btTop = metaBottom;
   page.drawRectangle({ x: margin, y: btTop - 16, width: boxW, height: 16, color: CLOUD });
-  page.drawText("Bill To", { x: margin + 10, y: btTop - 11.5, size: 8.5, font: fontBold, color: INK });
-  page.drawText("Ship To / Premises Location", { x: midX + 10, y: btTop - 11.5, size: 8.5, font: fontBold, color: INK });
+  page.drawText(isVendorView ? "Vendor / Payee" : "Bill To", { x: margin + 10, y: btTop - 11.5, size: 8.5, font: fontBold, color: INK });
+  page.drawText(isVendorView ? "Site / Premises Ref" : "Ship To / Premises Location", { x: midX + 10, y: btTop - 11.5, size: 8.5, font: fontBold, color: INK });
 
-  const billClientTitle = c?.clientAccount?.name || bill.clientName;
-  const billAddrLines = wrapTextLines(
-    c?.clientAccount?.registeredAddress ||
-    `${c?.propertyAddress || "-"} ${c?.city || ""} ${c?.state || ""} ${c?.pincode || ""}`,
-    42
-  ).slice(0, 3);
-  const shipAddrLines = wrapTextLines(
-    `${bill.clientName} | ${c?.propertyAddress || "-"}, ${c?.city || ""} ${c?.pincode || ""} ${c?.state || ""}`,
-    42
-  ).slice(0, 3);
+  const billClientTitle = isVendorView
+    ? bill.negotiatorName || "Field Negotiator"
+    : c?.clientAccount?.name || bill.clientName;
+  const billAddrLines = isVendorView
+    ? wrapTextLines(`Assigned Site Ref: ${bill.propertyCode} | Basis: Monthly Saved Rent x 3 Mos`, 42).slice(0, 3)
+    : wrapTextLines(
+        c?.clientAccount?.registeredAddress ||
+        `${c?.propertyAddress || "-"} ${c?.city || ""} ${c?.state || ""} ${c?.pincode || ""}`,
+        42
+      ).slice(0, 3);
+  const shipAddrLines = isVendorView
+    ? wrapTextLines(`${c?.area || "-"}, ${c?.city || ""} ${c?.state || ""}`, 42).slice(0, 3)
+    : wrapTextLines(
+        `${bill.clientName} | ${c?.propertyAddress || "-"}, ${c?.city || ""} ${c?.pincode || ""} ${c?.state || ""}`,
+        42
+      ).slice(0, 3);
 
   let by = btTop - 28;
   page.drawText(sanitizePdfText(billClientTitle).slice(0, 44), { x: margin + 10, y: by, size: 8.5, font: fontBold, color: INK });
-  page.drawText(sanitizePdfText(`${bill.propertyCode} - ${bill.clientName}`).slice(0, 44), { x: midX + 10, y: by, size: 8.5, font: fontBold, color: INK });
+  page.drawText(sanitizePdfText(isVendorView ? bill.propertyCode : `${bill.propertyCode} - ${bill.clientName}`).slice(0, 44), { x: midX + 10, y: by, size: 8.5, font: fontBold, color: INK });
 
   for (let i = 0; i < 3; i++) {
     by -= 11;
@@ -401,7 +409,7 @@ export async function generateBillPdf(
     }
   }
   by -= 12;
-  if (c?.clientAccount?.gstin) {
+  if (!isVendorView && c?.clientAccount?.gstin) {
     page.drawText(sanitizePdfText(`GSTIN: ${c.clientAccount.gstin}`), { x: margin + 10, y: by, size: 8, font: fontBold, color: INK });
   }
   const btBottom = by - 8;
@@ -474,14 +482,17 @@ export async function generateBillPdf(
   const revisedRentVal =
     c?.agreedRent ?? Math.max(0, existingRentVal - bill.monthlySavings);
 
-  const feeTitle =
-    bill.serviceEventType === "LEASE_RENEWAL"
-      ? `Lease Renewal Advisory Fee (${bill.propertyCode})`
-      : `Rent Negotiation Advisory Fee (${bill.propertyCode})`;
+  const feeTitle = isVendorView
+    ? bill.serviceEventType === "LEASE_RENEWAL"
+      ? `Vendor Lease Renewal Payout (${bill.propertyCode})`
+      : `Vendor Rent Negotiation Payout (${bill.propertyCode})`
+    : bill.serviceEventType === "LEASE_RENEWAL"
+    ? `Lease Renewal Advisory Fee (${bill.propertyCode})`
+    : `Rent Negotiation Advisory Fee (${bill.propertyCode})`;
   const feeBullet =
     existingRentVal > 0
       ? `Rent ${formatINR(existingRentVal)} -> ${formatINR(revisedRentVal)} (${remMonths}m save: ${formatINR(remSavingTotal)}) | Eff: ${revFrom}`
-      : `Store ${bill.clientName} | Lease-Left Save: ${formatINR(remSavingTotal)} | Eff: ${revFrom}`;
+      : `Site ${bill.propertyCode} | Lease-Left Save: ${formatINR(remSavingTotal)} | Eff: ${revFrom}`;
 
   const tableItems: {
     title: string;
@@ -489,7 +500,17 @@ export async function generateBillPdf(
     qty: string;
     rate: string;
     total: string;
-  }[] = [
+  }[] = isVendorView
+    ? [
+        {
+          title: feeTitle,
+          bullet: feeBullet,
+          qty: `${bill.vendorFeeMonths ?? 3} months`,
+          rate: `${formatINR(bill.monthlySavings)}/mo`,
+          total: formatINR(bill.totalBillAmount),
+        },
+      ]
+    : [
       {
         title: feeTitle,
         bullet: feeBullet,
@@ -519,7 +540,7 @@ export async function generateBillPdf(
       },
     ];
 
-  if (otherCharges > 0) {
+  if (!isVendorView && otherCharges > 0) {
     tableItems.push({
       title: "Other Approved Administrative Charges",
       bullet: "Additional approved stamp duty / coordination charges",
@@ -528,7 +549,7 @@ export async function generateBillPdf(
       total: formatINR(otherCharges),
     });
   }
-  if (discountAmt > 0) {
+  if (!isVendorView && discountAmt > 0) {
     tableItems.push({
       title: "Commercial Discount / Adjustment",
       bullet: "Approved fee concession applied to taxable total",
@@ -537,17 +558,21 @@ export async function generateBillPdf(
       total: `-${formatINR(discountAmt)}`,
     });
   }
-  const taxableSubtotal = Math.max(
-    0,
-    bill.commissionAmount + legalFee + otherCharges - discountAmt
-  );
-  tableItems.push({
-    title: `Goods & Services Tax (GST @ ${bill.gstPercent}%)`,
-    bullet: `CGST ${gstHalfPct}% + SGST ${gstHalfPct}% on taxable value ${formatINR(taxableSubtotal)}`,
-    qty: `${bill.gstPercent}%`,
-    rate: formatINR(taxableSubtotal),
-    total: formatINR(bill.gstAmount),
-  });
+  const taxableSubtotal = isVendorView
+    ? bill.totalBillAmount
+    : Math.max(
+        0,
+        bill.commissionAmount + legalFee + otherCharges - discountAmt
+      );
+  if (!isVendorView) {
+    tableItems.push({
+      title: `Goods & Services Tax (GST @ ${bill.gstPercent}%)`,
+      bullet: `CGST ${gstHalfPct}% + SGST ${gstHalfPct}% on taxable value ${formatINR(taxableSubtotal)}`,
+      qty: `${bill.gstPercent}%`,
+      rate: formatINR(taxableSubtotal),
+      total: formatINR(bill.gstAmount),
+    });
+  }
 
   const rowH = 38;
   let ry = thY - 26;
@@ -661,11 +686,13 @@ export async function generateBillPdf(
     tyRight -= emphasize ? 18 : 14;
   };
   drawTotalRow("Sub Total", formatINR(subTotal));
-  drawTotalRow(`CGST (${gstHalfPct}%)`, formatINR(cgstTotal));
-  drawTotalRow(`SGST (${gstHalfPct}%)`, formatINR(sgstTotal));
+  if (!isVendorView) {
+    drawTotalRow(`CGST (${gstHalfPct}%)`, formatINR(cgstTotal));
+    drawTotalRow(`SGST (${gstHalfPct}%)`, formatINR(sgstTotal));
+  }
   page.drawLine({ start: { x: rightBoxX + 8, y: tyRight + 4 }, end: { x: width - margin - 8, y: tyRight + 4 }, thickness: 0.7, color: INK });
   tyRight -= 4;
-  drawTotalRow("Total Payable", formatINR(bill.totalBillAmount), true);
+  drawTotalRow(isVendorView ? "Total Vendor Payout" : "Total Payable", formatINR(bill.totalBillAmount), true);
   drawTotalRow("Balance Due", bill.status === "PAID" ? "Rs. 0 (PAID)" : formatINR(bill.totalBillAmount));
 
   const totBottom = Math.min(tyLeft, tyRight) - 12;
@@ -673,7 +700,12 @@ export async function generateBillPdf(
   page.drawLine({ start: { x: margin, y: totBottom }, end: { x: width - margin, y: totBottom }, thickness: 0.9, color: INK });
 
   page.drawText("Terms & Conditions:", { x: margin + 10, y: totBottom - 16, size: 8, font: fontBold, color: INK });
-  page.drawText("1. Settlement fee calculated as Total Monthly Rent Saving x 6 Months + Legal Charges Rs. 1,800 + GST.", { x: margin + 10, y: totBottom - 28, size: 7.5, font: fontRegular, color: GRAPHITE });
+  page.drawText(
+    isVendorView
+      ? `1. Vendor negotiation payout calculated as Monthly Rent Saving x ${bill.vendorFeeMonths ?? 3} Months.`
+      : "1. Settlement fee calculated as Total Monthly Rent Saving x 6 Months + Legal Charges Rs. 1,800 + GST.",
+    { x: margin + 10, y: totBottom - 28, size: 7.5, font: fontRegular, color: GRAPHITE }
+  );
   page.drawText(sanitizePdfText(`2. Revised rent applicability verified effective from: ${revFrom}.`), { x: margin + 10, y: totBottom - 39, size: 7.5, font: fontRegular, color: GRAPHITE });
 
   page.drawRectangle({ x: width - margin - 145, y: 66, width: 132, height: 46, borderColor: BORDER, borderWidth: 0.8 });
@@ -998,6 +1030,7 @@ export async function generatePortfolioSummaryPdf(params: {
     bills = [],
   } = params;
   const isClient = role === "CLIENT";
+  const isVendor = role === "VENDOR";
   const doc = await PDFDocument.create();
   let page = doc.addPage([841.89, 595.28]);
   const { width, height } = page.getSize();
@@ -1022,7 +1055,7 @@ export async function generatePortfolioSummaryPdf(params: {
     });
     p.drawText(
       sanitizePdfText(
-        `${isClient ? "Client Organization" : "Enterprise Admin Report"}: ${ownerName}  |  Generated: ${fmtShortDate(new Date().toISOString())}`
+        `${isClient ? "Client Organization" : isVendor ? "Vendor Partner" : "Enterprise Admin Report"}: ${ownerName}  |  Generated: ${fmtShortDate(new Date().toISOString())}`
       ),
       { x: 34, y: height - 52, size: 8.8, font: fontRegular, color: rgb(1, 1, 1) }
     );
@@ -1133,11 +1166,13 @@ export async function generatePortfolioSummaryPdf(params: {
   const rightChartX = 34 + halfW + 12;
   page.drawRectangle({ x: rightChartX, y: y - 64, width: halfW, height: 68, borderColor: BORDER, borderWidth: 0.7 });
   page.drawText("SAVINGS & BILLING COMPARISON (INR)", { x: rightChartX + 8, y: y - 10, size: 7.5, font: fontBold, color: INK });
-  const maxFin = Math.max(1, actualMo, projectedMo, realizedToDate, actualMo * 6);
+  const maxFin = Math.max(1, actualMo, projectedMo, realizedToDate, isVendor ? actualMo * 3 : actualMo * 6);
   const finBars = [
     { label: "Monthly Actual", val: actualMo, color: GREEN },
     { label: "Monthly Projected", val: projectedMo, color: AMBER },
-    { label: "6-Mo Billing Basis", val: actualMo * 6, color: ORANGE },
+    isVendor
+      ? { label: "Vendor Payout (3x)", val: actualMo * 3, color: ORANGE }
+      : { label: "6-Mo Billing Basis", val: actualMo * 6, color: ORANGE },
   ];
   finBars.forEach((fb, i) => {
     const by = y - 24 - i * 14;

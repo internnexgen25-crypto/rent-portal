@@ -342,6 +342,8 @@ export function AccountsBillsView({
     }
   };
 
+  const isVendor = role === "VENDOR";
+  const isAdminOrAccounts = role === "ADMIN" || role === "ACCOUNTS";
   const paidBills = bills.filter((b) => b.status === "PAID");
   const pendingBills = bills.filter(
     (b) => b.status !== "PAID" && b.status !== "CANCELLED"
@@ -382,17 +384,19 @@ export function AccountsBillsView({
       <div className="rounded-2xl bg-gradient-to-r from-[#121214] via-[#1B1319] to-[#121214] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
         <div className="space-y-0.5">
           <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#FFAC80]">
-            One-Sight Settlement &amp; GST Billing Command
+            {isVendor
+              ? "Vendor Settlement & Payout Command (Monthly Rent Saved × 3 Mos)"
+              : "One-Sight Settlement & GST Billing Command"}
           </div>
           <div className="text-xs sm:text-sm font-bold text-white">
             {approvedPortfolioCases.length} Approved Stores (₹
             {totalMonthlySavingsSecured.toLocaleString("en-IN")}/mo saved) •{" "}
             <span className="text-emerald-400">
-              {bills.length} Billed (₹{totalAllBilled.toLocaleString("en-IN")} incl. GST)
+              {bills.length} {isVendor ? "Payouts" : "Billed"} (₹{totalAllBilled.toLocaleString("en-IN")}{isVendor ? " 3× basis" : " incl. GST"})
             </span>{" "}
             •{" "}
             <span className="text-[#FFAC80]">
-              {approvedStoresWithoutInvoice.length} Unbilled Ready
+              {approvedStoresWithoutInvoice.length} {isVendor ? "Pending Payout" : "Unbilled Ready"}
             </span>
           </div>
         </div>
@@ -416,7 +420,7 @@ export function AccountsBillsView({
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
         <MiniRingKpiCard
           metric={String(bills.length)}
-          title="Invoices"
+          title={isVendor ? "Payout Statements" : "Invoices"}
           subtitle={`${paidBills.length} Paid`}
           ringValue={`${paidBills.length}/${bills.length}`}
           ringPercent={
@@ -434,9 +438,9 @@ export function AccountsBillsView({
 
         <MiniRingKpiCard
           metric={`₹${totalAllBilled.toLocaleString("en-IN")}`}
-          title="Total Billed"
-          subtitle={`GST ₹${totalGst.toLocaleString("en-IN")}`}
-          ringValue="18%"
+          title={isVendor ? "Total Vendor Payout (3×)" : "Total Billed"}
+          subtitle={isVendor ? "Basis: 3 × Monthly Saved" : `GST ₹${totalGst.toLocaleString("en-IN")}`}
+          ringValue={isVendor ? "3×" : "18%"}
           ringPercent={100}
           ringColor="#121214"
           ringTrackColor="#FFAC80"
@@ -448,8 +452,8 @@ export function AccountsBillsView({
 
         <MiniRingKpiCard
           metric={String(approvedStoresWithoutInvoice.length)}
-          title="Unbilled"
-          subtitle={`₹${potentialMonthlySavings.toLocaleString("en-IN")}/mo`}
+          title={isVendor ? "Pending Payout" : "Unbilled"}
+          subtitle={isVendor ? `₹${(potentialMonthlySavings * 3).toLocaleString("en-IN")} (3×)` : `₹${potentialMonthlySavings.toLocaleString("en-IN")}/mo`}
           ringValue={String(approvedStoresWithoutInvoice.length)}
           ringPercent={
             approvedPortfolioCases.length > 0
@@ -463,15 +467,23 @@ export function AccountsBillsView({
           ringColor="#FF5800"
           ringTrackColor="#FFAC80"
           legends={[
-            { label: `READY TO INVOICE (${approvedStoresWithoutInvoice.length})`, color: "#FF5800" },
-            { label: `INVOICED (${bills.length})`, color: "#FFAC80" },
+            { label: `READY (${approvedStoresWithoutInvoice.length})`, color: "#FF5800" },
+            { label: `STATEMENTED (${bills.length})`, color: "#FFAC80" },
           ]}
         />
 
         <SignalActionKpiCard
-          eyebrow="Total monthly rent savings unlocked across approved commercial stores."
-          amount={`₹${totalMonthlySavingsSecured.toLocaleString("en-IN")}`}
-          unit="/mo saved"
+          eyebrow={
+            isVendor
+              ? `Vendor Charge Formula: Monthly Rent Saved × 3 Months (₹${totalMonthlySavingsSecured.toLocaleString("en-IN")}/mo)`
+              : "Total monthly rent savings unlocked across approved commercial stores."
+          }
+          amount={
+            isVendor
+              ? `₹${(totalMonthlySavingsSecured * 3).toLocaleString("en-IN")}`
+              : `₹${totalMonthlySavingsSecured.toLocaleString("en-IN")}`
+          }
+          unit={isVendor ? "3× vendor payout" : "/mo saved"}
           ctaLabel={`${approvedPortfolioCases.length} Approved`}
           onClick={() => {
             if (!readOnly && approvedStoresWithoutInvoice[0]) {
@@ -661,7 +673,7 @@ export function AccountsBillsView({
           className="rounded-xl bg-[#121214] hover:bg-black text-white px-3.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5"
         >
           <Download className="w-3.5 h-3.5 text-[#FFAC80]" />
-          Export Billing Workbook (.xlsx)
+          {isVendor ? "Export Payouts (.xlsx)" : "Export Billing Workbook (.xlsx)"}
         </button>
       </div>
 
@@ -693,13 +705,32 @@ export function AccountsBillsView({
             const siteQtyLabel = b.isConsolidated
               ? `${b.consolidatedCaseIds?.length || 1} sites`
               : "1 site";
+            const vendorPayoutAmt =
+              b.vendorFeeAmount && b.vendorFeeAmount > 0
+                ? b.vendorFeeAmount
+                : Math.round(b.monthlySavings * (b.vendorFeeMonths ?? 3));
             const invoiceRows: {
               title: string;
               bullet: string;
               qty: string;
               rate: string;
               total: string;
-            }[] = [
+            }[] = isVendor
+              ? [
+                  {
+                    title:
+                      b.serviceEventType === "LEASE_RENEWAL"
+                        ? `Vendor Lease Renewal Payout (${b.propertyCode})`
+                        : `Vendor Rent Negotiation Payout (${b.propertyCode})`,
+                    bullet: matchedCase
+                      ? `Rent reduced ₹${matchedCase.currentRent.toLocaleString("en-IN")} → ₹${(matchedCase.agreedRent ?? matchedCase.targetRent).toLocaleString("en-IN")} (${remMos}m Lease-Left Save: ₹${leaseLeftSave.toLocaleString("en-IN")}) • Eff: ${revFromText}`
+                      : `Monthly rent saving ₹${b.monthlySavings.toLocaleString("en-IN")}/mo settled • Eff: ${revFromText}`,
+                    qty: `${b.vendorFeeMonths ?? 3} months`,
+                    rate: `₹${b.monthlySavings.toLocaleString("en-IN")}/mo`,
+                    total: `₹${vendorPayoutAmt.toLocaleString("en-IN")}`,
+                  },
+                ]
+              : [
                 {
                   title:
                     b.serviceEventType === "LEASE_RENEWAL"
@@ -729,7 +760,7 @@ export function AccountsBillsView({
                   total: `₹${legalAmt.toLocaleString("en-IN")}`,
                 },
               ];
-            if ((b.otherCharges || 0) > 0) {
+            if (!isVendor && (b.otherCharges || 0) > 0) {
               invoiceRows.push({
                 title: "Other Approved Charges",
                 bullet: "Additional approved stamp duty / documentation charges",
@@ -738,7 +769,7 @@ export function AccountsBillsView({
                 total: `₹${(b.otherCharges || 0).toLocaleString("en-IN")}`,
               });
             }
-            if ((b.discountAmount || 0) > 0) {
+            if (!isVendor && (b.discountAmount || 0) > 0) {
               invoiceRows.push({
                 title: "Commercial Discount / Adjustment",
                 bullet: "Agreed fee concession deducted from taxable subtotal",
@@ -754,13 +785,15 @@ export function AccountsBillsView({
               (b.otherCharges || 0) -
               (b.discountAmount || 0)
             );
-            invoiceRows.push({
-              title: `GST @ ${b.gstPercent}%`,
-              bullet: `CGST ${b.gstPercent / 2}% + SGST ${b.gstPercent / 2}% on taxable value ₹${taxableBase.toLocaleString("en-IN")}`,
-              qty: `${b.gstPercent}%`,
-              rate: `₹${taxableBase.toLocaleString("en-IN")}`,
-              total: `₹${b.gstAmount.toLocaleString("en-IN")}`,
-            });
+            if (!isVendor) {
+              invoiceRows.push({
+                title: `GST @ ${b.gstPercent}%`,
+                bullet: `CGST ${b.gstPercent / 2}% + SGST ${b.gstPercent / 2}% on taxable value ₹${taxableBase.toLocaleString("en-IN")}`,
+                qty: `${b.gstPercent}%`,
+                rate: `₹${taxableBase.toLocaleString("en-IN")}`,
+                total: `₹${b.gstAmount.toLocaleString("en-IN")}`,
+              });
+            }
             return (
               <div
                 key={b.id}
@@ -822,7 +855,9 @@ export function AccountsBillsView({
                       )}
                       <span>
                         Basis:{" "}
-                        {b.rateType === "SIX_MONTH_SAVINGS_FEE"
+                        {isVendor || b.rateType === "THREE_MONTH_SAVINGS_FEE"
+                          ? `Monthly Rent Saved × ${b.vendorFeeMonths ?? 3} Mos`
+                          : b.rateType === "SIX_MONTH_SAVINGS_FEE"
                           ? `Total Saving × 6 Mos (${b.rateValue}%)`
                           : b.rateType === "ONE_MONTH_RENEWAL_FEE"
                             ? `1-Mo Lease Renewal Fee (${b.rateValue}%)`
@@ -833,6 +868,12 @@ export function AccountsBillsView({
                                 : "Monthly"
                               } Savings)`}
                       </span>
+                      {isAdminOrAccounts && (
+                        <span className="rounded-lg bg-[#121214] text-[#FFAC80] px-2 py-0.5 text-[10.5px] font-bold">
+                          Vendor Payout (3m): ₹{vendorPayoutAmt.toLocaleString("en-IN")} • Net: ₹
+                          {(b.commissionAmount - vendorPayoutAmt).toLocaleString("en-IN")}
+                        </span>
+                      )}
                       <span>
                         Revised From:{" "}
                         <strong className="text-[#18181B]">
@@ -866,7 +907,7 @@ export function AccountsBillsView({
                           </span>
                         );
                       })()}
-                      <span>GST: {b.gstPercent}%</span>
+                      {!isVendor && <span>GST: {b.gstPercent}%</span>}
                       <span className="inline-flex items-center gap-1 text-gray-500">
                         <Clock className="w-3.5 h-3.5" />
                         {formatDateIN(b.submittedAt)}
@@ -893,11 +934,17 @@ export function AccountsBillsView({
                   <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-t border-[#E5E7EB] lg:border-t-0 pt-3 lg:pt-0">
                     <div className="rounded-xl bg-[#FAFAFB] px-4 py-2.5 text-left sm:text-right border border-[#E5E7EB]">
                       <div className="text-[11px] text-[#52525B]">
-                        Fee ₹{b.commissionAmount.toLocaleString("en-IN")} + Legal ₹
-                        {(b.legalCharges ?? b.conveyanceFee).toLocaleString("en-IN")}
-                        {(b.otherCharges || 0) > 0 ? ` + Other ₹${b.otherCharges?.toLocaleString("en-IN")}` : ""}
-                        {(b.discountAmount || 0) > 0 ? ` - Disc ₹${b.discountAmount?.toLocaleString("en-IN")}` : ""}
-                        {" "} + GST ₹{b.gstAmount.toLocaleString("en-IN")}
+                        {isVendor
+                          ? `Monthly Saved ₹${b.monthlySavings.toLocaleString("en-IN")} × ${b.vendorFeeMonths ?? 3} Months`
+                          : (
+                            <>
+                              Fee ₹{b.commissionAmount.toLocaleString("en-IN")} + Legal ₹
+                              {(b.legalCharges ?? b.conveyanceFee).toLocaleString("en-IN")}
+                              {(b.otherCharges || 0) > 0 ? ` + Other ₹${b.otherCharges?.toLocaleString("en-IN")}` : ""}
+                              {(b.discountAmount || 0) > 0 ? ` - Disc ₹${b.discountAmount?.toLocaleString("en-IN")}` : ""}
+                              {" "} + GST ₹{b.gstAmount.toLocaleString("en-IN")}
+                            </>
+                          )}
                       </div>
                       <div className="text-xl font-extrabold text-[#18181B] tabular-nums flex items-center sm:justify-end gap-0.5">
                         <IndianRupee className="w-4 h-4 text-[#F15A24]" />
@@ -913,7 +960,7 @@ export function AccountsBillsView({
                         className="rounded-xl px-3 py-2 text-xs font-bold bg-[#F3F4F6] border border-[#E5E7EB] hover:border-[#18181B] text-[#18181B] inline-flex items-center gap-1.5"
                       >
                         <FileText className="w-3.5 h-3.5 text-[#F15A24]" />
-                        Invoice PDF
+                        {isVendor ? "Payout PDF" : "Invoice PDF"}
                       </a>
                       {!readOnly && b.status !== "PAID" && b.status !== "CANCELLED" && (
                         <>

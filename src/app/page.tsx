@@ -780,7 +780,7 @@ export default function HomePage() {
             >
               <span className="inline-flex items-center gap-3">
                 <ReceiptIndianRupee className="w-4 h-4" />
-                My Invoices
+                Vendor Payout (3×)
               </span>
               <span className="rounded-full font-mono text-[10px] px-2 py-0.5 bg-[#FFF3EE] text-[#F15A24] font-bold">
                 {data?.bills.length ?? 0}
@@ -806,7 +806,7 @@ export default function HomePage() {
         <div className="rounded-xl bg-[#121214] p-3.5 text-white">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
             {user.role === "VENDOR"
-              ? "My Invoices"
+              ? "Vendor Payout (3×)"
               : user.role === "ACCOUNTS"
               ? "Total Invoiced"
               : "Monthly Savings"}

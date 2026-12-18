@@ -48,6 +48,7 @@ export type CallOutcome = "ATTENDED" | "NOT_ATTENDED";
 
 export type InvoiceRateType =
   | "SIX_MONTH_SAVINGS_FEE"
+  | "THREE_MONTH_SAVINGS_FEE"
   | "ONE_MONTH_RENEWAL_FEE"
   | "ANNUAL_SAVINGS_PCT"
   | "MONTHLY_SAVINGS_PCT"
@@ -159,6 +160,8 @@ export interface AutoBill {
   rateType: InvoiceRateType;
   rateValue: number;
   commissionAmount: number;
+  vendorFeeMonths?: number;
+  vendorFeeAmount?: number;
   conveyanceFee: number;
   legalCharges: number;
   otherCharges: number;
@@ -291,6 +294,7 @@ export interface AppSettingsData {
   id: string;
   defaultLegalCharges: number;
   defaultServiceMonths: number;
+  defaultVendorFeeMonths?: number;
   defaultLeaseDurationMonths: number;
   defaultGstPercent: number;
   optionalRenewalOneMonthFee: boolean;

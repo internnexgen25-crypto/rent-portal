@@ -12,7 +12,7 @@ import {
   Plus,
   XCircle,
 } from "lucide-react";
-import { NegotiationCase } from "@/types/portal";
+import { NegotiationCase, UserRole } from "@/types/portal";
 import { extractLeaseDatesFromNotes } from "@/lib/leaseClassifier";
 import {
   CaseSlaStatus,
@@ -832,11 +832,14 @@ export function ZomatoSiteTracker({
   siteCase: c,
   onReviewAgreement,
   compact = false,
+  role,
 }: {
   siteCase: NegotiationCase;
   onReviewAgreement?: (c: NegotiationCase) => void;
   compact?: boolean;
+  role?: UserRole;
 }) {
+  const isVendorView = role === "VENDOR";
   const isRejected = c.stage === "REJECTED";
   const isApproved = c.stage === "APPROVED";
   const isExec =
@@ -864,7 +867,9 @@ export function ZomatoSiteTracker({
   const remTotalSaving = isApproved
     ? c.savings?.remainingLeaseSavings ?? monthlySaving * remMonths
     : c.savings?.projectedRemainingLeaseSavings ?? monthlySaving * remMonths;
-  const estBill = monthlySaving * 6 + (isApproved ? 1800 : 0);
+  const estBill = isVendorView
+    ? monthlySaving * 3
+    : monthlySaving * 6 + (isApproved ? 1800 : 0);
 
   return (
     <div
@@ -902,7 +907,9 @@ export function ZomatoSiteTracker({
           )}
           {isApproved && (
             <span className="font-bold text-emerald-700 tabular-nums">
-              Billing Basis: ₹{estBill.toLocaleString("en-IN")} (6m + ₹1,800)
+              {isVendorView
+                ? `Vendor Payout: ₹${estBill.toLocaleString("en-IN")} (3m saved rent)`
+                : `Billing Basis: ₹${estBill.toLocaleString("en-IN")} (6m + ₹1,800)`}
             </span>
           )}
         </div>
@@ -964,9 +971,9 @@ export function ZomatoSiteTracker({
                   ? "Action Needed"
                   : "After Approval"
                 : c.billId
-                ? "Invoice Issued"
+                ? isVendorView ? "Payout Ready" : "Invoice Issued"
                 : isExec && isApproved
-                ? "Ready (6×m)"
+                ? isVendorView ? "Ready (3×m)" : "Ready (6×m)"
                 : "After Agreement";
 
             return (

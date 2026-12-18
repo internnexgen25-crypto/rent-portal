@@ -68,6 +68,7 @@ const CURRENCY_COLS = new Set([
   "Lease-Left Existing Rent",
   "Lease-Left Revised Rent",
   "6-Mo Saving Fee",
+  "3-Mo Vendor Payout",
   "Legal & Doc Charges",
   "GST Amount",
   "Total Invoice",
@@ -184,6 +185,7 @@ export async function buildPortfolioExcelBytes(params: {
   } = params;
   const XLSX = await import("xlsx");
   const isClient = role === "CLIENT";
+  const isVendor = role === "VENDOR";
   const billByCaseId = new Map(bills.map((b) => [b.caseId, b]));
   const generatedStr = fmtDmy(new Date().toISOString());
 
@@ -240,8 +242,10 @@ export async function buildPortfolioExcelBytes(params: {
     { section: "Projected", metric: "Projected Monthly Savings", val: sumProjMo, isInr: true, note: "Under discussion targets" },
     { section: "Projected", metric: "Projected Lease-Left Savings", val: sumRemainingProj, isInr: true, note: "Projected × Remaining Lease Months" },
     { section: "Realized", metric: "Realized Savings To Date", val: sumRealized, isInr: true, note: "Effective-date prorated" },
-    { section: "Billing", metric: "6-Month Settlement Basis (×6)", val: sumActualMo * 6, isInr: true, note: "Service fee formula" },
-    { section: "Billing", metric: "Total Billed Amount (incl. GST)", val: sumBilledTotal, isInr: true, note: `${bills.length} invoice(s)` },
+    isVendor
+      ? { section: "Billing", metric: "3-Month Vendor Payout (×3)", val: sumActualMo * 3, isInr: true, note: "Vendor fee formula (×3)" }
+      : { section: "Billing", metric: "6-Month Settlement Basis (×6)", val: sumActualMo * 6, isInr: true, note: "Service fee formula" },
+    { section: "Billing", metric: isVendor ? "Total Vendor Payout" : "Total Billed Amount (incl. GST)", val: sumBilledTotal, isInr: true, note: `${bills.length} statement(s)` },
     { section: "Billing", metric: "Collected / Paid Amount", val: sumPaidTotal, isInr: true, note: "Payments received" },
     { section: "Billing", metric: "Outstanding Balance", val: Math.max(0, sumBilledTotal - sumPaidTotal), isInr: true, note: "Balance due" },
   ];
@@ -539,25 +543,42 @@ export async function buildPortfolioExcelBytes(params: {
   appendBrandedSheet("Agreements and Addendums", "LEGAL AGREEMENTS & ADDENDUMS STATUS", agRows);
 
   // Sheet 9: Billing Summary
-  const billingRows = bills.map((b) => ({
-    "Invoice No": b.billNumber,
-    "Site ID(s)": b.propertyCode,
-    Client: b.clientName,
-    Status: BILLING_STATUS_LABELS[b.status] || b.status,
-    "Invoice Date": fmtDmy(b.submittedAt),
-    "Due Date": fmtDmy(b.dueDate),
-    "Revised Rent From": b.revisedRentFrom || "—",
-    "6-Mo Saving Fee": b.commissionAmount,
-    "Legal & Doc Charges": b.legalCharges ?? b.conveyanceFee,
-    "GST Amount": b.gstAmount,
-    "Total Invoice": b.totalBillAmount,
-    "Paid Amount": b.paidAmount ?? 0,
-    "Outstanding Balance": Math.max(0, b.totalBillAmount - (b.paidAmount ?? 0)),
-  }));
-  appendBrandedSheet("Billing Summary", "SERVICE FEE (×6 MOS) & TAX INVOICE LEDGER", billingRows);
+  const billingRows = isVendor
+    ? bills.map((b) => ({
+        "Statement Ref": b.billNumber,
+        "Site ID": b.propertyCode,
+        Status: BILLING_STATUS_LABELS[b.status] || b.status,
+        Date: fmtDmy(b.submittedAt),
+        "Revised Rent From": b.revisedRentFrom || "—",
+        "3-Mo Vendor Payout": b.vendorFeeAmount ?? b.commissionAmount,
+        "Paid Amount": b.paidAmount ?? 0,
+        "Outstanding Balance": Math.max(0, b.totalBillAmount - (b.paidAmount ?? 0)),
+      }))
+    : bills.map((b) => ({
+        "Invoice No": b.billNumber,
+        "Site ID(s)": b.propertyCode,
+        Client: b.clientName,
+        Status: BILLING_STATUS_LABELS[b.status] || b.status,
+        "Invoice Date": fmtDmy(b.submittedAt),
+        "Due Date": fmtDmy(b.dueDate),
+        "Revised Rent From": b.revisedRentFrom || "—",
+        "6-Mo Saving Fee": b.commissionAmount,
+        "Legal & Doc Charges": b.legalCharges ?? b.conveyanceFee,
+        "GST Amount": b.gstAmount,
+        "Total Invoice": b.totalBillAmount,
+        "Paid Amount": b.paidAmount ?? 0,
+        "Outstanding Balance": Math.max(0, b.totalBillAmount - (b.paidAmount ?? 0)),
+      }));
+  appendBrandedSheet(
+    "Billing Summary",
+    isVendor
+      ? "VENDOR PAYOUT LEDGER (MONTHLY RENT SAVED × 3 MONTHS)"
+      : "SERVICE FEE (×6 MOS) & TAX INVOICE LEDGER",
+    billingRows
+  );
 
   // Sheet 10: Vendor Performance (ADMIN ONLY!)
-  if (!isClient) {
+  if (!isClient && !isVendor) {
     const vendorRows = vendors.map((v) => {
       const assigned = cases.filter((c) => c.assignedVendorId === v.id);
       const completed = assigned.filter((c) => c.stage === "APPROVED");

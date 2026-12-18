@@ -28,6 +28,7 @@ const PatchBillSchema = z.object({
   rateType: z
     .enum([
       "SIX_MONTH_SAVINGS_FEE",
+      "THREE_MONTH_SAVINGS_FEE",
       "ONE_MONTH_RENEWAL_FEE",
       "ANNUAL_SAVINGS_PCT",
       "MONTHLY_SAVINGS_PCT",
@@ -94,6 +95,7 @@ export async function PATCH(
   const now = new Date();
   const rateType = (body.rateType ?? bill.rateType) as
     | "SIX_MONTH_SAVINGS_FEE"
+    | "THREE_MONTH_SAVINGS_FEE"
     | "ONE_MONTH_RENEWAL_FEE"
     | "ANNUAL_SAVINGS_PCT"
     | "MONTHLY_SAVINGS_PCT"
@@ -216,6 +218,10 @@ export async function PATCH(
   });
 
   if (body.status === "APPROVED" || body.status === "PAID" || nextStatus === "PAID") {
+    const vFee =
+      updated.vendorFeeAmount && updated.vendorFeeAmount > 0
+        ? updated.vendorFeeAmount
+        : Math.round(updated.monthlySavings * (updated.vendorFeeMonths || 3));
     await notifyInvoiceEvent({
       billNumber: updated.billNumber,
       caseId: updated.caseId,
@@ -224,6 +230,7 @@ export async function PATCH(
       vendorId: updated.vendorId,
       negotiatorName: updated.negotiatorName,
       totalBillAmount: updated.totalBillAmount,
+      vendorFeeAmount: vFee,
       status: updated.status,
       eventType: nextStatus === "PAID" ? "INVOICE_PAID" : "INVOICE_APPROVED",
     });

@@ -849,7 +849,7 @@ export function FieldNegotiatorView({
             />
 
             <SignalActionKpiCard
-              eyebrow="Monthly Savings Unlocked"
+              eyebrow={`Vendor Payout (3 Mos): ₹${(metrics.monthlySaved * 3).toLocaleString("en-IN")}`}
               amount={`₹${metrics.monthlySaved.toLocaleString("en-IN")}`}
               unit="/mo saved"
               ctaLabel="Open Store Queue →"
@@ -1353,7 +1353,7 @@ export function FieldNegotiatorView({
                           onClick={onGoToBills}
                           className="text-[11px] font-bold text-white hover:text-[#F15A24]"
                         >
-                          View Invoice
+                          View Payout (3×)
                         </button>
                       )}
                     </div>
