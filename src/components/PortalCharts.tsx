@@ -643,8 +643,8 @@ export function StageDonutChart({
         )}
       </div>
 
-      <div className="flex-1 flex flex-col sm:flex-row items-center justify-between gap-4 min-w-0">
-        <div className="relative w-32 h-32 sm:w-36 sm:h-36 shrink-0 flex items-center justify-center animate-donut-pop">
+      <div className="flex-1 flex flex-col sm:flex-row items-center justify-between gap-3.5 min-w-0">
+        <div className="relative w-28 h-28 sm:w-32 sm:h-32 shrink-0 flex items-center justify-center animate-donut-pop">
           <svg
             viewBox="0 0 140 140"
             className="w-full h-full -rotate-90"

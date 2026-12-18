@@ -1068,6 +1068,15 @@ export function ClientPortalView({
             <FileText className="w-3.5 h-3.5 text-[#FF5800]" />
             Summary PDF
           </button>
+          <a
+            href="/Rental_Portal_Client_User_Manual.pdf"
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-xl bg-white hover:border-[#FF5800] border border-[#E5E7EB] text-[#121214] px-3 py-2 text-[11px] font-bold inline-flex items-center gap-1.5 transition"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#FF5800]" />
+            User Manual
+          </a>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#424242] bg-white border border-[#E5E7EB] rounded-xl px-3 py-2">
             <ShieldCheck className="w-3.5 h-3.5 text-[#FF5800]" />
             <span>{user.email}</span>
@@ -1367,7 +1376,7 @@ export function ClientPortalView({
                     centerLabel="Actual Saving"
                     segments={[
                       {
-                        label: "Actual Negotiated",
+                        label: "Actual",
                         value: Math.max(0, metrics.actualRemainingLeaseSaving),
                         displayValue: `₹${metrics.actualRemainingLeaseSaving.toLocaleString("en-IN")}`,
                         color: "#FF5800",
@@ -1377,7 +1386,7 @@ export function ClientPortalView({
                         },
                       },
                       {
-                        label: "Projected (Discussion)",
+                        label: "Projected",
                         value: Math.max(0, metrics.projectedRemainingLeaseSaving),
                         displayValue: `₹${metrics.projectedRemainingLeaseSaving.toLocaleString("en-IN")}`,
                         color: "#FFAC80",
@@ -1387,7 +1396,7 @@ export function ClientPortalView({
                         },
                       },
                       {
-                        label: "Total Invoiced",
+                        label: "Invoiced",
                         value: Math.max(0, metrics.totalBillingAmount),
                         displayValue: `₹${metrics.totalBillingAmount.toLocaleString("en-IN")}`,
                         color: "#121214",
