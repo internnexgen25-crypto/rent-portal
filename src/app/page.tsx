@@ -938,6 +938,17 @@ export default function HomePage() {
                 {mobileFramePreview ? "Phone ON" : "Phone"}
               </button>
             )}
+            {user.role === "ADMIN" && (
+              <a
+                href="/Rental_Portal_Product_Overview.pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-[#E5E7EB] hover:border-[#FF5800] text-[#121214] transition"
+              >
+                <FileText className="w-3.5 h-3.5 text-[#FF5800]" />
+                Product Overview
+              </a>
+            )}
             {user.role === "VENDOR" && (
               <a
                 href="/Rental_Portal_Vendor_User_Manual.pdf"
