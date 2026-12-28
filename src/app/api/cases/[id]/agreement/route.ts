@@ -33,6 +33,7 @@ const AgreementSchema = z.object({
   agreementSpecialClauses: z.string().trim().optional(),
   escalationClause: z.string().trim().optional(),
   agreementBody: z.string().trim().min(20).optional(),
+  agreementMeta: z.record(z.unknown()).optional(),
   nextStatus: z
     .enum([
       "DRAFT_PENDING",
@@ -244,6 +245,35 @@ export async function POST(
   }
 
   const mappedExisting = mapCaseRecord(found);
+  const incomingMeta =
+    body.agreementMeta && typeof body.agreementMeta === "object"
+      ? (body.agreementMeta as Record<string, unknown>)
+      : undefined;
+  const mergedMetaInput = {
+    ...(mappedExisting.agreementMeta || {}),
+    ...(incomingMeta || {}),
+  };
+  // Preserve client KYC/Company fields when Vendor updates landlord/commercial fields
+  if (user.role === "VENDOR" && mappedExisting.agreementMeta) {
+    mergedMetaInput.companyName = mappedExisting.agreementMeta.companyName;
+    mergedMetaInput.companyGstin = mappedExisting.agreementMeta.companyGstin;
+    mergedMetaInput.companyPan = mappedExisting.agreementMeta.companyPan;
+    mergedMetaInput.companyRegisteredAddress =
+      mappedExisting.agreementMeta.companyRegisteredAddress;
+    mergedMetaInput.authorizedSignatoryName =
+      mappedExisting.agreementMeta.authorizedSignatoryName;
+    mergedMetaInput.authorizedSignatoryAadhaar =
+      mappedExisting.agreementMeta.authorizedSignatoryAadhaar;
+    mergedMetaInput.authorizedSignatoryPan =
+      mappedExisting.agreementMeta.authorizedSignatoryPan;
+    mergedMetaInput.authorizedSignatoryRelation =
+      mappedExisting.agreementMeta.authorizedSignatoryRelation;
+    mergedMetaInput.authorizedSignatoryAddress =
+      mappedExisting.agreementMeta.authorizedSignatoryAddress;
+    mergedMetaInput.boardResolutionDate =
+      mappedExisting.agreementMeta.boardResolutionDate;
+  }
+
   const fallbackTemplate = buildLegalAgreementDraft(mappedExisting, {
     agreementType: body.agreementType,
     effectiveDate: body.agreementEffectiveDate,
@@ -252,8 +282,11 @@ export async function POST(
     lockInMonths: body.agreementLockInMonths,
     securityDepositNote: body.agreementSecurityDepositNote,
     specialClauses: body.agreementSpecialClauses,
+    agreementMeta: mergedMetaInput as unknown as import("@/types/portal").AgreementStructuredData,
     maskClientIdentity: false,
   });
+  const finalMeta = fallbackTemplate.agreementMeta;
+  const finalMetaJson = JSON.stringify(finalMeta);
 
   const maskedPlaceholders = [
     "Authorized Commercial Lessee / Licensee (Corporate Signatory Verified)",
@@ -328,14 +361,19 @@ export async function POST(
         docStatus: nextAgreementStatus,
         title: body.agreementTitle || fallbackTemplate.agreementTitle,
         effectiveDate,
-        expiryDate: found.leaseEndDate || "",
+        expiryDate: finalMeta.expiryDate || found.leaseEndDate || "",
         currentRent: found.currentRent,
         proposedRent: found.proposedRent ?? null,
-        revisedRent,
+        revisedRent: finalMeta.negotiatedMonthlyRent ?? revisedRent,
         securityDepositNote: fallbackTemplate.agreementSecurityDepositNote,
-        escalationClause: body.escalationClause || found.escalationRule || "",
+        escalationClause:
+          body.escalationClause ||
+          (typeof finalMeta.escalationPercent === "number"
+            ? `${finalMeta.escalationPercent}% annual escalation`
+            : found.escalationRule || ""),
         specialClauses: body.agreementSpecialClauses || "",
         bodyText: finalizedBody,
+        agreementMetaJson: finalMetaJson,
         createdBy: user.name,
         createdByRole: user.role,
         ...(nextAgreementStatus === "EXECUTED" ? { executedAt: now } : {}),
@@ -417,6 +455,17 @@ export async function POST(
         agreementGstMode: fallbackTemplate.agreementGstMode,
         agreementSpecialClauses: body.agreementSpecialClauses ?? "",
         agreementBody: finalizedBody,
+        agreementMetaJson: finalMetaJson,
+        ...(finalMeta.landlordName ? { landlordName: finalMeta.landlordName } : {}),
+        ...(finalMeta.landlordPan ? { landlordPan: finalMeta.landlordPan } : {}),
+        ...(finalMeta.landlordGstin ? { landlordGstin: finalMeta.landlordGstin } : {}),
+        ...(typeof finalMeta.securityDeposit === "number" && finalMeta.securityDeposit > 0
+          ? { securityDeposit: finalMeta.securityDeposit }
+          : {}),
+        ...(typeof finalMeta.negotiatedMonthlyRent === "number" && finalMeta.negotiatedMonthlyRent > 0
+          ? { agreedRent: finalMeta.negotiatedMonthlyRent }
+          : {}),
+        ...(finalMeta.expiryDate ? { leaseEndDate: finalMeta.expiryDate } : {}),
         currentAgreementVersion: nextVersionNumber,
         ...(user.role === "VENDOR"
           ? { agreementDraftedBy: user.name, agreementDraftedAt: now }

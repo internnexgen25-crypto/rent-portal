@@ -95,6 +95,7 @@ model NegotiationCase {
   agreementGstMode    String   @default("FCM") // FCM | RCM
   agreementSpecialClauses String @default("")
   agreementBody       String   @default("")
+  agreementMetaJson   String   @default("{}")
   agreementDraftedBy  String   @default("")
   agreementDraftedAt  DateTime?
   agreementApprovedBy String   @default("")
@@ -298,6 +299,7 @@ model AgreementVersion {
   escalationClause    String    @default("")
   specialClauses      String    @default("")
   bodyText            String
+  agreementMetaJson   String    @default("{}")
   clientRemarks       String    @default("")
   createdBy           String
   createdByRole       String

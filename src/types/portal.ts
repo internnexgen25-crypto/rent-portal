@@ -223,6 +223,77 @@ export interface SiteDocumentItem {
   createdAt: string;
 }
 
+export interface AgreementYearRentRow {
+  yearIndex: number;
+  yearLabel: string;
+  period: string;
+  monthlyRent: number;
+  maintenance: string;
+  escalationPct: number;
+}
+
+export interface AgreementStructuredData {
+  executionDate?: string;
+  executionPlace?: string;
+  effectiveDate?: string;
+  expiryDate?: string;
+  previousAgreementDate?: string;
+  previousTermStart?: string;
+  previousTermEnd?: string;
+  // Licensor (Landlord / LL) Actual Details
+  landlordName?: string;
+  landlordAadhaar?: string;
+  landlordPan?: string;
+  landlordGstin?: string;
+  landlordAge?: string;
+  landlordRelation?: string;
+  landlordAddress?: string;
+  landlordPhotoBase64?: string;
+  titleRecital?: string;
+  // Licensee (Company & Authorized Signatory) Actual Details
+  companyName?: string;
+  companyActYear?: string;
+  companyGstin?: string;
+  companyPan?: string;
+  companyRegisteredAddress?: string;
+  authorizedSignatoryName?: string;
+  authorizedSignatoryAadhaar?: string;
+  authorizedSignatoryPan?: string;
+  authorizedSignatoryRelation?: string;
+  authorizedSignatoryAddress?: string;
+  authorizedSignatoryPhotoBase64?: string;
+  boardResolutionDate?: string;
+  // Premises & Schedule I
+  premisesAddress?: string;
+  premisesFloor?: string;
+  premisesAreaSqYards?: string;
+  carpetAreaSqFt?: number;
+  businessPurpose?: string;
+  jurisdictionCity?: string;
+  propertyBoundaries?: string;
+  // Negotiated Commercials & Stamp Duty
+  negotiatedMonthlyRent?: number;
+  rentIncludesGst?: boolean;
+  escalationPercent?: number;
+  maintenancePerMonth?: string;
+  yearlyRents?: AgreementYearRentRow[];
+  securityDeposit?: number;
+  sdRefundNoticeDays?: number;
+  terminationNoticeMonths?: number;
+  stampDutyPercent?: string;
+  stampDutyOnDeposit?: string;
+  gstOnStampDutyPercent?: string;
+  stampDutyPaidInAgreement?: string;
+  actualStampDutyPaid?: string;
+  // Witnesses
+  witness1Name?: string;
+  witness1Parentage?: string;
+  witness1Address?: string;
+  witness2Name?: string;
+  witness2Parentage?: string;
+  witness2Address?: string;
+}
+
 export interface AgreementVersionItem {
   id: string;
   caseId: string;
@@ -239,6 +310,7 @@ export interface AgreementVersionItem {
   escalationClause: string;
   specialClauses: string;
   bodyText: string;
+  agreementMeta?: AgreementStructuredData;
   clientRemarks: string;
   createdBy: string;
   createdByRole: string;
@@ -372,6 +444,7 @@ export interface NegotiationCase {
   agreementGstMode?: "FCM" | "RCM";
   agreementSpecialClauses?: string;
   agreementBody?: string;
+  agreementMeta?: AgreementStructuredData;
   agreementDraftedBy?: string;
   agreementDraftedAt?: string;
   agreementApprovedBy?: string;

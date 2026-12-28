@@ -34,7 +34,12 @@ export async function GET(
     user.role !== "CLIENT" &&
     req.nextUrl.searchParams.get("header") === "portal";
 
-  const redacted = redactCaseForRole(mapCaseRecord(found), user.role);
+  const mapped = mapCaseRecord(found);
+  const redacted = redactCaseForRole(mapped, user.role);
+  if (user.role === "CLIENT" && mapped.clientAccount) {
+    // Client is downloading their own site's agreement PDF; preserve their own company GST & registered office.
+    redacted.clientAccount = mapped.clientAccount;
+  }
   const pdfBytes = await generateLegalAgreementPdf(redacted, {
     clientLetterheadSpace: !internalDraftHeader,
   });

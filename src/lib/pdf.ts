@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { AutoBill, NegotiationCase, UserRole } from "@/types/portal";
 import { DOCUMENT_STATUS_LABELS } from "@/lib/constants";
+import { generateExactLeaveAndLicensePdf } from "@/lib/legalAgreementPdf";
 
 const ORANGE = rgb(241 / 255, 90 / 255, 36 / 255); // Matte Orange #F15A24
 const INK = rgb(24 / 255, 24 / 255, 27 / 255); // #18181B
@@ -752,6 +753,22 @@ export async function generateLegalAgreementPdf(
   c: NegotiationCase,
   opts: { clientLetterheadSpace?: boolean } = {}
 ): Promise<Uint8Array> {
+  const resolvedType =
+    c.agreementType ||
+    (c.caseTrack === "LEASE_RENEWAL"
+      ? "LEASE_RENEWAL_AGREEMENT"
+      : "RENT_REDUCTION_ADDENDUM");
+
+  // Use the exact 16-page Times Roman Leave & License / Lease Renewal layout whenever
+  // the structured template data or Leave & License / Lease Renewal track is active!
+  if (
+    resolvedType === "LEAVE_AND_LICENSE_AGREEMENT" ||
+    resolvedType === "LEASE_RENEWAL_AGREEMENT" ||
+    Boolean(c.agreementMeta)
+  ) {
+    return generateExactLeaveAndLicensePdf(c);
+  }
+
   const clientLetterheadSpace = opts.clientLetterheadSpace !== false;
   const doc = await PDFDocument.create();
   let page = doc.addPage([595.28, 841.89]);
@@ -759,20 +776,10 @@ export async function generateLegalAgreementPdf(
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
   const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
 
-  const resolvedType =
-    c.agreementType ||
-    (c.caseTrack === "LEASE_RENEWAL"
-      ? "LEASE_RENEWAL_AGREEMENT"
-      : "RENT_REDUCTION_ADDENDUM");
-
   const docHeading =
-    resolvedType === "LEASE_RENEWAL_AGREEMENT"
-      ? "COMMERCIAL LEASE RENEWAL AGREEMENT & ADDENDUM"
-      : resolvedType === "LEAVE_AND_LICENSE_AGREEMENT"
-        ? "COMMERCIAL LEAVE & LICENSE AGREEMENT"
-        : resolvedType === "SUPPLEMENTAL_LEASE_AMENDMENT"
-          ? "SUPPLEMENTAL LEASE & RENT AMENDMENT DEED"
-          : "COMMERCIAL RENT REDUCTION ADDENDUM DEED";
+    resolvedType === "SUPPLEMENTAL_LEASE_AMENDMENT"
+      ? "SUPPLEMENTAL LEASE & RENT AMENDMENT DEED"
+      : "COMMERCIAL RENT REDUCTION ADDENDUM DEED";
 
   let y: number;
 
@@ -930,24 +937,20 @@ export async function generateLegalAgreementPdf(
   );
   y -= 20;
 
-  const isLicense = resolvedType === "LEAVE_AND_LICENSE_AGREEMENT";
-  page.drawText(isLicense ? "FOR LICENSOR (LANDLORD):" : "FOR LESSOR (LANDLORD):", {
+  page.drawText("FOR LESSOR (LANDLORD):", {
     x: 46,
     y,
     size: 9,
     font: fontBold,
     color: GRAPHITE,
   });
-  page.drawText(
-    isLicense ? "FOR LICENSEE (AUTHORIZED SIGNATORY):" : "FOR LESSEE (AUTHORIZED SIGNATORY):",
-    {
-      x: 312,
-      y,
-      size: 9,
-      font: fontBold,
-      color: GRAPHITE,
-    }
-  );
+  page.drawText("FOR LESSEE (AUTHORIZED SIGNATORY):", {
+    x: 312,
+    y,
+    size: 9,
+    font: fontBold,
+    color: GRAPHITE,
+  });
   y -= 32;
   page.drawLine({
     start: { x: 46, y: y + 10 },

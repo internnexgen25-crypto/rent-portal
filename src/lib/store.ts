@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import {
   AgreementStatus,
+  AgreementStructuredData,
   AgreementType,
   AppSettingsData,
   AutoBill,
@@ -336,6 +337,16 @@ export function calculateInvoiceTotals(params: {
   };
 }
 
+function parseAgreementMeta(raw?: string | null): AgreementStructuredData | undefined {
+  if (!raw || raw.trim() === "" || raw.trim() === "{}") return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as AgreementStructuredData) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
   const leaseInfo = classifySiteLease({
     liveDate: row.liveDate,
@@ -470,6 +481,7 @@ export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
     agreementGstMode: (row.agreementGstMode as "FCM" | "RCM") || "FCM",
     agreementSpecialClauses: row.agreementSpecialClauses || undefined,
     agreementBody: row.agreementBody || undefined,
+    agreementMeta: parseAgreementMeta((row as { agreementMetaJson?: string }).agreementMetaJson),
     agreementDraftedBy: row.agreementDraftedBy || undefined,
     agreementDraftedAt: row.agreementDraftedAt?.toISOString(),
     agreementApprovedBy: row.agreementApprovedBy || undefined,
@@ -545,6 +557,7 @@ export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
       escalationClause: av.escalationClause,
       specialClauses: av.specialClauses,
       bodyText: av.bodyText,
+      agreementMeta: parseAgreementMeta((av as { agreementMetaJson?: string }).agreementMetaJson),
       clientRemarks: av.clientRemarks,
       createdBy: av.createdBy,
       createdByRole: av.createdByRole,
@@ -652,11 +665,28 @@ export function redactCaseForRole(
       }
     }
     const vendorPayoutBasis = (c.savings?.monthlySavings ?? 0) * 3;
+    const redactedMeta = c.agreementMeta
+      ? {
+          ...c.agreementMeta,
+          companyName: undefined,
+          companyGstin: undefined,
+          companyPan: undefined,
+          companyRegisteredAddress: undefined,
+          authorizedSignatoryName: undefined,
+          authorizedSignatoryAadhaar: undefined,
+          authorizedSignatoryPan: undefined,
+          authorizedSignatoryRelation: undefined,
+          authorizedSignatoryAddress: undefined,
+          authorizedSignatoryPhotoBase64: undefined,
+          boardResolutionDate: undefined,
+        }
+      : undefined;
     return {
       ...c,
       clientUserId: undefined,
       clientAccount: undefined,
       agreementBody: cleanBody,
+      agreementMeta: redactedMeta,
       savings: c.savings
         ? {
             ...c.savings,

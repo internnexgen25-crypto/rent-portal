@@ -1,4 +1,10 @@
-import { AgreementType, CaseTrack, NegotiationCase } from "@/types/portal";
+import {
+  AgreementStructuredData,
+  AgreementType,
+  AgreementYearRentRow,
+  CaseTrack,
+  NegotiationCase,
+} from "@/types/portal";
 
 const RENEWAL_WINDOW_DAYS = 180; // 6 months notice/renewal horizon under Indian commercial leasing practice
 
@@ -118,6 +124,191 @@ export interface LegalTemplateOptions {
   securityDepositNote?: string;
   specialClauses?: string;
   maskClientIdentity?: boolean;
+  agreementMeta?: AgreementStructuredData;
+}
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+function ordinalSuffix(n: number): string {
+  const j = n % 10;
+  const k = n % 100;
+  if (j === 1 && k !== 11) return `${n}st`;
+  if (j === 2 && k !== 12) return `${n}nd`;
+  if (j === 3 && k !== 13) return `${n}rd`;
+  return `${n}th`;
+}
+
+export function formatLegalOrdinalDate(raw?: string | null): string {
+  if (!raw || !raw.trim()) return "";
+  const trimmed = raw.trim();
+  const d = parseIsoDate(trimmed);
+  if (!d) return trimmed;
+  return `${ordinalSuffix(d.getUTCDate())} ${MONTH_NAMES[d.getUTCMonth()]}, ${d.getUTCFullYear()}`;
+}
+
+export function computeAgreementExpiryDate(
+  startIso?: string | null,
+  months = 60
+): string {
+  const start = parseIsoDate(startIso);
+  if (!start) return "";
+  const end = new Date(start.getTime());
+  end.setUTCMonth(end.getUTCMonth() + Math.max(1, months));
+  end.setUTCDate(end.getUTCDate() - 1);
+  return toIsoDate(end);
+}
+
+export function parseEscalationPercent(rule?: string | null): number {
+  if (!rule) return 5;
+  if (/0%|flat|no\s*esc/i.test(rule)) return 0;
+  const m = rule.match(/(\d+(?:\.\d+)?)\s*%/);
+  return m ? Number(m[1]) : 5;
+}
+
+export function buildYearlyRentSchedule(params: {
+  baseRent: number;
+  months: number;
+  escalationPct: number;
+  effectiveDate: string;
+  maintenance?: string;
+}): AgreementYearRentRow[] {
+  const years = Math.max(1, Math.ceil((params.months || 12) / 12));
+  const startObj = parseIsoDate(params.effectiveDate);
+  const rows: AgreementYearRentRow[] = [];
+  let current = Math.max(0, Math.round(params.baseRent));
+
+  for (let i = 1; i <= years; i++) {
+    let period = `Year ${i}`;
+    if (startObj) {
+      const pStart = new Date(startObj.getTime());
+      pStart.setUTCFullYear(pStart.getUTCFullYear() + (i - 1));
+      const pEnd = new Date(pStart.getTime());
+      pEnd.setUTCFullYear(pEnd.getUTCFullYear() + 1);
+      pEnd.setUTCDate(pEnd.getUTCDate() - 1);
+      period = `${formatLegalOrdinalDate(toIsoDate(pStart))} to ${formatLegalOrdinalDate(toIsoDate(pEnd))}`;
+    }
+    rows.push({
+      yearIndex: i,
+      yearLabel: `${ordinalSuffix(i).toUpperCase()} YEAR`,
+      period,
+      monthlyRent: current,
+      maintenance: params.maintenance || "-",
+      escalationPct: i === 1 ? params.escalationPct : params.escalationPct,
+    });
+    if (params.escalationPct > 0) {
+      // Round cleanly to nearest 10 matching standard Indian corporate lease tables (e.g. 97,240)
+      current = Math.round((current * (1 + params.escalationPct / 100)) / 10) * 10;
+    }
+  }
+  return rows;
+}
+
+export function buildDefaultAgreementMeta(
+  c: NegotiationCase,
+  opts: LegalTemplateOptions = {}
+): AgreementStructuredData {
+  const saved = opts.agreementMeta || c.agreementMeta || {};
+  const agreed = saved.negotiatedMonthlyRent ?? c.agreedRent ?? c.targetRent;
+  const effDate =
+    opts.effectiveDate?.trim() ||
+    saved.effectiveDate?.trim() ||
+    c.agreementEffectiveDate?.trim() ||
+    c.revisedRentEffectiveDate?.trim() ||
+    new Date().toISOString().slice(0, 10);
+  const months =
+    opts.renewalMonths ?? c.agreementRenewalMonths ?? c.leaseTermMonths ?? 60;
+  const escPct =
+    saved.escalationPercent ?? parseEscalationPercent(c.escalationRule);
+  const expiryDate =
+    saved.expiryDate?.trim() || computeAgreementExpiryDate(effDate, months);
+  const yearlyRents =
+    saved.yearlyRents && saved.yearlyRents.length > 0
+      ? saved.yearlyRents
+      : buildYearlyRentSchedule({
+          baseRent: agreed,
+          months,
+          escalationPct: escPct,
+          effectiveDate: effDate,
+          maintenance: saved.maintenancePerMonth || "-",
+        });
+
+  const premisesParts = [c.propertyAddress, c.city, c.state, c.pincode].filter(Boolean);
+  const defaultPremisesAddr = premisesParts.join(", ");
+
+  const mask = Boolean(opts.maskClientIdentity);
+  const defaultCompanyName = mask
+    ? "Verified Corporate Licensee"
+    : c.clientAccount?.name || c.clientName || "DAVAINDIA HEALTH MART LIMITED";
+  const defaultCompanyReg = mask
+    ? "[Registered Office Protected]"
+    : c.clientAccount?.registeredAddress || "";
+
+  return {
+    executionDate:
+      saved.executionDate || new Date().toISOString().slice(0, 10),
+    executionPlace: saved.executionPlace || c.city || "",
+    effectiveDate: effDate,
+    expiryDate,
+    previousAgreementDate: saved.previousAgreementDate || c.liveDate || "",
+    previousTermStart: saved.previousTermStart || c.liveDate || "",
+    previousTermEnd: saved.previousTermEnd || c.leaseEndDate || "",
+    landlordName: saved.landlordName ?? c.landlordName ?? "",
+    landlordAadhaar: saved.landlordAadhaar ?? "",
+    landlordPan: saved.landlordPan ?? c.landlordPan ?? "",
+    landlordGstin: saved.landlordGstin ?? c.landlordGstin ?? "",
+    landlordAge: saved.landlordAge ?? "",
+    landlordRelation: saved.landlordRelation ?? "",
+    landlordAddress: saved.landlordAddress ?? "",
+    landlordPhotoBase64: saved.landlordPhotoBase64 ?? "",
+    titleRecital: saved.titleRecital ?? "",
+    companyName: mask ? undefined : (saved.companyName || defaultCompanyName),
+    companyActYear: saved.companyActYear || "Companies Act, 1956",
+    companyGstin: mask ? undefined : (saved.companyGstin ?? c.clientAccount?.gstin ?? ""),
+    companyPan: mask ? undefined : (saved.companyPan ?? c.clientAccount?.pan ?? ""),
+    companyRegisteredAddress: mask
+      ? undefined
+      : (saved.companyRegisteredAddress || defaultCompanyReg),
+    authorizedSignatoryName: mask
+      ? undefined
+      : (saved.authorizedSignatoryName ?? c.clientAccount?.authorizedPerson ?? ""),
+    authorizedSignatoryAadhaar: mask ? undefined : (saved.authorizedSignatoryAadhaar ?? ""),
+    authorizedSignatoryPan: mask ? undefined : (saved.authorizedSignatoryPan ?? ""),
+    authorizedSignatoryRelation: mask ? undefined : (saved.authorizedSignatoryRelation ?? ""),
+    authorizedSignatoryAddress: mask ? undefined : (saved.authorizedSignatoryAddress ?? ""),
+    authorizedSignatoryPhotoBase64: mask ? undefined : (saved.authorizedSignatoryPhotoBase64 ?? ""),
+    boardResolutionDate: mask ? undefined : (saved.boardResolutionDate ?? ""),
+    premisesAddress: saved.premisesAddress || defaultPremisesAddr,
+    premisesFloor: saved.premisesFloor || "Ground Floor",
+    premisesAreaSqYards: saved.premisesAreaSqYards || "",
+    carpetAreaSqFt: saved.carpetAreaSqFt ?? c.carpetAreaSqFt,
+    businessPurpose:
+      saved.businessPurpose ||
+      "medical store for sale and distribution of pharmaceutical products, health supplements, medical devices, cosmetics",
+    jurisdictionCity: saved.jurisdictionCity || c.city || "",
+    propertyBoundaries: saved.propertyBoundaries || "",
+    negotiatedMonthlyRent: agreed,
+    rentIncludesGst: saved.rentIncludesGst ?? true,
+    escalationPercent: escPct,
+    maintenancePerMonth: saved.maintenancePerMonth || "-",
+    yearlyRents,
+    securityDeposit: saved.securityDeposit ?? c.securityDeposit ?? 0,
+    sdRefundNoticeDays: saved.sdRefundNoticeDays ?? 60,
+    terminationNoticeMonths: saved.terminationNoticeMonths ?? 2,
+    stampDutyPercent: saved.stampDutyPercent || "",
+    stampDutyOnDeposit: saved.stampDutyOnDeposit || "",
+    gstOnStampDutyPercent: saved.gstOnStampDutyPercent || "",
+    stampDutyPaidInAgreement: saved.stampDutyPaidInAgreement || "",
+    actualStampDutyPaid: saved.actualStampDutyPaid || "",
+    witness1Name: saved.witness1Name || "",
+    witness1Parentage: saved.witness1Parentage || "",
+    witness1Address: saved.witness1Address || "",
+    witness2Name: saved.witness2Name || "",
+    witness2Parentage: saved.witness2Parentage || "",
+    witness2Address: saved.witness2Address || "",
+  };
 }
 
 export function buildLegalAgreementDraft(
@@ -133,6 +324,7 @@ export function buildLegalAgreementDraft(
   agreementSecurityDepositNote: string;
   agreementGstMode: "FCM" | "RCM";
   agreementBody: string;
+  agreementMeta: AgreementStructuredData;
 } {
   const isRenewalTrack = c.caseTrack === "LEASE_RENEWAL";
   const agreementType: AgreementType =
@@ -270,6 +462,7 @@ export function buildLegalAgreementDraft(
       : []),
   ];
 
+  const resolvedMeta = buildDefaultAgreementMeta(c, opts);
   return {
     agreementType,
     agreementTitle,
@@ -280,5 +473,6 @@ export function buildLegalAgreementDraft(
     agreementSecurityDepositNote: securityDepositNote,
     agreementGstMode: gstMode,
     agreementBody: lines.join("\n"),
+    agreementMeta: resolvedMeta,
   };
 }
