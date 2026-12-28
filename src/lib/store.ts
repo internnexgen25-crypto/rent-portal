@@ -678,6 +678,7 @@ export function redactCaseForRole(
           authorizedSignatoryRelation: undefined,
           authorizedSignatoryAddress: undefined,
           authorizedSignatoryPhotoBase64: undefined,
+          authorizedSignatorySignatureBase64: undefined,
           boardResolutionDate: undefined,
         }
       : undefined;

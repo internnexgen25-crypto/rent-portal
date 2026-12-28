@@ -270,6 +270,10 @@ export async function POST(
       mappedExisting.agreementMeta.authorizedSignatoryRelation;
     mergedMetaInput.authorizedSignatoryAddress =
       mappedExisting.agreementMeta.authorizedSignatoryAddress;
+    mergedMetaInput.authorizedSignatoryPhotoBase64 =
+      mappedExisting.agreementMeta.authorizedSignatoryPhotoBase64;
+    mergedMetaInput.authorizedSignatorySignatureBase64 =
+      mappedExisting.agreementMeta.authorizedSignatorySignatureBase64;
     mergedMetaInput.boardResolutionDate =
       mappedExisting.agreementMeta.boardResolutionDate;
   }

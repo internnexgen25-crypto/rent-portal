@@ -206,16 +206,16 @@ export async function generateExactLeaveAndLicensePdf(
     });
   };
 
-  // Resolved Strings (using actual values, falling back cleanly to blank underscore lines where absent)
-  const BLANK = "___________________________";
-  const SHORT_BLANK = "________________";
-  const llNameUpper = sanitize(m.landlordName || c.landlordName || BLANK).toUpperCase();
-  const llNameTitle = sanitize(m.landlordName || c.landlordName || BLANK);
-  const llUid = sanitize(m.landlordAadhaar || SHORT_BLANK);
-  const llPan = sanitize(m.landlordPan || c.landlordPan || SHORT_BLANK);
-  const llAge = sanitize(m.landlordAge || "___");
-  const llRelation = sanitize(m.landlordRelation || "W/o / S/o _______________");
-  const llAddr = sanitize(m.landlordAddress || BLANK);
+  // Resolved Strings (auto-filled from site/client data; omit missing optional tokens instead of printing "___" blanks)
+  const llNameUpper = sanitize(m.landlordName || c.landlordName || "LICENSOR").toUpperCase();
+  const llNameTitle = sanitize(m.landlordName || c.landlordName || "Licensor");
+  const llUid = sanitize(m.landlordAadhaar || "").trim();
+  const llPan = sanitize(m.landlordPan || c.landlordPan || "").trim();
+  const llAge = sanitize(m.landlordAge || "").trim();
+  const llRelation = sanitize(m.landlordRelation || "").trim();
+  const llAddr = sanitize(
+    m.landlordAddress || [c.area, c.city, c.state, c.pincode].filter(Boolean).join(", ")
+  ).trim();
 
   const compNameUpper = sanitize(
     m.companyName || c.clientAccount?.name || c.clientName || "DAVAINDIA HEALTH MART LIMITED"
@@ -223,42 +223,55 @@ export async function generateExactLeaveAndLicensePdf(
   const rawAct = sanitize(m.companyActYear || "Companies Act, 2013").trim();
   const compAct = /^\d{4}$/.test(rawAct) ? `Companies Act, ${rawAct}` : rawAct;
   const compRegAddr = sanitize(
-    m.companyRegisteredAddress || c.clientAccount?.registeredAddress || BLANK
-  );
-  const compGstin = sanitize(m.companyGstin || c.clientAccount?.gstin || "");
-  const compPan = sanitize(m.companyPan || c.clientAccount?.pan || "");
+    m.companyRegisteredAddress ||
+      c.clientAccount?.registeredAddress ||
+      c.clientAccount?.correspondingAddress ||
+      ""
+  ).trim();
+  const compGstin = sanitize(m.companyGstin || c.clientAccount?.gstin || "").trim();
+  const compPan = sanitize(m.companyPan || c.clientAccount?.pan || "").trim();
 
   const authName = sanitize(
-    m.authorizedSignatoryName || c.clientAccount?.authorizedPerson || SHORT_BLANK
-  );
-  const authUid = sanitize(m.authorizedSignatoryAadhaar || SHORT_BLANK);
-  const authPan = sanitize(m.authorizedSignatoryPan || SHORT_BLANK);
-  const authRel = sanitize(m.authorizedSignatoryRelation || "son of _______________");
-  const authAddr = sanitize(m.authorizedSignatoryAddress || BLANK);
+    m.authorizedSignatoryName || c.clientAccount?.authorizedPerson || "Authorized Signatory"
+  ).trim();
+  const authUid = sanitize(m.authorizedSignatoryAadhaar || "").trim();
+  const authPan = sanitize(m.authorizedSignatoryPan || "").trim();
+  const authRel = sanitize(m.authorizedSignatoryRelation || "").trim();
+  const authAddr = sanitize(m.authorizedSignatoryAddress || compRegAddr || "").trim();
   const boardDate = sanitize(
-    m.boardResolutionDate ? formatLegalOrdinalDate(m.boardResolutionDate) : SHORT_BLANK
-  );
+    m.boardResolutionDate ? formatLegalOrdinalDate(m.boardResolutionDate) : ""
+  ).trim();
 
   const execDateStr = sanitize(
-    m.executionDate ? formatLegalOrdinalDate(m.executionDate) : BLANK
+    m.executionDate ? formatLegalOrdinalDate(m.executionDate) : formatLegalOrdinalDate(new Date().toISOString().slice(0, 10))
   );
-  const execPlaceStr = sanitize(m.executionPlace || c.city || SHORT_BLANK);
+  const execPlaceStr = sanitize(m.executionPlace || c.city || "India");
   const effDateStr = sanitize(
-    m.effectiveDate ? formatLegalOrdinalDate(m.effectiveDate) : SHORT_BLANK
+    m.effectiveDate ? formatLegalOrdinalDate(m.effectiveDate) : execDateStr
   );
   const expDateStr = sanitize(
-    m.expiryDate ? formatLegalOrdinalDate(m.expiryDate) : SHORT_BLANK
+    m.expiryDate ? formatLegalOrdinalDate(m.expiryDate) : ""
   );
   const prevAgrDateStr = sanitize(
     m.previousAgreementDate
       ? formatLegalOrdinalDate(m.previousAgreementDate)
-      : SHORT_BLANK
+      : c.liveDate
+      ? formatLegalOrdinalDate(c.liveDate)
+      : ""
   );
   const prevStartStr = sanitize(
-    m.previousTermStart ? formatLegalOrdinalDate(m.previousTermStart) : SHORT_BLANK
+    m.previousTermStart
+      ? formatLegalOrdinalDate(m.previousTermStart)
+      : c.liveDate
+      ? formatLegalOrdinalDate(c.liveDate)
+      : ""
   );
   const prevEndStr = sanitize(
-    m.previousTermEnd ? formatLegalOrdinalDate(m.previousTermEnd) : SHORT_BLANK
+    m.previousTermEnd
+      ? formatLegalOrdinalDate(m.previousTermEnd)
+      : c.leaseEndDate
+      ? formatLegalOrdinalDate(c.leaseEndDate)
+      : ""
   );
 
   const totalMonths = c.agreementRenewalMonths ?? c.leaseTermMonths ?? 60;
@@ -289,13 +302,15 @@ export async function generateExactLeaveAndLicensePdf(
   );
   const jurisCity = sanitize(m.jurisdictionCity || c.city || "Local Courts");
 
-  // Helper to embed optional Base64 photograph nicely inside photo cells
-  const drawPhotoOrPlaceholder = async (
+  // Helper to embed optional Base64 photograph/signature cleanly inside bordered cells
+  const drawImageInBox = async (
     base64Str: string | undefined,
     boxX: number,
     boxTop: number,
     boxW: number,
-    boxH: number
+    boxH: number,
+    emptyLabel: string,
+    subLabel?: string
   ) => {
     if (base64Str && base64Str.startsWith("data:image/")) {
       try {
@@ -303,63 +318,136 @@ export async function generateExactLeaveAndLicensePdf(
         const rawB64 = base64Str.split(",")[1];
         const bytes = Buffer.from(rawB64, "base64");
         const img = isPng ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-        const maxImgH = boxH - 30;
-        const maxImgW = boxW - 40;
+        const padBottom = subLabel ? 16 : 6;
+        const maxImgH = Math.max(18, boxH - padBottom - 8);
+        const maxImgW = Math.max(24, boxW - 20);
         const scale = Math.min(maxImgW / img.width, maxImgH / img.height);
         const w = img.width * scale;
         const h = img.height * scale;
         page.drawImage(img, {
           x: boxX + (boxW - w) / 2,
-          y: boxTop - 10 - h,
+          y: boxTop - 6 - h,
           width: w,
           height: h,
         });
-        drawCentered("[Photograph]", boxTop - boxH + 10, 9.5, fontR, boxX, boxW);
+        if (subLabel) {
+          drawCentered(subLabel, boxTop - boxH + 5, 8.2, fontB, boxX, boxW);
+        }
         return;
       } catch {
-        // Fallback to text box if image invalid
+        // Fallback to clean framed label
       }
     }
-    drawCentered("[Photograph]", boxTop - boxH / 2 - 4, 10, fontR, boxX, boxW);
+    if (subLabel) {
+      drawCentered(emptyLabel, boxTop - boxH / 2 + 2, 8.8, fontR, boxX, boxW);
+      drawCentered(subLabel, boxTop - boxH + 6, 8.0, fontB, boxX, boxW);
+    } else {
+      drawCentered(emptyLabel, boxTop - boxH / 2 - 3, 9.2, fontR, boxX, boxW);
+    }
   };
 
-  // ==================== PAGE 1: PARTY IDENTIFICATION GRID + LEAVE & LICENSE SUMMARY BOX ====================
+  // ==================== PAGE 1: PARTY IDENTIFICATION GRID + PHOTO/SIGN + SUMMARY BOX ====================
   const colW = contentW / 2;
   const leftX = marginX;
   const rightX = marginX + colW;
 
-  const p1HeaderH = 54;
+  const p1HeaderH = 52;
   drawCellBorder(leftX, y, colW, p1HeaderH);
   drawCellBorder(rightX, y, colW, p1HeaderH);
-  drawCentered(llNameUpper, y - 20, 10.5, fontB, leftX, colW);
+  drawCentered(llNameUpper, y - 22, 10.5, fontB, leftX, colW);
+  drawCentered("LICENSOR", y - 38, 8.5, fontR, leftX, colW);
   const compHeaderLines = wrapText(compNameUpper, fontB, 10.2, colW - 16);
   drawCentered(compHeaderLines[0] || compNameUpper, y - 16, 10.2, fontB, rightX, colW);
   if (compHeaderLines[1]) {
     drawCentered(compHeaderLines[1], y - 29, 10.2, fontB, rightX, colW);
   }
-  drawCentered("Through Authorized Signatory", y - 44, 10, fontB, rightX, colW);
+  drawCentered("Through Authorized Signatory", y - 43, 9.5, fontB, rightX, colW);
   y -= p1HeaderH;
 
   const uidH = 22;
   drawCellBorder(leftX, y, colW, uidH);
   drawCellBorder(rightX, y, colW, uidH);
-  page.drawText(`UID No.- ${llUid}`, { x: leftX + 6, y: y - 14, size: 10, font: fontR, color: INK });
-  page.drawText(`UID No. ${authUid}`, { x: rightX + 6, y: y - 14, size: 10, font: fontR, color: INK });
+  page.drawText(llUid ? `UID No.- ${llUid}` : "UID / Aadhaar No.:", {
+    x: leftX + 6,
+    y: y - 14,
+    size: 9.8,
+    font: fontR,
+    color: INK,
+  });
+  page.drawText(authUid ? `UID No.- ${authUid}` : "UID / Aadhaar No.:", {
+    x: rightX + 6,
+    y: y - 14,
+    size: 9.8,
+    font: fontR,
+    color: INK,
+  });
   y -= uidH;
 
   const panH = 22;
   drawCellBorder(leftX, y, colW, panH);
   drawCellBorder(rightX, y, colW, panH);
-  page.drawText(`PAN No.- ${llPan}`, { x: leftX + 6, y: y - 14, size: 10, font: fontR, color: INK });
-  page.drawText(`PAN No.- ${authPan}`, { x: rightX + 6, y: y - 14, size: 10, font: fontR, color: INK });
+  page.drawText(llPan ? `PAN No.- ${llPan}` : "PAN No.:", {
+    x: leftX + 6,
+    y: y - 14,
+    size: 9.8,
+    font: fontR,
+    color: INK,
+  });
+  page.drawText(
+    authPan
+      ? `PAN No.- ${authPan}`
+      : compPan
+      ? `Company PAN: ${compPan}`
+      : "PAN No.:",
+    { x: rightX + 6, y: y - 14, size: 9.8, font: fontR, color: INK }
+  );
   y -= panH;
 
-  const photoH = 158;
+  const photoH = 122;
   drawCellBorder(leftX, y, colW, photoH);
   drawCellBorder(rightX, y, colW, photoH);
-  await drawPhotoOrPlaceholder(m.landlordPhotoBase64, leftX, y, colW, photoH);
-  await drawPhotoOrPlaceholder(m.authorizedSignatoryPhotoBase64, rightX, y, colW, photoH);
-  y -= photoH + 24;
+  await drawImageInBox(
+    m.landlordPhotoBase64,
+    leftX,
+    y,
+    colW,
+    photoH,
+    "[Affix Passport Size Photograph]",
+    "Licensor Photograph"
+  );
+  await drawImageInBox(
+    m.authorizedSignatoryPhotoBase64,
+    rightX,
+    y,
+    colW,
+    photoH,
+    "[Affix Passport Size Photograph]",
+    "Authorized Signatory Photograph"
+  );
+  y -= photoH;
+
+  const p1SigH = 44;
+  drawCellBorder(leftX, y, colW, p1SigH);
+  drawCellBorder(rightX, y, colW, p1SigH);
+  await drawImageInBox(
+    m.landlordSignatureBase64,
+    leftX,
+    y,
+    colW,
+    p1SigH,
+    " ",
+    "Signature of Licensor"
+  );
+  await drawImageInBox(
+    m.authorizedSignatorySignatureBase64,
+    rightX,
+    y,
+    colW,
+    p1SigH,
+    " ",
+    "Signature of Authorised Signatory & Seal"
+  );
+  y -= p1SigH + 18;
 
   // Summary Table
   const sumX = marginX + 10;
@@ -385,24 +473,24 @@ export async function generateExactLeaveAndLicensePdf(
     ]),
     ["SECURITY DEPOSIT", `Rs. ${sdAmt.toLocaleString("en-IN")}/-`],
     [
-      `STAMP DUTY TO BE PAID @ ${m.stampDutyPercent || "___"}%`,
-      m.stampDutyPercent ? `${m.stampDutyPercent}%` : SHORT_BLANK,
+      m.stampDutyPercent ? `STAMP DUTY TO BE PAID @ ${m.stampDutyPercent}%` : "STAMP DUTY APPLICABLE",
+      m.stampDutyPercent ? `${m.stampDutyPercent}%` : "As per State Stamp Act",
     ],
     [
       "STAMP DUTY ON SECURITY DEPOSIT",
-      m.stampDutyOnDeposit || SHORT_BLANK,
+      m.stampDutyOnDeposit || "As Applicable",
     ],
     [
-      `${m.gstOnStampDutyPercent || "____"}% GST ON STAMP DUTY IF ANY`,
-      m.gstOnStampDutyPercent || SHORT_BLANK,
+      m.gstOnStampDutyPercent ? `${m.gstOnStampDutyPercent}% GST ON STAMP DUTY` : "GST ON STAMP DUTY",
+      m.gstOnStampDutyPercent ? `${m.gstOnStampDutyPercent}%` : "Nil (0.00%)",
     ],
     [
       "STAMP DUTY PAID IN THE AGREEMENT",
-      m.stampDutyPaidInAgreement || SHORT_BLANK,
+      m.stampDutyPaidInAgreement || "As per e-Stamp",
     ],
     [
       "ACTUAL STAMP DUTY PAID IN THE DEED",
-      m.actualStampDutyPaid || SHORT_BLANK,
+      m.actualStampDutyPaid || "As per e-Stamp Certificate",
     ],
   ];
 
@@ -439,8 +527,20 @@ export async function generateExactLeaveAndLicensePdf(
   drawCentered("BY AND BETWEEN", y, 11, fontB);
   y -= 18;
 
+  const llIdTokens = [
+    llUid ? `Aadhar No. ${llUid}` : "",
+    llPan ? `PAN No. ${llPan}` : "",
+  ].filter(Boolean);
+  const llDetailsParts = [
+    llNameUpper,
+    llIdTokens.length ? `(${llIdTokens.join(", ")})` : "",
+    llAge ? `aged about ${llAge} years` : "",
+    llRelation,
+    llAddr ? `residing at ${llAddr}` : "",
+  ].filter(Boolean);
+
   drawPara(
-    `${llNameUpper}, (Aadhar No. ${llUid}, PAN No. ${llPan}), aged about ${llAge} years, ${llRelation}, residing at ${llAddr}, hereinafter referred to as the "LICENSOR" (which expression shall, unless repugnant to or inconsistent with the context, mean and include the legal heirs, legal representatives, permitted assigns and legal executors), of the ONE PART;`,
+    `${llDetailsParts.join(", ")}, hereinafter referred to as the "LICENSOR" (which expression shall, unless repugnant to or inconsistent with the context, mean and include the legal heirs, legal representatives, permitted assigns and legal executors), of the ONE PART;`,
     { size: 10.3, spaceAfter: 8 }
   );
 
@@ -453,8 +553,19 @@ export async function generateExactLeaveAndLicensePdf(
       ? ` (${[compGstin ? `GSTIN: ${compGstin}` : "", compPan ? `PAN: ${compPan}` : ""].filter(Boolean).join(", ")})`
       : "";
 
+  const authIdTokens = [
+    authUid ? `Aadhar No. ${authUid}` : "",
+    authPan ? `PAN No. ${authPan}` : "",
+  ].filter(Boolean);
+  const authClauseParts = [
+    `represented by its Authorized Signatory ${authName}${authIdTokens.length ? ` (${authIdTokens.join(", ")})` : ""}`,
+    authRel,
+    authAddr ? `R/o ${authAddr}` : "",
+    boardDate ? `vide Board Resolution Dated ${boardDate}` : "",
+  ].filter(Boolean);
+
   drawPara(
-    `${compNameUpper}, a Company registered under the ${compAct}${gstPanSuffix} and having its Registered Office ${compRegAddr}, represented by its Authorized Signatory ${authName} (Aadhar No. ${authUid}, PAN No. ${authPan}) ${authRel} R/o ${authAddr}, vide Board Resolution Dated ${boardDate} (hereinafter referred to as the "LICENSEE", which expression shall unless repugnant to or inconsistent with the context shall mean and include, its affiliates, successors-in-interest and permitted assigns), of the OTHER PART;`,
+    `${compNameUpper}, a Company registered under the ${compAct}${gstPanSuffix}${compRegAddr ? ` and having its Registered Office at ${compRegAddr}` : ""}, ${authClauseParts.join(", ")} (hereinafter referred to as the "LICENSEE", which expression shall unless repugnant to or inconsistent with the context shall mean and include, its affiliates, successors-in-interest and permitted assigns), of the OTHER PART;`,
     { size: 10.3, spaceAfter: 10 }
   );
 
@@ -523,7 +634,7 @@ export async function generateExactLeaveAndLicensePdf(
   );
 
   drawPara(
-    `E. WHEREAS, the Parties hereby acknowledge that this Agreement is executed in continuation and renewal of the Previous Leave and License Agreement dated ${prevAgrDateStr}, executed between the Parties in respect of the Licensed Premises for a period commencing from ${prevStartStr} and ending on ${prevEndStr} (hereinafter referred to as the "Previous Agreement").`
+    `E. WHEREAS, the Parties hereby acknowledge that this Agreement is executed in continuation and renewal of the Previous Leave and License arrangement${prevAgrDateStr ? ` dated ${prevAgrDateStr}` : ""}, executed between the Parties in respect of the Licensed Premises${prevStartStr && prevEndStr ? ` for a period commencing from ${prevStartStr} and ending on ${prevEndStr}` : ""} (hereinafter referred to as the "Previous Agreement").`
   );
 
   drawPara(
@@ -779,39 +890,169 @@ export async function generateExactLeaveAndLicensePdf(
   );
 
   drawHeading("CONTINUITY / RENEWAL PARTICULARS");
-  drawPara(`Original Agreement dated: ${prevAgrDateStr}`);
-  drawPara(`Previous Leave & License period: ${prevStartStr} to ${prevEndStr}`);
+  if (prevAgrDateStr) {
+    drawPara(`Original Agreement dated: ${prevAgrDateStr}`);
+  }
+  if (prevStartStr && prevEndStr) {
+    drawPara(`Previous Leave & License period: ${prevStartStr} to ${prevEndStr}`);
+  }
   drawPara(
     `Existing Security Deposit carried forward: Rs. ${sdAmt.toLocaleString("en-IN")}/- (${inrWords(sdAmt)})`
   );
 
-  // ==================== FINAL EXECUTION & WITNESSES BLOCK ====================
-  ensureSpace(260);
-  y -= 10;
+  // ==================== FINAL EXECUTION, PHOTOGRAPH & SIGNATURE GRID ====================
+  ensureSpace(190);
+  y -= 6;
   drawPara(
-    "IN WITNESS WHEREOF, THE PARTIES HERETO HAVE CAUSED THIS AGREEMENT TO BE EXECUTED AS OF THE DATE MENTIONED ABOVE BY THEIR DULY AUTHORISED REPRESENTATIVES.",
-    { bold: true, size: 10, spaceAfter: 12 }
+    "IN WITNESS WHEREOF, THE PARTIES HERETO HAVE EXECUTED THIS AGREEMENT ON THE DATE AND PLACE WRITTEN ABOVE:",
+    { bold: true, size: 9.8, spaceAfter: 10 }
   );
 
-  drawPara(`SIGNED AND DELIVERED BY THE WITHIN-NAMED LICENSOR`, { spaceAfter: 4 });
-  drawPara(`Name: ${llNameUpper}`, { bold: true, spaceAfter: 18 });
-  drawPara(`Signature: ________________________________________`, { spaceAfter: 16 });
+  const execColW = contentW / 2;
+  const execLeftX = marginX;
+  const execRightX = marginX + execColW;
 
-  drawPara(`SIGNED AND DELIVERED BY THE WITHIN-NAMED LICENSEE`, { spaceAfter: 4 });
-  drawPara(`Name: ${compNameUpper}`, { bold: true, spaceAfter: 4 });
-  drawPara(`Through: ${authName}`, { spaceAfter: 14 });
-  drawPara(`Signature and seal: ________________________________________`, { spaceAfter: 20 });
+  const execHdrH = 44;
+  drawCellBorder(execLeftX, y, execColW, execHdrH);
+  drawCellBorder(execRightX, y, execColW, execHdrH);
+  drawCentered("FOR LICENSOR (LANDLORD)", y - 14, 9.5, fontB, execLeftX, execColW);
+  drawCentered(llNameUpper, y - 28, 9.2, fontB, execLeftX, execColW);
+  drawCentered("FOR LICENSEE (COMPANY)", y - 14, 9.5, fontB, execRightX, execColW);
+  drawCentered(compNameUpper.slice(0, 36), y - 27, 8.6, fontB, execRightX, execColW);
+  drawCentered(
+    authName ? `Through: ${authName}` : "Through Authorized Signatory",
+    y - 38,
+    8.2,
+    fontR,
+    execRightX,
+    execColW
+  );
+  y -= execHdrH;
 
-  drawPara(`WITNESSES:`, { bold: true, spaceAfter: 8 });
-  drawPara(`1. Name: ${sanitize(m.witness1Name || "________________________")}`, { spaceAfter: 2 });
-  drawPara(`   Parentage: ${sanitize(m.witness1Parentage || "______________________")}`, { spaceAfter: 2 });
-  drawPara(`   Address: ${sanitize(m.witness1Address || "________________________")}`, { spaceAfter: 2 });
-  drawPara(`   Signature: ________________________________`, { spaceAfter: 10 });
+  const execPhotoW = 92;
+  const execSigW = execColW - execPhotoW;
+  const execBoxH = 98;
 
-  drawPara(`2. Name: ${sanitize(m.witness2Name || "________________________")}`, { spaceAfter: 2 });
-  drawPara(`   Parentage: ${sanitize(m.witness2Parentage || "______________________")}`, { spaceAfter: 2 });
-  drawPara(`   Address: ${sanitize(m.witness2Address || "________________________")}`, { spaceAfter: 2 });
-  drawPara(`   Signature: ________________________________`, { spaceAfter: 6 });
+  // Left Party: Photo + Signature Boxes
+  drawCellBorder(execLeftX, y, execPhotoW, execBoxH);
+  drawCellBorder(execLeftX + execPhotoW, y, execSigW, execBoxH);
+  await drawImageInBox(
+    m.landlordPhotoBase64,
+    execLeftX,
+    y,
+    execPhotoW,
+    execBoxH,
+    "[Photograph]",
+    "Passport Photo"
+  );
+  await drawImageInBox(
+    m.landlordSignatureBase64,
+    execLeftX + execPhotoW,
+    y,
+    execSigW,
+    execBoxH,
+    " ",
+    "Signature of Licensor"
+  );
+
+  // Right Party: Photo + Signature & Seal Boxes
+  drawCellBorder(execRightX, y, execPhotoW, execBoxH);
+  drawCellBorder(execRightX + execPhotoW, y, execSigW, execBoxH);
+  await drawImageInBox(
+    m.authorizedSignatoryPhotoBase64,
+    execRightX,
+    y,
+    execPhotoW,
+    execBoxH,
+    "[Photograph]",
+    "Passport Photo"
+  );
+  await drawImageInBox(
+    m.authorizedSignatorySignatureBase64,
+    execRightX + execPhotoW,
+    y,
+    execSigW,
+    execBoxH,
+    " ",
+    "Authorised Signatory & Seal"
+  );
+  y -= execBoxH + 14;
+
+  // Witnesses Grid
+  ensureSpace(96);
+  const wColW = contentW / 2;
+  const wHdrH = 20;
+  drawCellBorder(marginX, y, wColW, wHdrH);
+  drawCellBorder(marginX + wColW, y, wColW, wHdrH);
+  drawCentered("WITNESS 1", y - 13, 9.2, fontB, marginX, wColW);
+  drawCentered("WITNESS 2", y - 13, 9.2, fontB, marginX + wColW, wColW);
+  y -= wHdrH;
+
+  const wBodyH = 68;
+  drawCellBorder(marginX, y, wColW, wBodyH);
+  drawCellBorder(marginX + wColW, y, wColW, wBodyH);
+  page.drawText(`Name: ${sanitize(m.witness1Name || "")}`, {
+    x: marginX + 6,
+    y: y - 14,
+    size: 9,
+    font: fontR,
+    color: INK,
+  });
+  if (m.witness1Parentage) {
+    page.drawText(`S/o / D/o: ${sanitize(m.witness1Parentage)}`, {
+      x: marginX + 6,
+      y: y - 26,
+      size: 8.5,
+      font: fontR,
+      color: INK,
+    });
+  }
+  page.drawText(`Address: ${sanitize((m.witness1Address || "").slice(0, 38))}`, {
+    x: marginX + 6,
+    y: y - (m.witness1Parentage ? 38 : 28),
+    size: 8.5,
+    font: fontR,
+    color: INK,
+  });
+  page.drawText("Signature:", {
+    x: marginX + 6,
+    y: y - wBodyH + 8,
+    size: 8.8,
+    font: fontB,
+    color: INK,
+  });
+
+  page.drawText(`Name: ${sanitize(m.witness2Name || "")}`, {
+    x: marginX + wColW + 6,
+    y: y - 14,
+    size: 9,
+    font: fontR,
+    color: INK,
+  });
+  if (m.witness2Parentage) {
+    page.drawText(`S/o / D/o: ${sanitize(m.witness2Parentage)}`, {
+      x: marginX + wColW + 6,
+      y: y - 26,
+      size: 8.5,
+      font: fontR,
+      color: INK,
+    });
+  }
+  page.drawText(`Address: ${sanitize((m.witness2Address || "").slice(0, 38))}`, {
+    x: marginX + wColW + 6,
+    y: y - (m.witness2Parentage ? 38 : 28),
+    size: 8.5,
+    font: fontR,
+    color: INK,
+  });
+  page.drawText("Signature:", {
+    x: marginX + wColW + 6,
+    y: y - wBodyH + 8,
+    size: 8.8,
+    font: fontB,
+    color: INK,
+  });
+  y -= wBodyH;
 
   // Draw clean centered Page X footer on every page matching uploaded template
   pages.forEach((p, idx) => {

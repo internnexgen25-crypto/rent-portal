@@ -244,7 +244,9 @@ export function buildDefaultAgreementMeta(
     : c.clientAccount?.name || c.clientName || "DAVAINDIA HEALTH MART LIMITED";
   const defaultCompanyReg = mask
     ? "[Registered Office Protected]"
-    : c.clientAccount?.registeredAddress || "";
+    : c.clientAccount?.registeredAddress || c.clientAccount?.correspondingAddress || "";
+
+  const prevDateFallback = c.liveDate || "";
 
   return {
     executionDate:
@@ -252,8 +254,8 @@ export function buildDefaultAgreementMeta(
     executionPlace: saved.executionPlace || c.city || "",
     effectiveDate: effDate,
     expiryDate,
-    previousAgreementDate: saved.previousAgreementDate || c.liveDate || "",
-    previousTermStart: saved.previousTermStart || c.liveDate || "",
+    previousAgreementDate: saved.previousAgreementDate || prevDateFallback,
+    previousTermStart: saved.previousTermStart || prevDateFallback,
     previousTermEnd: saved.previousTermEnd || c.leaseEndDate || "",
     landlordName: saved.landlordName ?? c.landlordName ?? "",
     landlordAadhaar: saved.landlordAadhaar ?? "",
@@ -263,9 +265,10 @@ export function buildDefaultAgreementMeta(
     landlordRelation: saved.landlordRelation ?? "",
     landlordAddress: saved.landlordAddress ?? "",
     landlordPhotoBase64: saved.landlordPhotoBase64 ?? "",
+    landlordSignatureBase64: saved.landlordSignatureBase64 ?? "",
     titleRecital: saved.titleRecital ?? "",
     companyName: mask ? undefined : (saved.companyName || defaultCompanyName),
-    companyActYear: saved.companyActYear || "Companies Act, 1956",
+    companyActYear: saved.companyActYear || "Companies Act, 2013",
     companyGstin: mask ? undefined : (saved.companyGstin ?? c.clientAccount?.gstin ?? ""),
     companyPan: mask ? undefined : (saved.companyPan ?? c.clientAccount?.pan ?? ""),
     companyRegisteredAddress: mask
@@ -279,10 +282,13 @@ export function buildDefaultAgreementMeta(
     authorizedSignatoryRelation: mask ? undefined : (saved.authorizedSignatoryRelation ?? ""),
     authorizedSignatoryAddress: mask ? undefined : (saved.authorizedSignatoryAddress ?? ""),
     authorizedSignatoryPhotoBase64: mask ? undefined : (saved.authorizedSignatoryPhotoBase64 ?? ""),
+    authorizedSignatorySignatureBase64: mask ? undefined : (saved.authorizedSignatorySignatureBase64 ?? ""),
     boardResolutionDate: mask ? undefined : (saved.boardResolutionDate ?? ""),
     premisesAddress: saved.premisesAddress || defaultPremisesAddr,
     premisesFloor: saved.premisesFloor || "Ground Floor",
-    premisesAreaSqYards: saved.premisesAreaSqYards || "",
+    premisesAreaSqYards:
+      saved.premisesAreaSqYards ||
+      (c.carpetAreaSqFt ? `${c.carpetAreaSqFt} sq. ft. Carpet Area` : ""),
     carpetAreaSqFt: saved.carpetAreaSqFt ?? c.carpetAreaSqFt,
     businessPurpose:
       saved.businessPurpose ||

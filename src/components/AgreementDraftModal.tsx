@@ -210,7 +210,11 @@ export function AgreementDraftModal({
   };
 
   const handlePhotoUpload = async (
-    field: "landlordPhotoBase64" | "authorizedSignatoryPhotoBase64",
+    field:
+      | "landlordPhotoBase64"
+      | "landlordSignatureBase64"
+      | "authorizedSignatoryPhotoBase64"
+      | "authorizedSignatorySignatureBase64",
     file: File | undefined
   ) => {
     if (!file) return;
@@ -218,8 +222,34 @@ export function AgreementDraftModal({
       const dataUrl = await readAndShrinkImageToDataUrl(file);
       updateMeta(field, dataUrl);
     } catch {
-      setError("Could not process photo. Please choose a valid PNG or JPG.");
+      setError("Could not process image. Please choose a valid PNG or JPG.");
     }
+  };
+
+  const handleAutoFillFromSite = () => {
+    const fresh = buildLegalAgreementDraft(siteCase, {
+      agreementType,
+      maskClientIdentity: maskClient,
+    });
+    setEffectiveDate(fresh.agreementEffectiveDate);
+    setRenewalMonths(String(fresh.agreementRenewalMonths));
+    setNoticeDays(String(fresh.agreementNoticeDays));
+    setLockInMonths(String(fresh.agreementLockInMonths));
+    setSecurityDepositNote(fresh.agreementSecurityDepositNote);
+    setMeta((prev) => ({
+      ...fresh.agreementMeta,
+      landlordPhotoBase64: prev.landlordPhotoBase64 || fresh.agreementMeta.landlordPhotoBase64,
+      landlordSignatureBase64:
+        prev.landlordSignatureBase64 || fresh.agreementMeta.landlordSignatureBase64,
+      authorizedSignatoryPhotoBase64:
+        prev.authorizedSignatoryPhotoBase64 ||
+        fresh.agreementMeta.authorizedSignatoryPhotoBase64,
+      authorizedSignatorySignatureBase64:
+        prev.authorizedSignatorySignatureBase64 ||
+        fresh.agreementMeta.authorizedSignatorySignatureBase64,
+    }));
+    setAgreementTitle(fresh.agreementTitle);
+    setAgreementBody(fresh.agreementBody);
   };
 
   const handleRegenerate = (nextType: AgreementType = agreementType) => {
@@ -423,6 +453,19 @@ export function AgreementDraftModal({
               <span className="text-xs text-slate-500 font-medium">
                 Version {siteCase.currentAgreementVersion || 1}
               </span>
+              <span className="rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 text-xs font-semibold">
+                Auto-filled from Site Records
+              </span>
+              {!isReadOnlyClient && (
+                <button
+                  type="button"
+                  onClick={handleAutoFillFromSite}
+                  className="rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-2.5 py-0.5 text-xs font-semibold inline-flex items-center gap-1 transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3 text-[#F15A24]" />
+                  Re-sync Site &amp; Client Data
+                </button>
+              )}
             </div>
             <h3 className="text-lg font-bold text-slate-900">
               {agreementTitle || `${siteCase.city} — ${siteCase.landlordName}`}
@@ -1002,43 +1045,86 @@ export function AgreementDraftModal({
                     </p>
                   </div>
                   {!isReadOnlyClient && (
-                    <label className="cursor-pointer rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
-                      <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
-                      {meta.landlordPhotoBase64
-                        ? "Change LL Photo"
-                        : "Add LL Photo (Optional)"}
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg"
-                        className="hidden"
-                        onChange={(e) =>
-                          handlePhotoUpload(
-                            "landlordPhotoBase64",
-                            e.target.files?.[0]
-                          )
-                        }
-                      />
-                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="cursor-pointer rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
+                        <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
+                        {meta.landlordPhotoBase64
+                          ? "Change LL Photo"
+                          : "Add LL Photo"}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg"
+                          className="hidden"
+                          onChange={(e) =>
+                            handlePhotoUpload(
+                              "landlordPhotoBase64",
+                              e.target.files?.[0]
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="cursor-pointer rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
+                        <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
+                        {meta.landlordSignatureBase64
+                          ? "Change LL Signature"
+                          : "Add LL Signature"}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg"
+                          className="hidden"
+                          onChange={(e) =>
+                            handlePhotoUpload(
+                              "landlordSignatureBase64",
+                              e.target.files?.[0]
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
                   )}
                 </div>
 
-                {meta.landlordPhotoBase64 && (
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={meta.landlordPhotoBase64}
-                      alt="Landlord Photograph"
-                      className="w-16 h-20 object-cover rounded-lg border border-slate-200"
-                    />
-                    {!isReadOnlyClient && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateMeta("landlordPhotoBase64", undefined)
-                        }
-                        className="text-xs font-semibold text-red-600 hover:underline"
-                      >
-                        Remove photo
-                      </button>
+                {(meta.landlordPhotoBase64 || meta.landlordSignatureBase64) && (
+                  <div className="flex flex-wrap items-center gap-5">
+                    {meta.landlordPhotoBase64 && (
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={meta.landlordPhotoBase64}
+                          alt="Landlord Photograph"
+                          className="w-16 h-20 object-cover rounded-lg border border-slate-200"
+                        />
+                        {!isReadOnlyClient && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateMeta("landlordPhotoBase64", undefined)
+                            }
+                            className="text-xs font-semibold text-red-600 hover:underline"
+                          >
+                            Remove photo
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {meta.landlordSignatureBase64 && (
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={meta.landlordSignatureBase64}
+                          alt="Landlord Signature"
+                          className="h-14 max-w-[140px] object-contain rounded-lg border border-slate-200 bg-white p-1"
+                        />
+                        {!isReadOnlyClient && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateMeta("landlordSignatureBase64", undefined)
+                            }
+                            className="text-xs font-semibold text-red-600 hover:underline"
+                          >
+                            Remove signature
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -1384,46 +1470,93 @@ export function AgreementDraftModal({
                     </p>
                   </div>
                   {!isReadOnlyClient && (
-                    <label className="cursor-pointer rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
-                      <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
-                      {meta.authorizedSignatoryPhotoBase64
-                        ? "Change Signatory Photo"
-                        : "Add Signatory Photo (Optional)"}
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg"
-                        className="hidden"
-                        onChange={(e) =>
-                          handlePhotoUpload(
-                            "authorizedSignatoryPhotoBase64",
-                            e.target.files?.[0]
-                          )
-                        }
-                      />
-                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="cursor-pointer rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
+                        <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
+                        {meta.authorizedSignatoryPhotoBase64
+                          ? "Change Signatory Photo"
+                          : "Add Signatory Photo"}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg"
+                          className="hidden"
+                          onChange={(e) =>
+                            handlePhotoUpload(
+                              "authorizedSignatoryPhotoBase64",
+                              e.target.files?.[0]
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="cursor-pointer rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
+                        <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
+                        {meta.authorizedSignatorySignatureBase64
+                          ? "Change Signature & Seal"
+                          : "Add Signature & Seal"}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg"
+                          className="hidden"
+                          onChange={(e) =>
+                            handlePhotoUpload(
+                              "authorizedSignatorySignatureBase64",
+                              e.target.files?.[0]
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
                   )}
                 </div>
 
-                {meta.authorizedSignatoryPhotoBase64 && (
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={meta.authorizedSignatoryPhotoBase64}
-                      alt="Authorized Signatory"
-                      className="w-16 h-20 object-cover rounded-lg border border-slate-200"
-                    />
-                    {!isReadOnlyClient && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateMeta(
-                            "authorizedSignatoryPhotoBase64",
-                            undefined
-                          )
-                        }
-                        className="text-xs font-semibold text-red-600 hover:underline"
-                      >
-                        Remove photo
-                      </button>
+                {(meta.authorizedSignatoryPhotoBase64 ||
+                  meta.authorizedSignatorySignatureBase64) && (
+                  <div className="flex flex-wrap items-center gap-5">
+                    {meta.authorizedSignatoryPhotoBase64 && (
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={meta.authorizedSignatoryPhotoBase64}
+                          alt="Authorized Signatory"
+                          className="w-16 h-20 object-cover rounded-lg border border-slate-200"
+                        />
+                        {!isReadOnlyClient && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateMeta(
+                                "authorizedSignatoryPhotoBase64",
+                                undefined
+                              )
+                            }
+                            className="text-xs font-semibold text-red-600 hover:underline"
+                          >
+                            Remove photo
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {meta.authorizedSignatorySignatureBase64 && (
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={meta.authorizedSignatorySignatureBase64}
+                          alt="Signatory Signature & Seal"
+                          className="h-14 max-w-[140px] object-contain rounded-lg border border-slate-200 bg-white p-1"
+                        />
+                        {!isReadOnlyClient && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateMeta(
+                                "authorizedSignatorySignatureBase64",
+                                undefined
+                              )
+                            }
+                            className="text-xs font-semibold text-red-600 hover:underline"
+                          >
+                            Remove signature
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}

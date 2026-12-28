@@ -249,6 +249,7 @@ export interface AgreementStructuredData {
   landlordRelation?: string;
   landlordAddress?: string;
   landlordPhotoBase64?: string;
+  landlordSignatureBase64?: string;
   titleRecital?: string;
   // Licensee (Company & Authorized Signatory) Actual Details
   companyName?: string;
@@ -262,6 +263,7 @@ export interface AgreementStructuredData {
   authorizedSignatoryRelation?: string;
   authorizedSignatoryAddress?: string;
   authorizedSignatoryPhotoBase64?: string;
+  authorizedSignatorySignatureBase64?: string;
   boardResolutionDate?: string;
   // Premises & Schedule I
   premisesAddress?: string;
