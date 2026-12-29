@@ -6,6 +6,8 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   Mail,
@@ -28,9 +30,12 @@ export function LoginScreen({ onAuthenticateWithShutter }: LoginScreenProps) {
   const [mode, setMode] = useState<AuthViewMode>("LOGIN");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [captchaSvg, setCaptchaSvg] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaAnswer, setCaptchaAnswer] = useState("");
@@ -244,12 +249,24 @@ export function LoginScreen({ onAuthenticateWithShutter }: LoginScreenProps) {
                 <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   required
-                  type="password"
+                  type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-xl bg-[#F4F5F7] border border-transparent focus:border-[#FF5800] focus:bg-white pl-10 pr-4 py-2.5 text-xs font-semibold text-[#121214] placeholder-gray-400 focus:outline-none transition"
+                  className="w-full rounded-xl bg-[#F4F5F7] border border-transparent focus:border-[#FF5800] focus:bg-white pl-10 pr-10 py-2.5 text-xs font-semibold text-[#121214] placeholder-gray-400 focus:outline-none transition"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-1 rounded"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
               </div>
             </div>
 
@@ -358,13 +375,25 @@ export function LoginScreen({ onAuthenticateWithShutter }: LoginScreenProps) {
                 <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   required
-                  type="password"
+                  type={showNewPassword ? "text" : "password"}
                   minLength={6}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-xl bg-[#F4F5F7] border border-transparent focus:border-[#FF5800] focus:bg-white pl-10 pr-4 py-2.5 text-xs font-semibold text-[#121214] placeholder-gray-400 focus:outline-none transition"
+                  className="w-full rounded-xl bg-[#F4F5F7] border border-transparent focus:border-[#FF5800] focus:bg-white pl-10 pr-10 py-2.5 text-xs font-semibold text-[#121214] placeholder-gray-400 focus:outline-none transition"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((v) => !v)}
+                  aria-label={showNewPassword ? "Hide password" : "Show password"}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-1 rounded"
+                >
+                  {showNewPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
               </div>
             </div>
 
@@ -376,13 +405,25 @@ export function LoginScreen({ onAuthenticateWithShutter }: LoginScreenProps) {
                 <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   required
-                  type="password"
+                  type={showConfirmPassword ? "text" : "password"}
                   minLength={6}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-xl bg-[#F4F5F7] border border-transparent focus:border-[#FF5800] focus:bg-white pl-10 pr-4 py-2.5 text-xs font-semibold text-[#121214] placeholder-gray-400 focus:outline-none transition"
+                  className="w-full rounded-xl bg-[#F4F5F7] border border-transparent focus:border-[#FF5800] focus:bg-white pl-10 pr-10 py-2.5 text-xs font-semibold text-[#121214] placeholder-gray-400 focus:outline-none transition"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((v) => !v)}
+                  aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-1 rounded"
+                >
+                  {showConfirmPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
               </div>
             </div>
 

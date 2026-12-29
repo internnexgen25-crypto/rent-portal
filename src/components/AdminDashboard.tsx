@@ -30,6 +30,7 @@ import {
   AlertTriangle,
   Sparkles,
   Eye,
+  EyeOff,
   Printer,
   Settings,
   RefreshCw,
@@ -286,6 +287,7 @@ export function AdminDashboard({
     role: "VENDOR" as UserRole,
   });
   const [creatingUser, setCreatingUser] = useState(false);
+  const [showUserPassword, setShowUserPassword] = useState(false);
   const [userError, setUserError] = useState<string | null>(null);
 
   React.useEffect(() => {
@@ -3441,16 +3443,30 @@ export function AdminDashboard({
                   <label className="block text-xs font-bold text-[#52525B] mb-1">
                     Password
                   </label>
-                  <input
-                    required
-                    type="password"
-                    value={userForm.password}
-                    onChange={(e) =>
-                      setUserForm({ ...userForm, password: e.target.value })
-                    }
-                    placeholder="Min 4 chars"
-                    className="w-full px-3 py-2 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] text-xs text-[#18181B] focus:outline-none focus:border-[#F15A24]"
-                  />
+                  <div className="relative">
+                    <input
+                      required
+                      type={showUserPassword ? "text" : "password"}
+                      value={userForm.password}
+                      onChange={(e) =>
+                        setUserForm({ ...userForm, password: e.target.value })
+                      }
+                      placeholder="Min 4 chars"
+                      className="w-full pl-3 pr-9 py-2 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] text-xs text-[#18181B] focus:outline-none focus:border-[#F15A24]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowUserPassword((v) => !v)}
+                      aria-label={showUserPassword ? "Hide password" : "Show password"}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-0.5 rounded"
+                    >
+                      {showUserPassword ? (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
 
