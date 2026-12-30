@@ -184,6 +184,36 @@ export async function generateExactLeaveAndLicensePdf(
     });
   };
 
+  const drawJustifiedLine = (
+    line: string,
+    yy: number,
+    size: number,
+    font: PDFFont,
+    boxX: number,
+    boxW: number,
+    isLastLine: boolean
+  ) => {
+    const clean = sanitize(line);
+    if (!clean) return;
+    const words = clean.split(" ").filter(Boolean);
+    if (isLastLine || words.length <= 1) {
+      page.drawText(clean, { x: boxX, y: yy, size, font, color: INK });
+      return;
+    }
+    const wordsW = words.reduce((sum, w) => sum + font.widthOfTextAtSize(w, size), 0);
+    const spaceW = font.widthOfTextAtSize(" ", size);
+    const gap = (boxW - wordsW) / (words.length - 1);
+    if (gap > spaceW * 5 || gap < spaceW * 0.5) {
+      page.drawText(clean, { x: boxX, y: yy, size, font, color: INK });
+      return;
+    }
+    let cx = boxX;
+    for (const w of words) {
+      page.drawText(w, { x: cx, y: yy, size, font, color: INK });
+      cx += font.widthOfTextAtSize(w, size) + gap;
+    }
+  };
+
   const drawPara = (
     text: string,
     opts: { bold?: boolean; size?: number; indent?: number; spaceAfter?: number } = {}
@@ -192,13 +222,15 @@ export async function generateExactLeaveAndLicensePdf(
     const font = opts.bold ? fontB : fontR;
     const indent = opts.indent ?? 0;
     const boxW = contentW - indent;
-    const boxX = marginX + indent / 2;
+    const boxX = marginX + indent;
     const lines = wrapText(text, font, size, boxW);
     const lh = size * 1.66;
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i++) {
       ensureSpace(lh);
+      const line = lines[i];
       if (line) {
-        drawCentered(line, y, size, font, boxX, boxW);
+        const isLast = i === lines.length - 1 || lines[i + 1] === "";
+        drawJustifiedLine(line, y, size, font, boxX, boxW, isLast);
       }
       y -= lh;
     }
@@ -208,7 +240,13 @@ export async function generateExactLeaveAndLicensePdf(
   const drawHeading = (text: string) => {
     ensureSpace(48);
     y -= 10;
-    drawCentered(text, y, 12.2, fontB, marginX, contentW);
+    page.drawText(sanitize(text), {
+      x: marginX,
+      y,
+      size: 12.2,
+      font: fontB,
+      color: INK,
+    });
     y -= 21;
   };
 
@@ -1054,7 +1092,15 @@ export async function generateExactLeaveAndLicensePdf(
       borderWidth: 0.6,
     });
     noteLines.forEach((ln, idx) => {
-      drawCentered(ln, y - 15 - idx * 14.5, 10.2, fontR, marginX + 8, contentW - 16);
+      drawJustifiedLine(
+        ln,
+        y - 15 - idx * 14.5,
+        10.2,
+        fontR,
+        marginX + 8,
+        contentW - 16,
+        idx === noteLines.length - 1
+      );
     });
     y -= boxH + 10;
   }
