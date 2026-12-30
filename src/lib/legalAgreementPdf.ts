@@ -191,18 +191,14 @@ export async function generateExactLeaveAndLicensePdf(
     const size = opts.size ?? 12;
     const font = opts.bold ? fontB : fontR;
     const indent = opts.indent ?? 0;
-    const lines = wrapText(text, font, size, contentW - indent);
+    const boxW = contentW - indent;
+    const boxX = marginX + indent / 2;
+    const lines = wrapText(text, font, size, boxW);
     const lh = size * 1.66;
     for (const line of lines) {
       ensureSpace(lh);
       if (line) {
-        page.drawText(line, {
-          x: marginX + indent,
-          y,
-          size,
-          font,
-          color: INK,
-        });
+        drawCentered(line, y, size, font, boxX, boxW);
       }
       y -= lh;
     }
@@ -212,13 +208,7 @@ export async function generateExactLeaveAndLicensePdf(
   const drawHeading = (text: string) => {
     ensureSpace(48);
     y -= 10;
-    page.drawText(sanitize(text), {
-      x: marginX,
-      y,
-      size: 12.2,
-      font: fontB,
-      color: INK,
-    });
+    drawCentered(text, y, 12.2, fontB, marginX, contentW);
     y -= 21;
   };
 
@@ -447,29 +437,28 @@ export async function generateExactLeaveAndLicensePdf(
     cy -= hdrH;
 
     drawCellBorder(opts.x, cy, opts.w, uidH);
-    page.drawText(opts.uid ? `UID: ${opts.uid}` : "UID / Aadhaar:", {
-      x: opts.x + 5,
-      y: cy - 14,
-      size: opts.compact ? 8.3 : 9.5,
-      font: fontR,
-      color: INK,
-    });
+    drawCentered(
+      opts.uid ? `UID: ${opts.uid}` : "UID / Aadhaar:",
+      cy - 14,
+      opts.compact ? 8.3 : 9.5,
+      fontR,
+      opts.x,
+      opts.w
+    );
     cy -= uidH;
 
     drawCellBorder(opts.x, cy, opts.w, panH);
-    page.drawText(
+    drawCentered(
       opts.pan
         ? `PAN: ${opts.pan}`
         : opts.fallbackPan
         ? `Co. PAN: ${opts.fallbackPan}`
         : "PAN No.:",
-      {
-        x: opts.x + 5,
-        y: cy - 14,
-        size: opts.compact ? 8.3 : 9.5,
-        font: fontR,
-        color: INK,
-      }
+      cy - 14,
+      opts.compact ? 8.3 : 9.5,
+      fontR,
+      opts.x,
+      opts.w
     );
     cy -= panH;
 
@@ -702,14 +691,16 @@ export async function generateExactLeaveAndLicensePdf(
     drawCellBorder(sumX, y, sCol1, rh);
     drawCellBorder(sumX + sCol1, y, sCol2, rh);
     drawCellBorder(sumX + sCol1 + sCol2, y, sCol3, rh);
+    const lblStartY = y - (rh - lblLines.length * 11) / 2 - 8.5;
     lblLines.forEach((ln, li) => {
-      page.drawText(ln, {
-        x: sumX + 6,
-        y: y - 13.5 - li * 11,
-        size: 9.2,
-        font: i === summaryRows.length - 1 ? fontB : fontR,
-        color: INK,
-      });
+      drawCentered(
+        ln,
+        lblStartY - li * 11,
+        9.2,
+        i === summaryRows.length - 1 ? fontB : fontR,
+        sumX,
+        sCol1
+      );
     });
     drawCentered(":", y - rh / 2 - 3, 9.5, fontR, sumX + sCol1, sCol2);
     const valStartY = y - (rh - valLines.length * 11) / 2 - 8.5;
@@ -993,28 +984,10 @@ export async function generateExactLeaveAndLicensePdf(
     drawCellBorder(marginX + tC1, y, tC2, hh);
     drawCellBorder(marginX + tC1 + tC2, y, tC3, hh);
     drawCellBorder(marginX + tC1 + tC2 + tC3, y, tC4, hh);
-    page.drawText("Period", { x: marginX + 6, y: y - 16, size: 9.8, font: fontB, color: INK });
-    page.drawText("License Fee per month", {
-      x: marginX + tC1 + 6,
-      y: y - 16,
-      size: 9.8,
-      font: fontB,
-      color: INK,
-    });
-    page.drawText("Maintenance", {
-      x: marginX + tC1 + tC2 + 6,
-      y: y - 16,
-      size: 9.8,
-      font: fontB,
-      color: INK,
-    });
-    page.drawText("Escalation", {
-      x: marginX + tC1 + tC2 + tC3 + 6,
-      y: y - 16,
-      size: 9.8,
-      font: fontB,
-      color: INK,
-    });
+    drawCentered("Period", y - 16, 9.8, fontB, marginX, tC1);
+    drawCentered("License Fee per month", y - 16, 9.8, fontB, marginX + tC1, tC2);
+    drawCentered("Maintenance", y - 16, 9.8, fontB, marginX + tC1 + tC2, tC3);
+    drawCentered("Escalation", y - 16, 9.8, fontB, marginX + tC1 + tC2 + tC3, tC4);
     y -= hh;
   };
 
@@ -1033,36 +1006,34 @@ export async function generateExactLeaveAndLicensePdf(
     drawCellBorder(marginX + tC1, y, tC2, rh);
     drawCellBorder(marginX + tC1 + tC2, y, tC3, rh);
     drawCellBorder(marginX + tC1 + tC2 + tC3, y, tC4, rh);
+    const pStartY = y - (rh - periodLines.length * 12.5) / 2 - 9;
     periodLines.forEach((ln, idx) => {
-      page.drawText(ln, {
-        x: marginX + 6,
-        y: y - 15 - idx * 12.5,
-        size: 9.5,
-        font: fontR,
-        color: INK,
-      });
+      drawCentered(ln, pStartY - idx * 12.5, 9.5, fontR, marginX, tC1);
     });
-    page.drawText(`Rs. ${row.monthlyRent.toLocaleString("en-IN")}/-`, {
-      x: marginX + tC1 + 6,
-      y: y - 15,
-      size: 9.5,
-      font: fontR,
-      color: INK,
-    });
-    page.drawText(sanitize(row.maintenance || "-"), {
-      x: marginX + tC1 + tC2 + 6,
-      y: y - 15,
-      size: 9.5,
-      font: fontR,
-      color: INK,
-    });
-    page.drawText(`${row.escalationPct}%`, {
-      x: marginX + tC1 + tC2 + tC3 + 6,
-      y: y - 15,
-      size: 9.5,
-      font: fontR,
-      color: INK,
-    });
+    drawCentered(
+      `Rs. ${row.monthlyRent.toLocaleString("en-IN")}/-`,
+      y - rh / 2 - 3,
+      9.5,
+      fontR,
+      marginX + tC1,
+      tC2
+    );
+    drawCentered(
+      sanitize(row.maintenance || "-"),
+      y - rh / 2 - 3,
+      9.5,
+      fontR,
+      marginX + tC1 + tC2,
+      tC3
+    );
+    drawCentered(
+      `${row.escalationPct}%`,
+      y - rh / 2 - 3,
+      9.5,
+      fontR,
+      marginX + tC1 + tC2 + tC3,
+      tC4
+    );
     y -= rh;
   }
 
@@ -1083,13 +1054,7 @@ export async function generateExactLeaveAndLicensePdf(
       borderWidth: 0.6,
     });
     noteLines.forEach((ln, idx) => {
-      page.drawText(ln, {
-        x: marginX + 8,
-        y: y - 15 - idx * 14.5,
-        size: 10.2,
-        font: fontR,
-        color: INK,
-      });
+      drawCentered(ln, y - 15 - idx * 14.5, 10.2, fontR, marginX + 8, contentW - 16);
     });
     y -= boxH + 10;
   }
@@ -1112,10 +1077,10 @@ export async function generateExactLeaveAndLicensePdf(
     drawCellBorder(marginX + sC1, y, sC2, hdrH);
     drawCellBorder(marginX + sC1 + sC2, y, sC3, hdrH);
     drawCellBorder(marginX + sC1 + sC2 + sC3, y, sC4, hdrH);
-    page.drawText("Co-Licensor Name", { x: marginX + 5, y: y - 15, size: 9.2, font: fontB, color: INK });
-    page.drawText("PAN Number", { x: marginX + sC1 + 5, y: y - 15, size: 9.2, font: fontB, color: INK });
-    page.drawText("Share %", { x: marginX + sC1 + sC2 + 5, y: y - 15, size: 9.2, font: fontB, color: INK });
-    page.drawText("Yr-1 Monthly Fee", { x: marginX + sC1 + sC2 + sC3 + 5, y: y - 15, size: 9.2, font: fontB, color: INK });
+    drawCentered("Co-Licensor Name", y - 15, 9.2, fontB, marginX, sC1);
+    drawCentered("PAN Number", y - 15, 9.2, fontB, marginX + sC1, sC2);
+    drawCentered("Share %", y - 15, 9.2, fontB, marginX + sC1 + sC2, sC3);
+    drawCentered("Yr-1 Monthly Fee", y - 15, 9.2, fontB, marginX + sC1 + sC2 + sC3, sC4);
     y -= hdrH;
     for (const ll of llList) {
       const rh = 21;
@@ -1125,10 +1090,10 @@ export async function generateExactLeaveAndLicensePdf(
       drawCellBorder(marginX + sC1, y, sC2, rh);
       drawCellBorder(marginX + sC1 + sC2, y, sC3, rh);
       drawCellBorder(marginX + sC1 + sC2 + sC3, y, sC4, rh);
-      page.drawText(sanitize(ll.name).slice(0, 28), { x: marginX + 5, y: y - 14, size: 9.2, font: fontR, color: INK });
-      page.drawText(ll.pan || "As per KYC", { x: marginX + sC1 + 5, y: y - 14, size: 9.2, font: fontR, color: INK });
-      page.drawText(`${ll.sharePercent}%`, { x: marginX + sC1 + sC2 + 5, y: y - 14, size: 9.2, font: fontR, color: INK });
-      page.drawText(`Rs. ${shareAmt.toLocaleString("en-IN")}/-`, { x: marginX + sC1 + sC2 + sC3 + 5, y: y - 14, size: 9.2, font: fontB, color: INK });
+      drawCentered(sanitize(ll.name).slice(0, 28), y - 14, 9.2, fontR, marginX, sC1);
+      drawCentered(ll.pan || "As per KYC", y - 14, 9.2, fontR, marginX + sC1, sC2);
+      drawCentered(`${ll.sharePercent}%`, y - 14, 9.2, fontR, marginX + sC1 + sC2, sC3);
+      drawCentered(`Rs. ${shareAmt.toLocaleString("en-IN")}/-`, y - 14, 9.2, fontB, marginX + sC1 + sC2 + sC3, sC4);
       y -= rh;
     }
     y -= 10;
@@ -1478,14 +1443,9 @@ export async function generateExactLeaveAndLicensePdf(
         8.6,
         infoW - 14
       ).slice(0, 6);
+      const infoStartY = y - (execBoxH - infoLines.length * 12) / 2 - 8;
       infoLines.forEach((ln, li) => {
-        page.drawText(ln, {
-          x: marginX + 7,
-          y: y - 16 - li * 12,
-          size: 8.6,
-          font: fontR,
-          color: INK,
-        });
+        drawCentered(ln, infoStartY - li * 12, 8.6, fontR, marginX + 7, infoW - 14);
       });
       await drawImageInBox(
         ex.photo,
@@ -1582,41 +1542,17 @@ export async function generateExactLeaveAndLicensePdf(
     addrLines: string[] = []
   ) => {
     let wy = y - 15;
-    page.drawText(`Name: ${sanitize(name || "")}`, {
-      x: cx + 7,
-      y: wy,
-      size: 9.0,
-      font: fontR,
-      color: INK,
-    });
+    drawCentered(`Name: ${sanitize(name || "")}`, wy, 9.0, fontR, cx, wColW);
     wy -= 13;
     if (parentage) {
-      page.drawText(`S/o / D/o: ${sanitize(parentage)}`, {
-        x: cx + 7,
-        y: wy,
-        size: 8.6,
-        font: fontR,
-        color: INK,
-      });
+      drawCentered(`S/o / D/o: ${sanitize(parentage)}`, wy, 8.6, fontR, cx, wColW);
       wy -= 12;
     }
     addrLines.forEach((ln) => {
-      page.drawText(ln, {
-        x: cx + 7,
-        y: wy,
-        size: 8.6,
-        font: fontR,
-        color: INK,
-      });
+      drawCentered(ln, wy, 8.6, fontR, cx, wColW);
       wy -= 11.5;
     });
-    page.drawText("Signature:", {
-      x: cx + 7,
-      y: y - wBodyH + 8,
-      size: 9.0,
-      font: fontB,
-      color: INK,
-    });
+    drawCentered("Signature:", y - wBodyH + 8, 9.0, fontB, cx, wColW);
   };
 
   drawWitnessCell(marginX, m.witness1Name, m.witness1Parentage, w1AddrLines);
