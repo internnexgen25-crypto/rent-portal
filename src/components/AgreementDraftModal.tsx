@@ -29,6 +29,7 @@ import {
   buildLegalAgreementDraft,
   buildYearlyRentSchedule,
   computeAgreementExpiryDate,
+  formatLegalOrdinalDate,
   parseEscalationPercent,
 } from "@/lib/leaseClassifier";
 
@@ -166,6 +167,7 @@ export function AgreementDraftModal({
   const [error, setError] = useState<string | null>(null);
 
   const isReadOnlyClient = role === "CLIENT" || role === "ACCOUNTS";
+  const isCompanyReadOnly = role === "ACCOUNTS" || role === "VENDOR";
   const clientCanDecide =
     role === "CLIENT" &&
     (siteCase.agreementStatus === "SENT_TO_CLIENT" ||
@@ -474,6 +476,32 @@ export function AgreementDraftModal({
     }
   };
 
+  const handleSaveClientCompanyDetails = async () => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/cases/${siteCase.id}/agreement`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientSaveCompanyDetails: true,
+          agreementMeta: meta,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not save company & signatory details.");
+        return;
+      }
+      await onSaved(data.case);
+      onClose();
+    } catch {
+      setError("Network error while saving company details.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleClientDecision = async (approve: boolean) => {
     setError(null);
     setSubmitting(true);
@@ -485,6 +513,7 @@ export function AgreementDraftModal({
           clientApprove: approve,
           clientRequestRevision: !approve,
           revisionNotes: revisionNote.trim() || undefined,
+          agreementMeta: meta,
         }),
       });
       const data = await res.json();
@@ -713,7 +742,20 @@ export function AgreementDraftModal({
                   </div>
 
                   <div>
-                    <label className={LABEL_CLS}>Agreement Signing Date</label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-sm font-semibold text-slate-700">
+                        Agreement Signing Date (Optional Skeleton)
+                      </label>
+                      {!isReadOnlyClient && meta.executionDate && (
+                        <button
+                          type="button"
+                          onClick={() => updateMeta("executionDate", "")}
+                          className="text-xs font-semibold text-[#F15A24] hover:underline"
+                        >
+                          Keep Empty
+                        </button>
+                      )}
+                    </div>
                     <input
                       disabled={isReadOnlyClient}
                       type="date"
@@ -723,6 +765,9 @@ export function AgreementDraftModal({
                       }
                       className={INPUT_CLS}
                     />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Leave empty to print blank signing skeleton line in PDF.
+                    </p>
                   </div>
 
                   <div>
@@ -811,14 +856,30 @@ export function AgreementDraftModal({
                   </div>
 
                   <div>
-                    <label className={LABEL_CLS}>Previous Agreement Date</label>
+                    <label className={LABEL_CLS}>
+                      Principal / Previous Agreement Date
+                    </label>
                     <input
                       disabled={isReadOnlyClient}
                       type="date"
                       value={meta.previousAgreementDate || ""}
-                      onChange={(e) =>
-                        updateMeta("previousAgreementDate", e.target.value)
-                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        updateMeta("previousAgreementDate", val);
+                        const sd = meta.securityDeposit ?? siteCase.securityDeposit ?? 0;
+                        if (
+                          !securityDepositNote ||
+                          securityDepositNote.includes("Principal Agreement") ||
+                          securityDepositNote.includes("carried forward")
+                        ) {
+                          const dateLbl = val
+                            ? formatLegalOrdinalDate(val)
+                            : "________________";
+                          setSecurityDepositNote(
+                            `Rs. ${sd.toLocaleString("en-IN")}/- as per Principal Agreement dated ${dateLbl} (interest-free & refundable, carried forward)`
+                          );
+                        }
+                      }}
                       className={INPUT_CLS}
                     />
                   </div>
@@ -982,13 +1043,13 @@ export function AgreementDraftModal({
 
                   <div>
                     <label className={LABEL_CLS}>
-                      Security Deposit Note
+                      Security Deposit Note (Per Principal Agreement)
                     </label>
                     <input
                       disabled={isReadOnlyClient}
                       value={securityDepositNote}
                       onChange={(e) => setSecurityDepositNote(e.target.value)}
-                      placeholder="e.g. Existing deposit carried forward"
+                      placeholder="e.g. Rs. 2,25,000/- as per Principal Agreement dated 18th November, 2021"
                       className={INPUT_CLS}
                     />
                   </div>
@@ -1658,7 +1719,7 @@ export function AgreementDraftModal({
                   <div>
                     <label className={LABEL_CLS}>Company Legal Name *</label>
                     <input
-                      disabled={isReadOnlyClient}
+                      disabled={isCompanyReadOnly}
                       value={meta.companyName || ""}
                       onChange={(e) =>
                         updateMeta("companyName", e.target.value)
@@ -1671,7 +1732,7 @@ export function AgreementDraftModal({
                   <div>
                     <label className={LABEL_CLS}>Companies Act Year</label>
                     <input
-                      disabled={isReadOnlyClient}
+                      disabled={isCompanyReadOnly}
                       value={meta.companyActYear || "2013"}
                       onChange={(e) =>
                         updateMeta("companyActYear", e.target.value)
@@ -1684,7 +1745,7 @@ export function AgreementDraftModal({
                   <div>
                     <label className={LABEL_CLS}>Company GSTIN *</label>
                     <input
-                      disabled={isReadOnlyClient}
+                      disabled={isCompanyReadOnly}
                       value={meta.companyGstin || ""}
                       onChange={(e) =>
                         updateMeta("companyGstin", e.target.value.toUpperCase())
@@ -1697,7 +1758,7 @@ export function AgreementDraftModal({
                   <div>
                     <label className={LABEL_CLS}>Company PAN</label>
                     <input
-                      disabled={isReadOnlyClient}
+                      disabled={isCompanyReadOnly}
                       value={meta.companyPan || ""}
                       onChange={(e) =>
                         updateMeta("companyPan", e.target.value.toUpperCase())
@@ -1712,7 +1773,7 @@ export function AgreementDraftModal({
                       Registered Office Address (GST Registered Address) *
                     </label>
                     <textarea
-                      disabled={isReadOnlyClient}
+                      disabled={isCompanyReadOnly}
                       rows={3}
                       value={meta.companyRegisteredAddress || ""}
                       onChange={(e) =>
@@ -1736,7 +1797,7 @@ export function AgreementDraftModal({
                       Person signing on behalf of the company (with Board Resolution date).
                     </p>
                   </div>
-                  {!isReadOnlyClient && (
+                  {!isCompanyReadOnly && (
                     <div className="flex flex-wrap items-center gap-2">
                       <label className="cursor-pointer rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
                         <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
@@ -1786,7 +1847,7 @@ export function AgreementDraftModal({
                           alt="Authorized Signatory"
                           className="w-20 h-24 object-cover rounded-lg border border-slate-300 mb-2"
                         />
-                        {!isReadOnlyClient && (
+                        {!isCompanyReadOnly && (
                           <div className="flex items-center gap-3">
                             <label className="cursor-pointer text-xs font-semibold text-[#F15A24] hover:underline">
                               Change Photo
@@ -1822,7 +1883,7 @@ export function AgreementDraftModal({
                         <div className="text-[11px] text-slate-500 mt-0.5 mb-2">
                           Printed on PDF Page 1 &amp; Execution Page (or left framed to affix physically)
                         </div>
-                        {!isReadOnlyClient && (
+                        {!isCompanyReadOnly && (
                           <label className="cursor-pointer rounded-xl bg-white border border-slate-300 hover:border-[#F15A24] text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
                             <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
                             Upload Signatory Photo
@@ -1851,7 +1912,7 @@ export function AgreementDraftModal({
                           alt="Signatory Signature & Seal"
                           className="h-16 max-w-[180px] object-contain rounded-lg border border-slate-300 bg-white p-1.5 mb-2"
                         />
-                        {!isReadOnlyClient && (
+                        {!isCompanyReadOnly && (
                           <div className="flex items-center gap-3">
                             <label className="cursor-pointer text-xs font-semibold text-[#F15A24] hover:underline">
                               Change Signature &amp; Seal
@@ -1887,7 +1948,7 @@ export function AgreementDraftModal({
                         <div className="text-[11px] text-slate-500 mt-0.5 mb-2">
                           Printed on Page 1 &amp; Execution Page (or left open as physical sign &amp; stamp box)
                         </div>
-                        {!isReadOnlyClient && (
+                        {!isCompanyReadOnly && (
                           <label className="cursor-pointer rounded-xl bg-white border border-slate-300 hover:border-[#F15A24] text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
                             <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
                             Upload Signature &amp; Seal
@@ -1915,7 +1976,7 @@ export function AgreementDraftModal({
                       Authorized Signatory Full Name *
                     </label>
                     <input
-                      disabled={isReadOnlyClient}
+                      disabled={isCompanyReadOnly}
                       value={meta.authorizedSignatoryName || ""}
                       onChange={(e) =>
                         updateMeta("authorizedSignatoryName", e.target.value)
@@ -1928,7 +1989,7 @@ export function AgreementDraftModal({
                   <div>
                     <label className={LABEL_CLS}>Board Resolution Date</label>
                     <input
-                      disabled={isReadOnlyClient}
+                      disabled={isCompanyReadOnly}
                       type="date"
                       value={meta.boardResolutionDate || ""}
                       onChange={(e) =>
@@ -1943,7 +2004,7 @@ export function AgreementDraftModal({
                       Signatory Aadhaar / UID Number
                     </label>
                     <input
-                      disabled={isReadOnlyClient}
+                      disabled={isCompanyReadOnly}
                       value={meta.authorizedSignatoryAadhaar || ""}
                       onChange={(e) =>
                         updateMeta(
@@ -1959,7 +2020,7 @@ export function AgreementDraftModal({
                   <div>
                     <label className={LABEL_CLS}>Signatory PAN Number</label>
                     <input
-                      disabled={isReadOnlyClient}
+                      disabled={isCompanyReadOnly}
                       value={meta.authorizedSignatoryPan || ""}
                       onChange={(e) =>
                         updateMeta(
@@ -1977,7 +2038,7 @@ export function AgreementDraftModal({
                       Signatory Parentage / Relation (S/o, D/o, W/o)
                     </label>
                     <input
-                      disabled={isReadOnlyClient}
+                      disabled={isCompanyReadOnly}
                       value={meta.authorizedSignatoryRelation || ""}
                       onChange={(e) =>
                         updateMeta(
@@ -1995,7 +2056,7 @@ export function AgreementDraftModal({
                       Signatory Residential Address
                     </label>
                     <textarea
-                      disabled={isReadOnlyClient}
+                      disabled={isCompanyReadOnly}
                       rows={3}
                       value={meta.authorizedSignatoryAddress || ""}
                       onChange={(e) =>
@@ -2032,7 +2093,7 @@ export function AgreementDraftModal({
                           Witness 1
                         </div>
                         <input
-                          disabled={isReadOnlyClient}
+                          disabled={isCompanyReadOnly}
                           value={meta.witness1Name || ""}
                           onChange={(e) =>
                             updateMeta("witness1Name", e.target.value)
@@ -2041,7 +2102,7 @@ export function AgreementDraftModal({
                           className={INPUT_CLS}
                         />
                         <textarea
-                          disabled={isReadOnlyClient}
+                          disabled={isCompanyReadOnly}
                           rows={2}
                           value={meta.witness1Address || ""}
                           onChange={(e) =>
@@ -2056,7 +2117,7 @@ export function AgreementDraftModal({
                           Witness 2
                         </div>
                         <input
-                          disabled={isReadOnlyClient}
+                          disabled={isCompanyReadOnly}
                           value={meta.witness2Name || ""}
                           onChange={(e) =>
                             updateMeta("witness2Name", e.target.value)
@@ -2065,7 +2126,7 @@ export function AgreementDraftModal({
                           className={INPUT_CLS}
                         />
                         <textarea
-                          disabled={isReadOnlyClient}
+                          disabled={isCompanyReadOnly}
                           rows={2}
                           value={meta.witness2Address || ""}
                           onChange={(e) =>
@@ -2314,6 +2375,17 @@ export function AgreementDraftModal({
                   </button>
                 </div>
               </div>
+            )}
+
+            {role === "CLIENT" && (
+              <button
+                disabled={submitting}
+                type="button"
+                onClick={handleSaveClientCompanyDetails}
+                className="rounded-xl bg-[#F15A24] hover:bg-[#DC4B17] text-white px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                {submitting ? "Saving..." : "Save Company & Signatory"}
+              </button>
             )}
 
             {role === "VENDOR" && (

@@ -289,6 +289,26 @@ export function AdminDashboard({
   const [creatingUser, setCreatingUser] = useState(false);
   const [showUserPassword, setShowUserPassword] = useState(false);
   const [userError, setUserError] = useState<string | null>(null);
+  const [editingUser, setEditingUser] = useState<PublicUser | null>(null);
+  const [editUserForm, setEditUserForm] = useState({
+    name: "",
+    email: "",
+    secondaryEmails: "",
+    phone: "",
+    role: "CLIENT" as UserRole,
+    authorizedPerson: "",
+    gstin: "",
+    pan: "",
+    registeredAddress: "",
+    correspondingAddress: "",
+    city: "",
+    state: "",
+    pincode: "",
+    password: "",
+  });
+  const [showEditUserPassword, setShowEditUserPassword] = useState(false);
+  const [savingUserEdit, setSavingUserEdit] = useState(false);
+  const [editUserError, setEditUserError] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (openAddModalSignal && openAddModalSignal > 0) {
@@ -958,6 +978,74 @@ export function AdminDashboard({
     if (res.ok) {
       await onRefresh();
       showToast(active ? "User activated." : "User deactivated.");
+    }
+  };
+
+  const openEditUserModal = (u: PublicUser) => {
+    setEditUserError(null);
+    setShowEditUserPassword(false);
+    setEditingUser(u);
+    setEditUserForm({
+      name: u.name || "",
+      email: u.email || "",
+      secondaryEmails:
+        ((u as PublicUser & { secondaryEmails?: string }).secondaryEmails) || "",
+      phone: u.phone || "",
+      role: u.role,
+      authorizedPerson: u.authorizedPerson || "",
+      gstin: u.gstin || "",
+      pan: u.pan || "",
+      registeredAddress: u.registeredAddress || "",
+      correspondingAddress: u.correspondingAddress || "",
+      city: u.city || "",
+      state: u.state || "",
+      pincode: u.pincode || "",
+      password: "",
+    });
+  };
+
+  const handleSaveUserEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setEditUserError(null);
+    setSavingUserEdit(true);
+    try {
+      const payload: Record<string, unknown> = {
+        userId: editingUser.id,
+        name: editUserForm.name,
+        email: editUserForm.email,
+        secondaryEmails: editUserForm.secondaryEmails,
+        phone: editUserForm.phone,
+        role: editUserForm.role,
+        authorizedPerson: editUserForm.authorizedPerson,
+        gstin: editUserForm.gstin,
+        pan: editUserForm.pan,
+        registeredAddress: editUserForm.registeredAddress,
+        correspondingAddress: editUserForm.correspondingAddress,
+        city: editUserForm.city,
+        state: editUserForm.state,
+        pincode: editUserForm.pincode,
+      };
+      if (editUserForm.password.trim()) {
+        payload.password = editUserForm.password.trim();
+      }
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEditUserError(data.error || "Could not update user.");
+        return;
+      }
+      setEditingUser(null);
+      await onRefresh();
+      showToast(`Updated ${data.user.name} cleanly.`);
+    } catch {
+      setEditUserError("Network error while saving user updates.");
+    } finally {
+      setSavingUserEdit(false);
     }
   };
 
@@ -3520,19 +3608,246 @@ export function AdminDashboard({
                       {u.email} • {u.phone}
                     </div>
                   </div>
-                  <button
-                    onClick={() => handleToggleUserActive(u.id, !u.active)}
-                    className={`rounded-xl px-3 py-1.5 font-bold border transition ${
-                      u.active
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                        : "border-gray-200 bg-gray-100 text-gray-500"
-                    }`}
-                  >
-                    {u.active ? "Active" : "Disabled"}
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditUserModal(u)}
+                      className="rounded-xl px-3 py-1.5 font-bold border border-[#E5E7EB] bg-white hover:border-[#F15A24] text-[#18181B] transition"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => handleToggleUserActive(u.id, !u.active)}
+                      className={`rounded-xl px-3 py-1.5 font-bold border transition ${
+                        u.active
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : "border-gray-200 bg-gray-100 text-gray-500"
+                      }`}
+                    >
+                      {u.active ? "Active" : "Disabled"}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== EDIT CLIENT / USER MODAL ==================== */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white text-[#18181B] max-w-2xl w-full rounded-2xl shadow-xl border border-[#E5E7EB] overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#E5E7EB] flex items-center justify-between bg-[#F9FAFB]">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#F15A24]">
+                  Edit {editingUser.role} Account
+                </span>
+                <h3 className="text-base font-extrabold text-[#18181B]">
+                  {editingUser.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="p-1.5 rounded-lg hover:bg-gray-200 text-gray-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form
+              onSubmit={handleSaveUserEdit}
+              className="p-6 space-y-4 text-xs max-h-[80vh] overflow-y-auto"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    Company / Full Name *
+                  </label>
+                  <input
+                    required
+                    value={editUserForm.name}
+                    onChange={(e) =>
+                      setEditUserForm({ ...editUserForm, name: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#D1D5DB] text-sm text-[#18181B]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    Authorized Signatory / Contact Person
+                  </label>
+                  <input
+                    value={editUserForm.authorizedPerson}
+                    onChange={(e) =>
+                      setEditUserForm({
+                        ...editUserForm,
+                        authorizedPerson: e.target.value,
+                      })
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#D1D5DB] text-sm text-[#18181B]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    Primary Email *
+                  </label>
+                  <input
+                    required
+                    type="email"
+                    value={editUserForm.email}
+                    onChange={(e) =>
+                      setEditUserForm({ ...editUserForm, email: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#D1D5DB] text-sm text-[#18181B]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    Secondary Emails (comma separated)
+                  </label>
+                  <input
+                    value={editUserForm.secondaryEmails}
+                    onChange={(e) =>
+                      setEditUserForm({
+                        ...editUserForm,
+                        secondaryEmails: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. accounts@company.com"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#D1D5DB] text-sm text-[#18181B]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    Phone Number
+                  </label>
+                  <input
+                    value={editUserForm.phone}
+                    onChange={(e) =>
+                      setEditUserForm({ ...editUserForm, phone: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#D1D5DB] text-sm text-[#18181B]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    Reset Password (Optional)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showEditUserPassword ? "text" : "password"}
+                      value={editUserForm.password}
+                      onChange={(e) =>
+                        setEditUserForm({
+                          ...editUserForm,
+                          password: e.target.value,
+                        })
+                      }
+                      placeholder="Leave blank to keep unchanged"
+                      className="w-full pl-3.5 pr-9 py-2 rounded-xl bg-white border border-[#D1D5DB] text-sm text-[#18181B]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowEditUserPassword((v) => !v)}
+                      aria-label={showEditUserPassword ? "Hide password" : "Show password"}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                    >
+                      {showEditUserPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    GSTIN
+                  </label>
+                  <input
+                    value={editUserForm.gstin}
+                    onChange={(e) =>
+                      setEditUserForm({
+                        ...editUserForm,
+                        gstin: e.target.value.toUpperCase(),
+                      })
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#D1D5DB] font-mono text-sm uppercase text-[#18181B]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    PAN Number
+                  </label>
+                  <input
+                    value={editUserForm.pan}
+                    onChange={(e) =>
+                      setEditUserForm({
+                        ...editUserForm,
+                        pan: e.target.value.toUpperCase(),
+                      })
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#D1D5DB] font-mono text-sm uppercase text-[#18181B]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    Registered Office Address
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={editUserForm.registeredAddress}
+                    onChange={(e) =>
+                      setEditUserForm({
+                        ...editUserForm,
+                        registeredAddress: e.target.value,
+                      })
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#D1D5DB] text-sm text-[#18181B]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-[#52525B] mb-1">
+                    Corresponding Address
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={editUserForm.correspondingAddress}
+                    onChange={(e) =>
+                      setEditUserForm({
+                        ...editUserForm,
+                        correspondingAddress: e.target.value,
+                      })
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#D1D5DB] text-sm text-[#18181B]"
+                  />
+                </div>
+              </div>
+
+              {editUserError && (
+                <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 font-semibold text-red-700">
+                  {editUserError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#18181B] px-4 py-2 font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  disabled={savingUserEdit}
+                  type="submit"
+                  className="rounded-xl bg-[#F15A24] hover:bg-[#D94D1A] text-white px-5 py-2 font-bold"
+                >
+                  {savingUserEdit ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -53,6 +53,7 @@ const AgreementSchema = z.object({
   sendToClient: z.boolean().optional(),
   clientApprove: z.boolean().optional(),
   clientRequestRevision: z.boolean().optional(),
+  clientSaveCompanyDetails: z.boolean().optional(),
   revisionNotes: z.string().trim().optional(),
   markExecuted: z.boolean().optional(),
 });
@@ -128,17 +129,118 @@ export async function POST(
   const body = parsed.data;
   const now = new Date();
 
-  // CLIENT: Approve (sets CLIENT_APPROVED cleanly, DISTINCT from EXECUTED!) or Request Revisions
+  // CLIENT: Can edit own Company GST / Registered Office / Authorized Signatory / Witnesses
+  // AND/OR Approve or Request Revisions
   if (user.role === "CLIENT") {
     if (found.clientUserId !== user.id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
-    if (!body.clientApprove && !body.clientRequestRevision) {
+    const isDecision = Boolean(body.clientApprove || body.clientRequestRevision);
+    if (!isDecision && !body.clientSaveCompanyDetails) {
       return NextResponse.json(
-        { error: "Client can only approve draft or request revisions." },
+        { error: "Client can save company/signatory details, approve draft, or request revisions." },
         { status: 403 }
       );
     }
+
+    const mappedBefore = mapCaseRecord(found);
+    const incomingMeta =
+      body.agreementMeta && typeof body.agreementMeta === "object"
+        ? (body.agreementMeta as Record<string, unknown>)
+        : undefined;
+
+    // Allow Client to edit only Company, Authorized Signatory, and Witness fields
+    const clientUpdatedMeta = incomingMeta
+      ? {
+          ...(mappedBefore.agreementMeta || {}),
+          ...(typeof incomingMeta.companyName === "string" ? { companyName: incomingMeta.companyName } : {}),
+          ...(typeof incomingMeta.companyActYear === "string" ? { companyActYear: incomingMeta.companyActYear } : {}),
+          ...(typeof incomingMeta.companyGstin === "string" ? { companyGstin: incomingMeta.companyGstin } : {}),
+          ...(typeof incomingMeta.companyPan === "string" ? { companyPan: incomingMeta.companyPan } : {}),
+          ...(typeof incomingMeta.companyRegisteredAddress === "string"
+            ? { companyRegisteredAddress: incomingMeta.companyRegisteredAddress }
+            : {}),
+          ...(typeof incomingMeta.authorizedSignatoryName === "string"
+            ? { authorizedSignatoryName: incomingMeta.authorizedSignatoryName }
+            : {}),
+          ...(typeof incomingMeta.authorizedSignatoryAadhaar === "string"
+            ? { authorizedSignatoryAadhaar: incomingMeta.authorizedSignatoryAadhaar }
+            : {}),
+          ...(typeof incomingMeta.authorizedSignatoryPan === "string"
+            ? { authorizedSignatoryPan: incomingMeta.authorizedSignatoryPan }
+            : {}),
+          ...(typeof incomingMeta.authorizedSignatoryRelation === "string"
+            ? { authorizedSignatoryRelation: incomingMeta.authorizedSignatoryRelation }
+            : {}),
+          ...(typeof incomingMeta.authorizedSignatoryAddress === "string"
+            ? { authorizedSignatoryAddress: incomingMeta.authorizedSignatoryAddress }
+            : {}),
+          ...(typeof incomingMeta.authorizedSignatoryPhotoBase64 === "string"
+            ? { authorizedSignatoryPhotoBase64: incomingMeta.authorizedSignatoryPhotoBase64 }
+            : {}),
+          ...(typeof incomingMeta.authorizedSignatorySignatureBase64 === "string"
+            ? { authorizedSignatorySignatureBase64: incomingMeta.authorizedSignatorySignatureBase64 }
+            : {}),
+          ...(typeof incomingMeta.boardResolutionDate === "string"
+            ? { boardResolutionDate: incomingMeta.boardResolutionDate }
+            : {}),
+          ...(typeof incomingMeta.witness1Name === "string" ? { witness1Name: incomingMeta.witness1Name } : {}),
+          ...(typeof incomingMeta.witness1Parentage === "string"
+            ? { witness1Parentage: incomingMeta.witness1Parentage }
+            : {}),
+          ...(typeof incomingMeta.witness1Address === "string"
+            ? { witness1Address: incomingMeta.witness1Address }
+            : {}),
+          ...(typeof incomingMeta.witness2Name === "string" ? { witness2Name: incomingMeta.witness2Name } : {}),
+          ...(typeof incomingMeta.witness2Parentage === "string"
+            ? { witness2Parentage: incomingMeta.witness2Parentage }
+            : {}),
+          ...(typeof incomingMeta.witness2Address === "string"
+            ? { witness2Address: incomingMeta.witness2Address }
+            : {}),
+        }
+      : undefined;
+
+    if (body.clientSaveCompanyDetails && !isDecision) {
+      const updatedMetaJson = clientUpdatedMeta
+        ? JSON.stringify(
+            buildLegalAgreementDraft(mappedBefore, {
+              agreementMeta: clientUpdatedMeta as unknown as import("@/types/portal").AgreementStructuredData,
+              maskClientIdentity: false,
+            }).agreementMeta
+          )
+        : found.agreementMetaJson;
+
+      const updatedCompanyOnly = await prisma.$transaction(async (tx) => {
+        if (found.agreementVersions.length > 0 && clientUpdatedMeta) {
+          await tx.agreementVersion.update({
+            where: { id: found.agreementVersions[0].id },
+            data: { agreementMetaJson: updatedMetaJson },
+          });
+        }
+        return tx.negotiationCase.update({
+          where: { id },
+          data: {
+            agreementMetaJson: updatedMetaJson,
+            auditTrail: {
+              create: {
+                actor: user.name,
+                actorRole: "CLIENT",
+                action: "CLIENT_UPDATED_SIGNATORY_DETAILS",
+                detail: "Client updated Company GST, Registered Office, or Authorized Signatory details on Agreement.",
+              },
+            },
+          },
+          include: CASE_INCLUDE,
+        });
+      });
+
+      const mappedRes = mapCaseRecord(updatedCompanyOnly);
+      return NextResponse.json({
+        case: redactCaseForRole(mappedRes, "CLIENT"),
+      });
+    }
+
     const reviewable = [
       "SENT_TO_CLIENT",
       "UNDER_CLIENT_REVIEW",
@@ -154,6 +256,15 @@ export async function POST(
     const isApprove = Boolean(body.clientApprove);
     const nextDocStatus = isApprove ? "CLIENT_APPROVED" : "REVISION_REQUESTED";
 
+    const updatedMetaJson = clientUpdatedMeta
+      ? JSON.stringify(
+          buildLegalAgreementDraft(mappedBefore, {
+            agreementMeta: clientUpdatedMeta as unknown as import("@/types/portal").AgreementStructuredData,
+            maskClientIdentity: false,
+          }).agreementMeta
+        )
+      : undefined;
+
     const updatedClientAction = await prisma.$transaction(async (tx) => {
       if (found.agreementVersions.length > 0) {
         const latestVer = found.agreementVersions[0];
@@ -162,6 +273,7 @@ export async function POST(
           data: {
             docStatus: nextDocStatus,
             clientRemarks: body.revisionNotes?.trim() || latestVer.clientRemarks,
+            ...(updatedMetaJson ? { agreementMetaJson: updatedMetaJson } : {}),
             ...(isApprove ? { approvedBy: user.name, approvedAt: now } : {}),
           },
         });
@@ -178,6 +290,7 @@ export async function POST(
         where: { id },
         data: {
           agreementStatus: nextDocStatus,
+          ...(updatedMetaJson ? { agreementMetaJson: updatedMetaJson } : {}),
           ...(isApprove
             ? {
                 clientApprovedAt: now,

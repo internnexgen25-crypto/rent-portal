@@ -15,9 +15,23 @@ const CreateUserSchema = z.object({
   role: z.enum(["ADMIN", "CLIENT", "VENDOR", "ACCOUNTS"]).default("VENDOR"),
 });
 
-const ToggleUserSchema = z.object({
+const PatchUserSchema = z.object({
   userId: z.string().min(1),
-  active: z.boolean(),
+  active: z.boolean().optional(),
+  name: z.string().trim().min(2).optional(),
+  email: z.string().trim().email().optional(),
+  secondaryEmails: z.string().trim().optional(),
+  phone: z.string().trim().optional(),
+  role: z.enum(["ADMIN", "CLIENT", "VENDOR", "ACCOUNTS"]).optional(),
+  authorizedPerson: z.string().trim().optional(),
+  gstin: z.string().trim().optional(),
+  pan: z.string().trim().optional(),
+  registeredAddress: z.string().trim().optional(),
+  correspondingAddress: z.string().trim().optional(),
+  city: z.string().trim().optional(),
+  state: z.string().trim().optional(),
+  pincode: z.string().trim().optional(),
+  password: z.string().min(4).optional(),
 });
 
 export async function GET() {
@@ -80,22 +94,55 @@ export async function PATCH(req: NextRequest) {
   }
 
   const json = await req.json().catch(() => null);
-  const parsed = ToggleUserSchema.safeParse(json);
+  const parsed = PatchUserSchema.safeParse(json);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid payload." }, { status: 400 });
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Invalid payload." },
+      { status: 400 }
+    );
   }
 
-  if (parsed.data.userId === current.id) {
+  const d = parsed.data;
+  if (d.userId === current.id && d.active === false) {
     return NextResponse.json(
       { error: "You cannot deactivate your own admin login." },
       { status: 400 }
     );
   }
 
+  if (d.email) {
+    const conflict = await prisma.user.findFirst({
+      where: { email: d.email.toLowerCase(), NOT: { id: d.userId } },
+    });
+    if (conflict) {
+      return NextResponse.json(
+        { error: "Another user already uses that primary email." },
+        { status: 409 }
+      );
+    }
+  }
+
+  const updateData: Record<string, unknown> = {};
+  if (typeof d.active === "boolean") updateData.active = d.active;
+  if (d.name !== undefined) updateData.name = d.name;
+  if (d.email !== undefined) updateData.email = d.email.toLowerCase();
+  if (d.secondaryEmails !== undefined) updateData.secondaryEmails = d.secondaryEmails;
+  if (d.phone !== undefined) updateData.phone = d.phone;
+  if (d.role !== undefined && d.userId !== current.id) updateData.role = d.role;
+  if (d.authorizedPerson !== undefined) updateData.authorizedPerson = d.authorizedPerson;
+  if (d.gstin !== undefined) updateData.gstin = d.gstin.toUpperCase();
+  if (d.pan !== undefined) updateData.pan = d.pan.toUpperCase();
+  if (d.registeredAddress !== undefined) updateData.registeredAddress = d.registeredAddress;
+  if (d.correspondingAddress !== undefined) updateData.correspondingAddress = d.correspondingAddress;
+  if (d.city !== undefined) updateData.city = d.city;
+  if (d.state !== undefined) updateData.state = d.state;
+  if (d.pincode !== undefined) updateData.pincode = d.pincode;
+  if (d.password) updateData.passwordHash = hashPassword(d.password);
+
   const updated = await prisma.user
     .update({
-      where: { id: parsed.data.userId },
-      data: { active: parsed.data.active },
+      where: { id: d.userId },
+      data: updateData,
     })
     .catch(() => null);
 

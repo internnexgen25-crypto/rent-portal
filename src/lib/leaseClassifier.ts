@@ -206,6 +206,31 @@ export function buildYearlyRentSchedule(params: {
   return rows;
 }
 
+function deduplicateAddressParts(parts: (string | undefined | null)[]): string {
+  const clean: string[] = [];
+  for (const raw of parts) {
+    const p = (raw || "").trim();
+    if (!p) continue;
+    const joinedLower = clean.join(", ").toLowerCase();
+    if (joinedLower.includes(p.toLowerCase())) continue;
+    clean.push(p);
+  }
+  return clean.join(", ");
+}
+
+function splitLandlordNames(raw?: string | null): string[] {
+  const s = (raw || "").trim();
+  if (!s) return [];
+  // Only auto-split when explicit "&" or " and " separates multiple owners
+  if (/\s+(?:&|and)\s+/i.test(s)) {
+    return s
+      .split(/\s+(?:&|and)\s+/i)
+      .map((x) => x.trim())
+      .filter(Boolean);
+  }
+  return [s];
+}
+
 export function buildDefaultAgreementMeta(
   c: NegotiationCase,
   opts: LegalTemplateOptions = {}
@@ -235,8 +260,13 @@ export function buildDefaultAgreementMeta(
           maintenance: saved.maintenancePerMonth || "-",
         });
 
-  const premisesParts = [c.propertyAddress, c.city, c.state, c.pincode].filter(Boolean);
-  const defaultPremisesAddr = premisesParts.join(", ");
+  const defaultPremisesAddr = deduplicateAddressParts([
+    c.propertyAddress,
+    c.area,
+    c.city,
+    c.state,
+    c.pincode,
+  ]);
 
   const mask = Boolean(opts.maskClientIdentity);
   const defaultCompanyName = mask
@@ -248,50 +278,83 @@ export function buildDefaultAgreementMeta(
 
   const prevDateFallback = c.liveDate || "";
 
-  const primaryLandlordName = saved.landlordName ?? c.landlordName ?? "";
-  const primaryLandlordPan = saved.landlordPan ?? c.landlordPan ?? "";
-  const primaryLandlordGstin = saved.landlordGstin ?? c.landlordGstin ?? "";
+  const fetchedNames = splitLandlordNames(c.landlordName);
+  const primaryLandlordName =
+    (saved.landlordName && saved.landlordName.trim()) ||
+    fetchedNames[0] ||
+    c.landlordName ||
+    "";
+  const primaryLandlordPan =
+    (saved.landlordPan && saved.landlordPan.trim()) || c.landlordPan || "";
+  const primaryLandlordGstin =
+    (saved.landlordGstin && saved.landlordGstin.trim()) || c.landlordGstin || "";
 
-  const normalizedLandlords =
-    saved.landlords && saved.landlords.length > 0
-      ? saved.landlords.map((ll, idx) => ({
-          name: ll.name ?? (idx === 0 ? primaryLandlordName : ""),
-          sharePercent:
-            typeof ll.sharePercent === "number"
-              ? ll.sharePercent
-              : Number((100 / saved.landlords!.length).toFixed(2)),
-          aadhaar: ll.aadhaar ?? (idx === 0 ? saved.landlordAadhaar ?? "" : ""),
-          pan: ll.pan ?? (idx === 0 ? primaryLandlordPan : ""),
-          gstin: ll.gstin ?? (idx === 0 ? primaryLandlordGstin : ""),
-          age: ll.age ?? (idx === 0 ? saved.landlordAge ?? "" : ""),
-          relation: ll.relation ?? (idx === 0 ? saved.landlordRelation ?? "" : ""),
-          address: ll.address ?? (idx === 0 ? saved.landlordAddress ?? "" : ""),
-          photoBase64:
-            ll.photoBase64 ?? (idx === 0 ? saved.landlordPhotoBase64 ?? "" : ""),
-          signatureBase64:
-            ll.signatureBase64 ??
-            (idx === 0 ? saved.landlordSignatureBase64 ?? "" : ""),
-        }))
-      : [
-          {
-            name: primaryLandlordName,
-            sharePercent: 100,
-            aadhaar: saved.landlordAadhaar ?? "",
-            pan: primaryLandlordPan,
-            gstin: primaryLandlordGstin,
-            age: saved.landlordAge ?? "",
-            relation: saved.landlordRelation ?? "",
-            address: saved.landlordAddress ?? "",
-            photoBase64: saved.landlordPhotoBase64 ?? "",
-            signatureBase64: saved.landlordSignatureBase64 ?? "",
-          },
-        ];
+  const hasSavedNamedLandlords =
+    Array.isArray(saved.landlords) &&
+    saved.landlords.some((ll) => Boolean(ll.name && ll.name.trim()));
+
+  const normalizedLandlords = hasSavedNamedLandlords
+    ? saved.landlords!.map((ll, idx) => ({
+        name:
+          (ll.name && ll.name.trim()) ||
+          fetchedNames[idx] ||
+          (idx === 0 ? primaryLandlordName : ""),
+        sharePercent:
+          typeof ll.sharePercent === "number"
+            ? ll.sharePercent
+            : Number((100 / saved.landlords!.length).toFixed(2)),
+        aadhaar: ll.aadhaar ?? (idx === 0 ? saved.landlordAadhaar ?? "" : ""),
+        pan: ll.pan ?? (idx === 0 ? primaryLandlordPan : ""),
+        gstin: ll.gstin ?? (idx === 0 ? primaryLandlordGstin : ""),
+        age: ll.age ?? (idx === 0 ? saved.landlordAge ?? "" : ""),
+        relation: ll.relation ?? (idx === 0 ? saved.landlordRelation ?? "" : ""),
+        address: ll.address ?? (idx === 0 ? saved.landlordAddress ?? "" : ""),
+        photoBase64:
+          ll.photoBase64 ?? (idx === 0 ? saved.landlordPhotoBase64 ?? "" : ""),
+        signatureBase64:
+          ll.signatureBase64 ??
+          (idx === 0 ? saved.landlordSignatureBase64 ?? "" : ""),
+      }))
+    : fetchedNames.length > 1
+    ? fetchedNames.map((nm, idx) => {
+        const even = Number((100 / fetchedNames.length).toFixed(2));
+        const share =
+          idx === fetchedNames.length - 1
+            ? Number((100 - even * (fetchedNames.length - 1)).toFixed(2))
+            : even;
+        return {
+          name: nm,
+          sharePercent: share,
+          aadhaar: idx === 0 ? saved.landlordAadhaar ?? "" : "",
+          pan: idx === 0 ? primaryLandlordPan : "",
+          gstin: idx === 0 ? primaryLandlordGstin : "",
+          age: idx === 0 ? saved.landlordAge ?? "" : "",
+          relation: idx === 0 ? saved.landlordRelation ?? "" : "",
+          address: idx === 0 ? saved.landlordAddress ?? "" : "",
+          photoBase64: idx === 0 ? saved.landlordPhotoBase64 ?? "" : "",
+          signatureBase64: idx === 0 ? saved.landlordSignatureBase64 ?? "" : "",
+        };
+      })
+    : [
+        {
+          name: primaryLandlordName,
+          sharePercent: 100,
+          aadhaar: saved.landlordAadhaar ?? "",
+          pan: primaryLandlordPan,
+          gstin: primaryLandlordGstin,
+          age: saved.landlordAge ?? "",
+          relation: saved.landlordRelation ?? "",
+          address: saved.landlordAddress ?? "",
+          photoBase64: saved.landlordPhotoBase64 ?? "",
+          signatureBase64: saved.landlordSignatureBase64 ?? "",
+        },
+      ];
 
   const leadLL = normalizedLandlords[0];
 
   return {
-    executionDate:
-      saved.executionDate || new Date().toISOString().slice(0, 10),
+    // Leave signing/execution date empty by default so draft remains a clean unexecuted skeleton until filled
+    executionDate: saved.executionDate?.trim() || "",
     executionPlace: saved.executionPlace || c.city || "",
     effectiveDate: effDate,
     expiryDate,
@@ -417,9 +480,13 @@ export function buildLegalAgreementDraft(
     c.landlordGstin && c.landlordGstin.trim().length > 5 ? "FCM" : "RCM";
 
   const maxAllowedDeposit = agreedRent * 6;
+  const resolvedMeta = buildDefaultAgreementMeta(c, opts);
+  const principalRefDate = resolvedMeta.previousAgreementDate
+    ? formatLegalOrdinalDate(resolvedMeta.previousAgreementDate)
+    : "________________";
   const currentDepositText = c.securityDeposit
-    ? `Rs. ${c.securityDeposit.toLocaleString("en-IN")} (within 6-month commercial cap of Rs. ${maxAllowedDeposit.toLocaleString("en-IN")} under Model Tenancy Act, 2021 Sec. 11)`
-    : `Interest-free refundable Security Deposit capped at max 6 months revised rent (Rs. ${maxAllowedDeposit.toLocaleString("en-IN")}), refundable within 30 days of peaceful handover under Model Tenancy Act, 2021 Sec. 11(2)`;
+    ? `Rs. ${c.securityDeposit.toLocaleString("en-IN")}/- as per Principal Agreement dated ${principalRefDate} (interest-free & refundable, carried forward)`
+    : `Interest-free refundable Security Deposit as per Principal Agreement dated ${principalRefDate} (capped at max 6 months revised rent Rs. ${maxAllowedDeposit.toLocaleString("en-IN")}/- under Model Tenancy Act, 2021 Sec. 11)`;
 
   const securityDepositNote =
     opts.securityDepositNote?.trim() ||
@@ -472,8 +539,9 @@ export function buildLegalAgreementDraft(
 
   const cityStateText = `${c.city || "Local Municipal Jurisdiction"}${c.state ? `, ${c.state}` : ""}`;
 
-  const resolvedMeta = buildDefaultAgreementMeta(c, opts);
-  const execDateLabel = formatLegalOrdinalDate(resolvedMeta.executionDate || effectiveDate);
+  const execDateLabel = resolvedMeta.executionDate?.trim()
+    ? formatLegalOrdinalDate(resolvedMeta.executionDate)
+    : "__________________________";
   const effDateLabel = formatLegalOrdinalDate(effectiveDate);
   const execCityLabel = resolvedMeta.executionPlace || cityStateText;
   const llList =

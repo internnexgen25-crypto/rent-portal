@@ -303,13 +303,15 @@ export async function generateExactLeaveAndLicensePdf(
   ).trim();
 
   const execDateStr = sanitize(
-    m.executionDate
+    m.executionDate?.trim()
       ? formatLegalOrdinalDate(m.executionDate)
-      : formatLegalOrdinalDate(new Date().toISOString().slice(0, 10))
+      : "____________________________"
   );
   const execPlaceStr = sanitize(m.executionPlace || c.city || "India");
   const effDateStr = sanitize(
-    m.effectiveDate ? formatLegalOrdinalDate(m.effectiveDate) : execDateStr
+    m.effectiveDate
+      ? formatLegalOrdinalDate(m.effectiveDate)
+      : formatLegalOrdinalDate(new Date().toISOString().slice(0, 10))
   );
   const expDateStr = sanitize(
     m.expiryDate ? formatLegalOrdinalDate(m.expiryDate) : ""
@@ -649,7 +651,14 @@ export async function generateExactLeaveAndLicensePdf(
           `Rs. ${Math.round((yr1Base * ll.sharePercent) / 100).toLocaleString("en-IN")}/- (${ll.sharePercent}%)`,
         ])
       : []),
-    ["SECURITY DEPOSIT", `Rs. ${sdAmt.toLocaleString("en-IN")}/-`],
+    [
+      "SECURITY DEPOSIT",
+      `Rs. ${sdAmt.toLocaleString("en-IN")}/-${
+        prevAgrDateStr
+          ? ` (As per Principal Agr. dtd. ${prevAgrDateStr})`
+          : " (As per Principal Agreement)"
+      }`,
+    ],
     [
       m.stampDutyPercent
         ? `STAMP DUTY TO BE PAID @ ${m.stampDutyPercent}%`
@@ -681,24 +690,39 @@ export async function generateExactLeaveAndLicensePdf(
     const lblLines = wrapText(
       lbl,
       i === summaryRows.length - 1 ? fontB : fontR,
-      9.3,
+      9.2,
       sCol1 - 10
     );
-    const rh = Math.max(21, lblLines.length * 12 + 9);
+    const valLines = wrapText(val, fontR, 9.1, sCol3 - 12);
+    const lineCount = Math.max(lblLines.length, valLines.length);
+    const rh = Math.max(20, lineCount * 11.5 + 8);
+    if (y - rh < bottomLimit) {
+      newPage();
+    }
     drawCellBorder(sumX, y, sCol1, rh);
     drawCellBorder(sumX + sCol1, y, sCol2, rh);
     drawCellBorder(sumX + sCol1 + sCol2, y, sCol3, rh);
     lblLines.forEach((ln, li) => {
       page.drawText(ln, {
         x: sumX + 6,
-        y: y - 14 - li * 11,
-        size: 9.3,
+        y: y - 13.5 - li * 11,
+        size: 9.2,
         font: i === summaryRows.length - 1 ? fontB : fontR,
         color: INK,
       });
     });
     drawCentered(":", y - rh / 2 - 3, 9.5, fontR, sumX + sCol1, sCol2);
-    drawCentered(val, y - rh / 2 - 3, 9.5, fontR, sumX + sCol1 + sCol2, sCol3);
+    const valStartY = y - (rh - valLines.length * 11) / 2 - 8.5;
+    valLines.forEach((ln, vi) => {
+      drawCentered(
+        ln,
+        valStartY - vi * 11,
+        9.1,
+        fontR,
+        sumX + sCol1 + sCol2,
+        sCol3
+      );
+    });
     y -= rh;
   }
 
@@ -1120,7 +1144,9 @@ export async function generateExactLeaveAndLicensePdf(
       "en-IN"
     )}/- (${inrWords(
       sdAmt
-    )}) (hereinafter referred to as the "Security Deposit"), which has already been paid by the Licensee to the Licensor under the Previous Leave and License Agreement. The Licensor hereby acknowledges and confirms the receipt and continued retention of the aforesaid Security Deposit.`
+    )}) (hereinafter referred to as the "Security Deposit"), as per the Principal Agreement${
+      prevAgrDateStr ? ` dated ${prevAgrDateStr}` : ""
+    }, which has already been paid by the Licensee to the Licensor. The Licensor hereby acknowledges and confirms the receipt and continued retention of the aforesaid Security Deposit.`
   );
   drawPara(
     `3.7. The Licensor shall, on termination or expiry of the Leave & License of the Licensed Premises, refund to the Licensee the interest-free Security Deposit simultaneously against handing over peaceful, vacant and physical possession of the Licensed Premises. At the time of vacating the Licensed Premises, all dues such as pending rent, if any, electricity and other charges payable by the Licensee shall be informed to the Licensor and such dues shall be paid directly or, with the consent of the Licensee, adjusted against the Security Deposit. The remaining balance shall be released to the Licensee.`
@@ -1362,35 +1388,39 @@ export async function generateExactLeaveAndLicensePdf(
   );
 
   drawHeading("CONTINUITY / RENEWAL PARTICULARS");
-  if (prevAgrDateStr) {
-    drawPara(`Original Agreement dated: ${prevAgrDateStr}`);
-  }
+  drawPara(
+    `Principal Agreement dated: ${
+      prevAgrDateStr || "As per Principal Agreement on record"
+    }`
+  );
   if (prevStartStr && prevEndStr) {
     drawPara(`Previous Leave & License period: ${prevStartStr} to ${prevEndStr}`);
   }
   drawPara(
-    `Existing Security Deposit carried forward: Rs. ${sdAmt.toLocaleString(
+    `Security Deposit Note: Rs. ${sdAmt.toLocaleString(
       "en-IN"
-    )}/- (${inrWords(sdAmt)})`
+    )}/- (${inrWords(sdAmt)}) as per Principal Agreement${
+      prevAgrDateStr ? ` dated ${prevAgrDateStr}` : ""
+    } (carried forward, interest-free & refundable).`
   );
-
-  // ==================== FINAL EXECUTION, PHOTOGRAPH & SIGNATURE GRID (PAGE 16) ====================
-  if (y < 430) {
-    newPage();
-  } else {
-    y -= 10;
+  if (c.agreementSecurityDepositNote?.trim()) {
+    drawPara(`Additional Deposit Remark: ${sanitize(c.agreementSecurityDepositNote)}`);
   }
+
+  // ==================== EXECUTION, PHOTOGRAPH & SIGNATURE GRID (ALWAYS NEAR PARA END) ====================
+  const execColW = contentW / 2;
+  const execPhotoW = 82;
+  const execSigW = execColW - execPhotoW;
+  const execHdrH = 38;
+  const execBoxH = 80;
+
+  ensureSpace(42 + execHdrH + execBoxH + 12);
+  y -= 6;
 
   drawPara(
     "IN WITNESS WHEREOF, THE PARTIES HERETO HAVE CAUSED THIS AGREEMENT TO BE EXECUTED AS OF THE DATE MENTIONED ABOVE BY THEIR DULY AUTHORISED REPRESENTATIVES.",
-    { bold: true, size: 10.8, spaceAfter: 14 }
+    { bold: true, size: 10.6, spaceAfter: 10 }
   );
-
-  const execColW = contentW / 2;
-  const execPhotoW = 86;
-  const execSigW = execColW - execPhotoW;
-  const execHdrH = 44;
-  const execBoxH = 100;
 
   const execEntities = [
     ...llList.map((ll, i) => ({
@@ -1402,28 +1432,91 @@ export async function generateExactLeaveAndLicensePdf(
       photo: ll.photoBase64,
       sig: ll.signatureBase64,
       sigLabel: isMultiLL ? `Signature of Licensor ${i + 1}` : "Signature of Licensor",
+      extraInfo: ll.address ? `R/o ${ll.address}` : "",
     })),
     {
       roleHeading: "FOR LICENSEE (COMPANY)",
-      partyName: compNameUpper.slice(0, 34),
+      partyName: compNameUpper.slice(0, 38),
       subText: authName ? `Through: ${authName}` : "Through Authorized Signatory",
       photo: m.authorizedSignatoryPhotoBase64,
       sig: m.authorizedSignatorySignatureBase64,
       sigLabel: "Authorised Signatory & Seal",
+      extraInfo: [
+        compGstin ? `GSTIN: ${compGstin}` : "",
+        compRegAddr ? `Regd. Office: ${compRegAddr}` : "",
+      ]
+        .filter(Boolean)
+        .join(" | "),
     },
   ];
 
   for (let i = 0; i < execEntities.length; i += 2) {
-    ensureSpace(execHdrH + execBoxH + 14);
+    ensureSpace(execHdrH + execBoxH + 12);
     const pair = execEntities.slice(i, i + 2);
+    if (pair.length === 1) {
+      // Full-width balanced executive card when an odd party sits alone on the final row
+      const ex = pair[0];
+      const infoW = contentW - execPhotoW - execSigW;
+      drawCellBorder(marginX, y, contentW, execHdrH);
+      drawCentered(ex.roleHeading, y - 14, 9.4, fontB, marginX, contentW);
+      drawCentered(
+        `${ex.partyName}${ex.subText ? ` — ${ex.subText}` : ""}`,
+        y - 29,
+        8.8,
+        fontB,
+        marginX,
+        contentW
+      );
+      y -= execHdrH;
+
+      drawCellBorder(marginX, y, infoW, execBoxH);
+      drawCellBorder(marginX + infoW, y, execPhotoW, execBoxH);
+      drawCellBorder(marginX + infoW + execPhotoW, y, execSigW, execBoxH);
+      const infoLines = wrapText(
+        ex.extraInfo || `${ex.partyName} (${ex.subText || "Authorized"})`,
+        fontR,
+        8.6,
+        infoW - 14
+      ).slice(0, 6);
+      infoLines.forEach((ln, li) => {
+        page.drawText(ln, {
+          x: marginX + 7,
+          y: y - 16 - li * 12,
+          size: 8.6,
+          font: fontR,
+          color: INK,
+        });
+      });
+      await drawImageInBox(
+        ex.photo,
+        marginX + infoW,
+        y,
+        execPhotoW,
+        execBoxH,
+        "[Photograph]",
+        "Passport Photo"
+      );
+      await drawImageInBox(
+        ex.sig,
+        marginX + infoW + execPhotoW,
+        y,
+        execSigW,
+        execBoxH,
+        " ",
+        ex.sigLabel
+      );
+      y -= execBoxH + 12;
+      continue;
+    }
+
     for (let j = 0; j < pair.length; j++) {
       const ex = pair[j];
       const cellX = marginX + j * execColW;
       drawCellBorder(cellX, y, execColW, execHdrH);
-      drawCentered(ex.roleHeading, y - 14, 9.2, fontB, cellX, execColW);
-      drawCentered(ex.partyName, y - 27, 8.8, fontB, cellX, execColW);
+      drawCentered(ex.roleHeading, y - 13, 9.0, fontB, cellX, execColW);
+      drawCentered(ex.partyName, y - 25, 8.6, fontB, cellX, execColW);
       if (ex.subText) {
-        drawCentered(ex.subText, y - 38, 8.1, fontR, cellX, execColW);
+        drawCentered(ex.subText, y - 35, 8.0, fontR, cellX, execColW);
       }
     }
     y -= execHdrH;
@@ -1452,82 +1545,82 @@ export async function generateExactLeaveAndLicensePdf(
         ex.sigLabel
       );
     }
-    y -= execBoxH + 14;
+    y -= execBoxH + 12;
   }
 
-  ensureSpace(105);
   const wColW = contentW / 2;
-  const wHdrH = 22;
+  const w1AddrLines = wrapText(
+    `Address: ${sanitize(m.witness1Address || "")}`,
+    fontR,
+    8.6,
+    wColW - 14
+  );
+  const w2AddrLines = wrapText(
+    `Address: ${sanitize(m.witness2Address || "")}`,
+    fontR,
+    8.6,
+    wColW - 14
+  );
+  const maxWLines = Math.max(w1AddrLines.length, w2AddrLines.length, 1);
+  const wHdrH = 20;
+  const wBodyH = Math.max(60, 40 + maxWLines * 11);
+  ensureSpace(wHdrH + wBodyH + 8);
+
   drawCellBorder(marginX, y, wColW, wHdrH);
   drawCellBorder(marginX + wColW, y, wColW, wHdrH);
-  drawCentered("WITNESS 1", y - 14, 9.5, fontB, marginX, wColW);
-  drawCentered("WITNESS 2", y - 14, 9.5, fontB, marginX + wColW, wColW);
+  drawCentered("WITNESS 1", y - 14, 9.4, fontB, marginX, wColW);
+  drawCentered("WITNESS 2", y - 14, 9.4, fontB, marginX + wColW, wColW);
   y -= wHdrH;
 
-  const wBodyH = 74;
   drawCellBorder(marginX, y, wColW, wBodyH);
   drawCellBorder(marginX + wColW, y, wColW, wBodyH);
-  page.drawText(`Name: ${sanitize(m.witness1Name || "")}`, {
-    x: marginX + 6,
-    y: y - 15,
-    size: 9.2,
-    font: fontR,
-    color: INK,
-  });
-  if (m.witness1Parentage) {
-    page.drawText(`S/o / D/o: ${sanitize(m.witness1Parentage)}`, {
-      x: marginX + 6,
-      y: y - 28,
-      size: 8.8,
-      font: fontR,
-      color: INK,
-    });
-  }
-  page.drawText(`Address: ${sanitize((m.witness1Address || "").slice(0, 38))}`, {
-    x: marginX + 6,
-    y: y - (m.witness1Parentage ? 41 : 29),
-    size: 8.8,
-    font: fontR,
-    color: INK,
-  });
-  page.drawText("Signature:", {
-    x: marginX + 6,
-    y: y - wBodyH + 8,
-    size: 9.0,
-    font: fontB,
-    color: INK,
-  });
 
-  page.drawText(`Name: ${sanitize(m.witness2Name || "")}`, {
-    x: marginX + wColW + 6,
-    y: y - 15,
-    size: 9.2,
-    font: fontR,
-    color: INK,
-  });
-  if (m.witness2Parentage) {
-    page.drawText(`S/o / D/o: ${sanitize(m.witness2Parentage)}`, {
-      x: marginX + wColW + 6,
-      y: y - 28,
-      size: 8.8,
+  const drawWitnessCell = (
+    cx: number,
+    name?: string,
+    parentage?: string,
+    addrLines: string[] = []
+  ) => {
+    let wy = y - 15;
+    page.drawText(`Name: ${sanitize(name || "")}`, {
+      x: cx + 7,
+      y: wy,
+      size: 9.0,
       font: fontR,
       color: INK,
     });
-  }
-  page.drawText(`Address: ${sanitize((m.witness2Address || "").slice(0, 38))}`, {
-    x: marginX + wColW + 6,
-    y: y - (m.witness2Parentage ? 41 : 29),
-    size: 8.8,
-    font: fontR,
-    color: INK,
-  });
-  page.drawText("Signature:", {
-    x: marginX + wColW + 6,
-    y: y - wBodyH + 8,
-    size: 9.0,
-    font: fontB,
-    color: INK,
-  });
+    wy -= 13;
+    if (parentage) {
+      page.drawText(`S/o / D/o: ${sanitize(parentage)}`, {
+        x: cx + 7,
+        y: wy,
+        size: 8.6,
+        font: fontR,
+        color: INK,
+      });
+      wy -= 12;
+    }
+    addrLines.forEach((ln) => {
+      page.drawText(ln, {
+        x: cx + 7,
+        y: wy,
+        size: 8.6,
+        font: fontR,
+        color: INK,
+      });
+      wy -= 11.5;
+    });
+    page.drawText("Signature:", {
+      x: cx + 7,
+      y: y - wBodyH + 8,
+      size: 9.0,
+      font: fontB,
+      color: INK,
+    });
+  };
+
+  drawWitnessCell(marginX, m.witness1Name, m.witness1Parentage, w1AddrLines);
+  drawWitnessCell(marginX + wColW, m.witness2Name, m.witness2Parentage, w2AddrLines);
   y -= wBodyH;
 
   // Draw clean centered Page X footer on every page matching uploaded template
