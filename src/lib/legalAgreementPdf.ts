@@ -1,5 +1,5 @@
 import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb } from "pdf-lib";
-import { NegotiationCase } from "@/types/portal";
+import { CoLandlordEntry, NegotiationCase } from "@/types/portal";
 import {
   buildDefaultAgreementMeta,
   formatLegalOrdinalDate,
@@ -233,16 +233,49 @@ export async function generateExactLeaveAndLicensePdf(
     });
   };
 
-  // Resolved Strings (auto-filled from site/client data; zero ugly underscore gaps)
-  const llNameUpper = sanitize(m.landlordName || c.landlordName || "LICENSOR").toUpperCase();
-  const llNameTitle = sanitize(m.landlordName || c.landlordName || "Licensor");
-  const llUid = sanitize(m.landlordAadhaar || "").trim();
-  const llPan = sanitize(m.landlordPan || c.landlordPan || "").trim();
-  const llAge = sanitize(m.landlordAge || "").trim();
-  const llRelation = sanitize(m.landlordRelation || "").trim();
-  const llAddr = sanitize(
-    m.landlordAddress || [c.area, c.city, c.state, c.pincode].filter(Boolean).join(", ")
-  ).trim();
+  // Normalized Licensor(s) list (1 or multiple co-owners with sharing %)
+  const llList: CoLandlordEntry[] =
+    m.landlords && m.landlords.length > 0
+      ? m.landlords.map((ll, idx) => ({
+          ...ll,
+          name: sanitize(ll.name || (idx === 0 ? c.landlordName : "") || `Co-Licensor ${idx + 1}`),
+          sharePercent: typeof ll.sharePercent === "number" ? ll.sharePercent : Number((100 / m.landlords!.length).toFixed(2)),
+          aadhaar: sanitize(ll.aadhaar || "").trim(),
+          pan: sanitize(ll.pan || (idx === 0 ? c.landlordPan : "") || "").trim(),
+          gstin: sanitize(ll.gstin || (idx === 0 ? c.landlordGstin : "") || "").trim(),
+          age: sanitize(ll.age || "").trim(),
+          relation: sanitize(ll.relation || "").trim(),
+          address: sanitize(ll.address || (idx === 0 ? [c.area, c.city, c.state, c.pincode].filter(Boolean).join(", ") : "")).trim(),
+        }))
+      : [
+          {
+            name: sanitize(m.landlordName || c.landlordName || "LICENSOR"),
+            sharePercent: 100,
+            aadhaar: sanitize(m.landlordAadhaar || "").trim(),
+            pan: sanitize(m.landlordPan || c.landlordPan || "").trim(),
+            gstin: sanitize(m.landlordGstin || c.landlordGstin || "").trim(),
+            age: sanitize(m.landlordAge || "").trim(),
+            relation: sanitize(m.landlordRelation || "").trim(),
+            address: sanitize(
+              m.landlordAddress || [c.area, c.city, c.state, c.pincode].filter(Boolean).join(", ")
+            ).trim(),
+            photoBase64: m.landlordPhotoBase64 || "",
+            signatureBase64: m.landlordSignatureBase64 || "",
+          },
+        ];
+
+  const isMultiLL = llList.length > 1;
+  const primaryLL = llList[0];
+  const llNameUpper = llList
+    .map((l) => sanitize(l.name).toUpperCase())
+    .filter(Boolean)
+    .join(" & ");
+  const llNameTitle = llList
+    .map((l) => sanitize(l.name))
+    .filter(Boolean)
+    .join(" & ");
+  const llUid = primaryLL.aadhaar || "";
+  const llPan = primaryLL.pan || "";
 
   const compNameUpper = sanitize(
     m.companyName || c.clientAccount?.name || c.clientName || "DAVAINDIA HEALTH MART LIMITED"
@@ -380,107 +413,206 @@ export async function generateExactLeaveAndLicensePdf(
   };
 
   // ==================== PAGE 1: PARTY IDENTIFICATION GRID + PHOTO/SIGN + SUMMARY BOX ====================
-  const colW = contentW / 2;
-  const leftX = marginX;
-  const rightX = marginX + colW;
+  const drawPartyCard = async (opts: {
+    x: number;
+    topY: number;
+    w: number;
+    title: string;
+    subtitle: string;
+    uid?: string;
+    pan?: string;
+    fallbackPan?: string;
+    photo?: string;
+    signature?: string;
+    photoLabel: string;
+    sigLabel: string;
+    compact?: boolean;
+  }): Promise<number> => {
+    const hdrH = opts.compact ? 48 : 54;
+    const uidH = 21;
+    const panH = 21;
+    const photoH = opts.compact ? 94 : 122;
+    const sigH = opts.compact ? 38 : 44;
+    let cy = opts.topY;
 
-  const p1HeaderH = 54;
-  drawCellBorder(leftX, y, colW, p1HeaderH);
-  drawCellBorder(rightX, y, colW, p1HeaderH);
-  drawCentered(llNameUpper, y - 22, 10.5, fontB, leftX, colW);
-  drawCentered("LICENSOR", y - 39, 8.5, fontR, leftX, colW);
-  const compHeaderLines = wrapText(compNameUpper, fontB, 10.2, colW - 14);
-  drawCentered(compHeaderLines[0] || compNameUpper, y - 16, 10.2, fontB, rightX, colW);
-  if (compHeaderLines[1]) {
-    drawCentered(compHeaderLines[1], y - 29, 10.2, fontB, rightX, colW);
+    drawCellBorder(opts.x, cy, opts.w, hdrH);
+    const titleLines = wrapText(opts.title, fontB, opts.compact ? 8.8 : 10.2, opts.w - 10);
+    drawCentered(titleLines[0] || opts.title, cy - 16, opts.compact ? 8.8 : 10.2, fontB, opts.x, opts.w);
+    if (titleLines[1]) {
+      drawCentered(titleLines[1], cy - 28, opts.compact ? 8.5 : 9.8, fontB, opts.x, opts.w);
+    }
+    drawCentered(opts.subtitle, cy - hdrH + 9, opts.compact ? 7.8 : 8.8, fontB, opts.x, opts.w);
+    cy -= hdrH;
+
+    drawCellBorder(opts.x, cy, opts.w, uidH);
+    page.drawText(opts.uid ? `UID: ${opts.uid}` : "UID / Aadhaar:", {
+      x: opts.x + 5,
+      y: cy - 14,
+      size: opts.compact ? 8.3 : 9.5,
+      font: fontR,
+      color: INK,
+    });
+    cy -= uidH;
+
+    drawCellBorder(opts.x, cy, opts.w, panH);
+    page.drawText(
+      opts.pan
+        ? `PAN: ${opts.pan}`
+        : opts.fallbackPan
+        ? `Co. PAN: ${opts.fallbackPan}`
+        : "PAN No.:",
+      {
+        x: opts.x + 5,
+        y: cy - 14,
+        size: opts.compact ? 8.3 : 9.5,
+        font: fontR,
+        color: INK,
+      }
+    );
+    cy -= panH;
+
+    drawCellBorder(opts.x, cy, opts.w, photoH);
+    await drawImageInBox(
+      opts.photo,
+      opts.x,
+      cy,
+      opts.w,
+      photoH,
+      opts.compact ? "[Photograph]" : "[Affix Passport Size Photograph]",
+      opts.photoLabel
+    );
+    cy -= photoH;
+
+    drawCellBorder(opts.x, cy, opts.w, sigH);
+    await drawImageInBox(
+      opts.signature,
+      opts.x,
+      cy,
+      opts.w,
+      sigH,
+      " ",
+      opts.sigLabel
+    );
+    cy -= sigH;
+    return opts.topY - cy;
+  };
+
+  if (llList.length === 1) {
+    const colW = contentW / 2;
+    const hL = await drawPartyCard({
+      x: marginX,
+      topY: y,
+      w: colW,
+      title: sanitize(primaryLL.name).toUpperCase(),
+      subtitle: "LICENSOR",
+      uid: llUid,
+      pan: llPan,
+      photo: primaryLL.photoBase64,
+      signature: primaryLL.signatureBase64,
+      photoLabel: "Licensor Photograph",
+      sigLabel: "Signature of Licensor",
+    });
+    await drawPartyCard({
+      x: marginX + colW,
+      topY: y,
+      w: colW,
+      title: compNameUpper,
+      subtitle: "Through Authorized Signatory",
+      uid: authUid,
+      pan: authPan,
+      fallbackPan: compPan,
+      photo: m.authorizedSignatoryPhotoBase64,
+      signature: m.authorizedSignatorySignatureBase64,
+      photoLabel: "Authorized Signatory Photograph",
+      sigLabel: "Signature of Authorised Signatory & Seal",
+    });
+    y -= hL + 18;
+  } else if (llList.length === 2) {
+    // 3 crisp equal columns on Page 1 (Licensor 1 | Licensor 2 | Licensee)
+    const colW3 = contentW / 3;
+    let maxH = 0;
+    for (let i = 0; i < 2; i++) {
+      const ll = llList[i];
+      const h = await drawPartyCard({
+        x: marginX + i * colW3,
+        topY: y,
+        w: colW3,
+        title: sanitize(ll.name).toUpperCase(),
+        subtitle: `LICENSOR ${i + 1} (${ll.sharePercent}% Share)`,
+        uid: ll.aadhaar,
+        pan: ll.pan,
+        photo: ll.photoBase64,
+        signature: ll.signatureBase64,
+        photoLabel: `Licensor ${i + 1} Photo`,
+        sigLabel: `Sign (Licensor ${i + 1})`,
+        compact: true,
+      });
+      maxH = Math.max(maxH, h);
+    }
+    const hComp = await drawPartyCard({
+      x: marginX + 2 * colW3,
+      topY: y,
+      w: colW3,
+      title: compNameUpper,
+      subtitle: "LICENSEE (Auth. Signatory)",
+      uid: authUid,
+      pan: authPan,
+      fallbackPan: compPan,
+      photo: m.authorizedSignatoryPhotoBase64,
+      signature: m.authorizedSignatorySignatureBase64,
+      photoLabel: "Signatory Photo",
+      sigLabel: "Authorised Sign & Seal",
+      compact: true,
+    });
+    maxH = Math.max(maxH, hComp);
+    y -= maxH + 16;
+  } else {
+    // 3+ Joint Landlords: render 2 cards per row cleanly, followed by Licensee
+    const colW2 = contentW / 2;
+    const allCards = [
+      ...llList.map((ll, i) => ({
+        title: sanitize(ll.name).toUpperCase(),
+        subtitle: `LICENSOR ${i + 1} (${ll.sharePercent}% Share)`,
+        uid: ll.aadhaar,
+        pan: ll.pan,
+        fallbackPan: "",
+        photo: ll.photoBase64,
+        signature: ll.signatureBase64,
+        photoLabel: `Licensor ${i + 1} Photo`,
+        sigLabel: `Signature of Licensor ${i + 1}`,
+      })),
+      {
+        title: compNameUpper,
+        subtitle: "LICENSEE (Through Authorized Signatory)",
+        uid: authUid,
+        pan: authPan,
+        fallbackPan: compPan,
+        photo: m.authorizedSignatoryPhotoBase64,
+        signature: m.authorizedSignatorySignatureBase64,
+        photoLabel: "Signatory Photo",
+        sigLabel: "Authorised Signatory & Seal",
+      },
+    ];
+    for (let i = 0; i < allCards.length; i += 2) {
+      ensureSpace(240);
+      const rowSlice = allCards.slice(i, i + 2);
+      const cardW = rowSlice.length === 1 ? contentW : colW2;
+      let rowH = 0;
+      for (let j = 0; j < rowSlice.length; j++) {
+        const card = rowSlice[j];
+        const h = await drawPartyCard({
+          x: marginX + j * colW2,
+          topY: y,
+          w: cardW,
+          ...card,
+          compact: true,
+        });
+        rowH = Math.max(rowH, h);
+      }
+      y -= rowH + 10;
+    }
+    y -= 6;
   }
-  drawCentered("Through Authorized Signatory", y - 44, 9.5, fontB, rightX, colW);
-  y -= p1HeaderH;
-
-  const uidH = 22;
-  drawCellBorder(leftX, y, colW, uidH);
-  drawCellBorder(rightX, y, colW, uidH);
-  page.drawText(llUid ? `UID No.- ${llUid}` : "UID / Aadhaar No.:", {
-    x: leftX + 6,
-    y: y - 14,
-    size: 9.8,
-    font: fontR,
-    color: INK,
-  });
-  page.drawText(authUid ? `UID No.- ${authUid}` : "UID / Aadhaar No.:", {
-    x: rightX + 6,
-    y: y - 14,
-    size: 9.8,
-    font: fontR,
-    color: INK,
-  });
-  y -= uidH;
-
-  const panH = 22;
-  drawCellBorder(leftX, y, colW, panH);
-  drawCellBorder(rightX, y, colW, panH);
-  page.drawText(llPan ? `PAN No.- ${llPan}` : "PAN No.:", {
-    x: leftX + 6,
-    y: y - 14,
-    size: 9.8,
-    font: fontR,
-    color: INK,
-  });
-  page.drawText(
-    authPan
-      ? `PAN No.- ${authPan}`
-      : compPan
-      ? `Company PAN: ${compPan}`
-      : "PAN No.:",
-    { x: rightX + 6, y: y - 14, size: 9.8, font: fontR, color: INK }
-  );
-  y -= panH;
-
-  const photoH = 122;
-  drawCellBorder(leftX, y, colW, photoH);
-  drawCellBorder(rightX, y, colW, photoH);
-  await drawImageInBox(
-    m.landlordPhotoBase64,
-    leftX,
-    y,
-    colW,
-    photoH,
-    "[Affix Passport Size Photograph]",
-    "Licensor Photograph"
-  );
-  await drawImageInBox(
-    m.authorizedSignatoryPhotoBase64,
-    rightX,
-    y,
-    colW,
-    photoH,
-    "[Affix Passport Size Photograph]",
-    "Authorized Signatory Photograph"
-  );
-  y -= photoH;
-
-  const p1SigH = 44;
-  drawCellBorder(leftX, y, colW, p1SigH);
-  drawCellBorder(rightX, y, colW, p1SigH);
-  await drawImageInBox(
-    m.landlordSignatureBase64,
-    leftX,
-    y,
-    colW,
-    p1SigH,
-    " ",
-    "Signature of Licensor"
-  );
-  await drawImageInBox(
-    m.authorizedSignatorySignatureBase64,
-    rightX,
-    y,
-    colW,
-    p1SigH,
-    " ",
-    "Signature of Authorised Signatory & Seal"
-  );
-  y -= p1SigH + 18;
 
   // Summary Table
   const sumX = marginX + 6;
@@ -490,6 +622,7 @@ export async function generateExactLeaveAndLicensePdf(
   const sCol3 = sumW - sCol1 - sCol2;
 
   const titleH = 23;
+  ensureSpace(180);
   drawCellBorder(sumX, y, sumW, titleH);
   const p1TableHeading =
     c.agreementType === "RENT_REDUCTION_ADDENDUM"
@@ -498,12 +631,24 @@ export async function generateExactLeaveAndLicensePdf(
   drawCentered(p1TableHeading, y - 16, 10.5, fontB, sumX, sumW);
   y -= titleH;
 
+  const yr1Base =
+    yearlyRows[0]?.monthlyRent ?? (m.negotiatedMonthlyRent ?? c.agreedRent ?? c.targetRent);
+
   const summaryRows: [string, string][] = [
     ["TOTAL LEAVE & LICENSE RENEWAL PERIOD", yearsLabel],
+    ...(isMultiLL
+      ? ([["NUMBER OF JOINT LICENSORS", `${String(llList.length).padStart(2, "0")} Co-Owners`]] as [string, string][])
+      : []),
     ...yearlyRows.map((yr): [string, string] => [
       `RENT PER MONTH FOR ${yr.yearLabel}`,
       `Rs. ${yr.monthlyRent.toLocaleString("en-IN")}/- ${rentSuffix}`,
     ]),
+    ...(isMultiLL
+      ? llList.map((ll, i): [string, string] => [
+          `YR-1 SHARE (${(ll.name || `LL ${i + 1}`).toUpperCase().slice(0, 20)} - ${ll.sharePercent}%)`,
+          `Rs. ${Math.round((yr1Base * ll.sharePercent) / 100).toLocaleString("en-IN")}/- (${ll.sharePercent}%)`,
+        ])
+      : []),
     ["SECURITY DEPOSIT", `Rs. ${sdAmt.toLocaleString("en-IN")}/-`],
     [
       m.stampDutyPercent
@@ -569,22 +714,46 @@ export async function generateExactLeaveAndLicensePdf(
   drawCentered("BY AND BETWEEN", y, 11.8, fontB);
   y -= 20;
 
-  const llIdTokens = [
-    llUid ? `Aadhar No. ${llUid}` : "",
-    llPan ? `PAN No. ${llPan}` : "",
-  ].filter(Boolean);
-  const llDetailsParts = [
-    llNameUpper,
-    llIdTokens.length ? `(${llIdTokens.join(", ")})` : "",
-    llAge ? `aged about ${llAge} years` : "",
-    llRelation,
-    llAddr ? `residing at ${llAddr}` : "",
-  ].filter(Boolean);
+  if (!isMultiLL) {
+    const llIdTokens = [
+      llUid ? `Aadhar No. ${llUid}` : "",
+      llPan ? `PAN No. ${llPan}` : "",
+    ].filter(Boolean);
+    const llDetailsParts = [
+      sanitize(primaryLL.name).toUpperCase(),
+      llIdTokens.length ? `(${llIdTokens.join(", ")})` : "",
+      primaryLL.age ? `aged about ${primaryLL.age} years` : "",
+      primaryLL.relation,
+      primaryLL.address ? `residing at ${primaryLL.address}` : "",
+    ].filter(Boolean);
 
-  drawPara(
-    `${llDetailsParts.join(", ")}, hereinafter referred to as the "LICENSOR" (which expression shall, unless repugnant to or inconsistent with the context, mean and include the legal heirs, legal representatives, permitted assigns and legal executors), of the ONE PART;`,
-    { size: 11.3, spaceAfter: 10 }
-  );
+    drawPara(
+      `${llDetailsParts.join(", ")}, hereinafter referred to as the "LICENSOR" (which expression shall, unless repugnant to or inconsistent with the context, mean and include the legal heirs, legal representatives, permitted assigns and legal executors), of the ONE PART;`,
+      { size: 11.3, spaceAfter: 10 }
+    );
+  } else {
+    llList.forEach((ll, idx) => {
+      const idTokens = [
+        ll.aadhaar ? `Aadhar No. ${ll.aadhaar}` : "",
+        ll.pan ? `PAN No. ${ll.pan}` : "",
+      ].filter(Boolean);
+      const parts = [
+        `(${idx + 1}) ${sanitize(ll.name).toUpperCase()} (holding ${ll.sharePercent}% undivided rent/ownership share)`,
+        idTokens.length ? `(${idTokens.join(", ")})` : "",
+        ll.age ? `aged about ${ll.age} years` : "",
+        ll.relation,
+        ll.address ? `residing at ${ll.address}` : "",
+      ].filter(Boolean);
+      drawPara(`${parts.join(", ")}${idx < llList.length - 1 ? ";" : ","}`, {
+        size: 11.2,
+        spaceAfter: 6,
+      });
+    });
+    drawPara(
+      `hereinafter jointly and severally referred to as the "LICENSOR" / "LICENSORS" (which expression shall, unless repugnant to or inconsistent with the context, mean and include each of their respective legal heirs, legal representatives, permitted assigns and legal executors), of the ONE PART;`,
+      { size: 11.3, spaceAfter: 10 }
+    );
+  }
 
   ensureSpace(24);
   drawCentered("AND", y, 11.8, fontB);
@@ -725,7 +894,15 @@ export async function generateExactLeaveAndLicensePdf(
 
   // ==================== FULL VERBATIM CLAUSES 1 TO 22 ====================
   drawHeading("1. DEFINITIONS");
-  drawPara(`1.1. Licensor: "Licensor" means ${llNameTitle}.`);
+  if (!isMultiLL) {
+    drawPara(`1.1. Licensor: "Licensor" means ${llNameTitle}.`);
+  } else {
+    drawPara(
+      `1.1. Licensor(s): "Licensor" / "Licensors" means jointly and severally ${llList
+        .map((l) => `${sanitize(l.name)} (${l.sharePercent}% share)`)
+        .join(", ")}.`
+    );
+  }
   drawPara(
     `1.2. Licensed Premises: "Licensed Premises" means and are deemed to include the area and premises ${premisesAddr}${
       m.premisesFloor ? `, ${m.premisesFloor}` : ""
@@ -894,8 +1071,44 @@ export async function generateExactLeaveAndLicensePdf(
   }
 
   drawPara(
-    `3.3. The Licensee shall pay to the Licensor the License Fee for each month in advance on or before the 10th Day of every English calendar month, to the bank account of the Licensor, into the designated bank account of the Licensors intimated by it in writing.`
+    `3.3. The Licensee shall pay to the Licensor the License Fee for each month in advance on or before the 10th Day of every English calendar month, to the bank account of the Licensor, into the designated bank account(s) of the Licensor(s) intimated in writing.${
+      isMultiLL
+        ? " Where multiple Co-Licensors hold joint ownership, monthly License Fee and applicable TDS under Section 194-I shall be remitted strictly in proportion to their sharing percentages below:"
+        : ""
+    }`
   );
+  if (isMultiLL) {
+    const sC1 = 175;
+    const sC2 = 95;
+    const sC3 = 68;
+    const sC4 = contentW - sC1 - sC2 - sC3;
+    ensureSpace(26 + llList.length * 22);
+    const hdrH = 22;
+    drawCellBorder(marginX, y, sC1, hdrH);
+    drawCellBorder(marginX + sC1, y, sC2, hdrH);
+    drawCellBorder(marginX + sC1 + sC2, y, sC3, hdrH);
+    drawCellBorder(marginX + sC1 + sC2 + sC3, y, sC4, hdrH);
+    page.drawText("Co-Licensor Name", { x: marginX + 5, y: y - 15, size: 9.2, font: fontB, color: INK });
+    page.drawText("PAN Number", { x: marginX + sC1 + 5, y: y - 15, size: 9.2, font: fontB, color: INK });
+    page.drawText("Share %", { x: marginX + sC1 + sC2 + 5, y: y - 15, size: 9.2, font: fontB, color: INK });
+    page.drawText("Yr-1 Monthly Fee", { x: marginX + sC1 + sC2 + sC3 + 5, y: y - 15, size: 9.2, font: fontB, color: INK });
+    y -= hdrH;
+    for (const ll of llList) {
+      const rh = 21;
+      if (y - rh < bottomLimit) newPage();
+      const shareAmt = Math.round((yr1Rent * ll.sharePercent) / 100);
+      drawCellBorder(marginX, y, sC1, rh);
+      drawCellBorder(marginX + sC1, y, sC2, rh);
+      drawCellBorder(marginX + sC1 + sC2, y, sC3, rh);
+      drawCellBorder(marginX + sC1 + sC2 + sC3, y, sC4, rh);
+      page.drawText(sanitize(ll.name).slice(0, 28), { x: marginX + 5, y: y - 14, size: 9.2, font: fontR, color: INK });
+      page.drawText(ll.pan || "As per KYC", { x: marginX + sC1 + 5, y: y - 14, size: 9.2, font: fontR, color: INK });
+      page.drawText(`${ll.sharePercent}%`, { x: marginX + sC1 + sC2 + 5, y: y - 14, size: 9.2, font: fontR, color: INK });
+      page.drawText(`Rs. ${shareAmt.toLocaleString("en-IN")}/-`, { x: marginX + sC1 + sC2 + sC3 + 5, y: y - 14, size: 9.2, font: fontB, color: INK });
+      y -= rh;
+    }
+    y -= 10;
+  }
   drawPara(
     `3.4. The License Fee shall be paid subject to TDS (Section 194-I of the Income Tax Act, 1961) and other statutory deductions as applicable.`
   );
@@ -1174,72 +1387,73 @@ export async function generateExactLeaveAndLicensePdf(
   );
 
   const execColW = contentW / 2;
-  const execLeftX = marginX;
-  const execRightX = marginX + execColW;
-
-  const execHdrH = 44;
-  drawCellBorder(execLeftX, y, execColW, execHdrH);
-  drawCellBorder(execRightX, y, execColW, execHdrH);
-  drawCentered("FOR LICENSOR (LANDLORD)", y - 14, 9.5, fontB, execLeftX, execColW);
-  drawCentered(llNameUpper, y - 28, 9.2, fontB, execLeftX, execColW);
-  drawCentered("FOR LICENSEE (COMPANY)", y - 14, 9.5, fontB, execRightX, execColW);
-  drawCentered(compNameUpper.slice(0, 36), y - 27, 8.6, fontB, execRightX, execColW);
-  drawCentered(
-    authName ? `Through: ${authName}` : "Through Authorized Signatory",
-    y - 38,
-    8.2,
-    fontR,
-    execRightX,
-    execColW
-  );
-  y -= execHdrH;
-
-  const execPhotoW = 92;
+  const execPhotoW = 86;
   const execSigW = execColW - execPhotoW;
-  const execBoxH = 104;
+  const execHdrH = 44;
+  const execBoxH = 100;
 
-  drawCellBorder(execLeftX, y, execPhotoW, execBoxH);
-  drawCellBorder(execLeftX + execPhotoW, y, execSigW, execBoxH);
-  await drawImageInBox(
-    m.landlordPhotoBase64,
-    execLeftX,
-    y,
-    execPhotoW,
-    execBoxH,
-    "[Photograph]",
-    "Passport Photo"
-  );
-  await drawImageInBox(
-    m.landlordSignatureBase64,
-    execLeftX + execPhotoW,
-    y,
-    execSigW,
-    execBoxH,
-    " ",
-    "Signature of Licensor"
-  );
+  const execEntities = [
+    ...llList.map((ll, i) => ({
+      roleHeading: isMultiLL
+        ? `FOR LICENSOR ${i + 1} (${ll.sharePercent}% SHARE)`
+        : "FOR LICENSOR (LANDLORD)",
+      partyName: sanitize(ll.name).toUpperCase(),
+      subText: isMultiLL ? `Rent Share: ${ll.sharePercent}%` : "",
+      photo: ll.photoBase64,
+      sig: ll.signatureBase64,
+      sigLabel: isMultiLL ? `Signature of Licensor ${i + 1}` : "Signature of Licensor",
+    })),
+    {
+      roleHeading: "FOR LICENSEE (COMPANY)",
+      partyName: compNameUpper.slice(0, 34),
+      subText: authName ? `Through: ${authName}` : "Through Authorized Signatory",
+      photo: m.authorizedSignatoryPhotoBase64,
+      sig: m.authorizedSignatorySignatureBase64,
+      sigLabel: "Authorised Signatory & Seal",
+    },
+  ];
 
-  drawCellBorder(execRightX, y, execPhotoW, execBoxH);
-  drawCellBorder(execRightX + execPhotoW, y, execSigW, execBoxH);
-  await drawImageInBox(
-    m.authorizedSignatoryPhotoBase64,
-    execRightX,
-    y,
-    execPhotoW,
-    execBoxH,
-    "[Photograph]",
-    "Passport Photo"
-  );
-  await drawImageInBox(
-    m.authorizedSignatorySignatureBase64,
-    execRightX + execPhotoW,
-    y,
-    execSigW,
-    execBoxH,
-    " ",
-    "Authorised Signatory & Seal"
-  );
-  y -= execBoxH + 16;
+  for (let i = 0; i < execEntities.length; i += 2) {
+    ensureSpace(execHdrH + execBoxH + 14);
+    const pair = execEntities.slice(i, i + 2);
+    for (let j = 0; j < pair.length; j++) {
+      const ex = pair[j];
+      const cellX = marginX + j * execColW;
+      drawCellBorder(cellX, y, execColW, execHdrH);
+      drawCentered(ex.roleHeading, y - 14, 9.2, fontB, cellX, execColW);
+      drawCentered(ex.partyName, y - 27, 8.8, fontB, cellX, execColW);
+      if (ex.subText) {
+        drawCentered(ex.subText, y - 38, 8.1, fontR, cellX, execColW);
+      }
+    }
+    y -= execHdrH;
+
+    for (let j = 0; j < pair.length; j++) {
+      const ex = pair[j];
+      const cellX = marginX + j * execColW;
+      drawCellBorder(cellX, y, execPhotoW, execBoxH);
+      drawCellBorder(cellX + execPhotoW, y, execSigW, execBoxH);
+      await drawImageInBox(
+        ex.photo,
+        cellX,
+        y,
+        execPhotoW,
+        execBoxH,
+        "[Photograph]",
+        "Passport Photo"
+      );
+      await drawImageInBox(
+        ex.sig,
+        cellX + execPhotoW,
+        y,
+        execSigW,
+        execBoxH,
+        " ",
+        ex.sigLabel
+      );
+    }
+    y -= execBoxH + 14;
+  }
 
   ensureSpace(105);
   const wColW = contentW / 2;

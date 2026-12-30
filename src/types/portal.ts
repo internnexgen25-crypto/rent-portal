@@ -232,6 +232,19 @@ export interface AgreementYearRentRow {
   escalationPct: number;
 }
 
+export interface CoLandlordEntry {
+  name: string;
+  sharePercent: number;
+  aadhaar?: string;
+  pan?: string;
+  gstin?: string;
+  age?: string;
+  relation?: string;
+  address?: string;
+  photoBase64?: string;
+  signatureBase64?: string;
+}
+
 export interface AgreementStructuredData {
   executionDate?: string;
   executionPlace?: string;
@@ -240,7 +253,9 @@ export interface AgreementStructuredData {
   previousAgreementDate?: string;
   previousTermStart?: string;
   previousTermEnd?: string;
-  // Licensor (Landlord / LL) Actual Details
+  // Multi-Landlord / Joint Co-Owners (with Rent Sharing % + Photo & Signature each)
+  landlords?: CoLandlordEntry[];
+  // Licensor (Primary Landlord / LL) Actual Details
   landlordName?: string;
   landlordAadhaar?: string;
   landlordPan?: string;

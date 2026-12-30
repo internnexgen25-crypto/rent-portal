@@ -20,6 +20,7 @@ import {
   AgreementStatus,
   AgreementStructuredData,
   AgreementType,
+  CoLandlordEntry,
   NegotiationCase,
   UserRole,
 } from "@/types/portal";
@@ -207,6 +208,117 @@ export function AgreementDraftModal({
     value: AgreementStructuredData[K]
   ) => {
     setMeta((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const landlordsList: CoLandlordEntry[] = useMemo(() => {
+    if (meta.landlords && meta.landlords.length > 0) {
+      return meta.landlords;
+    }
+    return [
+      {
+        name: meta.landlordName ?? siteCase.landlordName ?? "",
+        sharePercent: 100,
+        aadhaar: meta.landlordAadhaar ?? "",
+        pan: meta.landlordPan ?? siteCase.landlordPan ?? "",
+        gstin: meta.landlordGstin ?? siteCase.landlordGstin ?? "",
+        age: meta.landlordAge ?? "",
+        relation: meta.landlordRelation ?? "",
+        address: meta.landlordAddress ?? "",
+        photoBase64: meta.landlordPhotoBase64 ?? "",
+        signatureBase64: meta.landlordSignatureBase64 ?? "",
+      },
+    ];
+  }, [meta, siteCase]);
+
+  const totalSharePercent = useMemo(
+    () =>
+      Number(
+        landlordsList
+          .reduce((acc, ll) => acc + (Number(ll.sharePercent) || 0), 0)
+          .toFixed(2)
+      ),
+    [landlordsList]
+  );
+
+  const applyLandlordsList = (nextList: CoLandlordEntry[]) => {
+    const first = nextList[0];
+    setMeta((prev) => ({
+      ...prev,
+      landlords: nextList,
+      landlordName: first?.name ?? prev.landlordName,
+      landlordAadhaar: first?.aadhaar ?? prev.landlordAadhaar,
+      landlordPan: first?.pan ?? prev.landlordPan,
+      landlordGstin: first?.gstin ?? prev.landlordGstin,
+      landlordAge: first?.age ?? prev.landlordAge,
+      landlordRelation: first?.relation ?? prev.landlordRelation,
+      landlordAddress: first?.address ?? prev.landlordAddress,
+      landlordPhotoBase64: first?.photoBase64 ?? prev.landlordPhotoBase64,
+      landlordSignatureBase64: first?.signatureBase64 ?? prev.landlordSignatureBase64,
+    }));
+  };
+
+  const handleLandlordCountChange = (count: number) => {
+    const clamped = Math.max(1, Math.min(6, count));
+    const evenShare = Number((100 / clamped).toFixed(2));
+    const nextList: CoLandlordEntry[] = [];
+    for (let i = 0; i < clamped; i++) {
+      const existing = landlordsList[i];
+      const lastRemainder =
+        i === clamped - 1
+          ? Number((100 - evenShare * (clamped - 1)).toFixed(2))
+          : evenShare;
+      nextList.push(
+        existing
+          ? { ...existing, sharePercent: lastRemainder }
+          : {
+              name: "",
+              sharePercent: lastRemainder,
+              aadhaar: "",
+              pan: "",
+              gstin: "",
+              age: "",
+              relation: "",
+              address: "",
+              photoBase64: "",
+              signatureBase64: "",
+            }
+      );
+    }
+    applyLandlordsList(nextList);
+  };
+
+  const handleSplitEqually = () => {
+    const count = landlordsList.length;
+    const even = Number((100 / count).toFixed(2));
+    const nextList = landlordsList.map((ll, i) => ({
+      ...ll,
+      sharePercent:
+        i === count - 1
+          ? Number((100 - even * (count - 1)).toFixed(2))
+          : even,
+    }));
+    applyLandlordsList(nextList);
+  };
+
+  const updateCoLandlord = (index: number, patch: Partial<CoLandlordEntry>) => {
+    const nextList = landlordsList.map((ll, i) =>
+      i === index ? { ...ll, ...patch } : ll
+    );
+    applyLandlordsList(nextList);
+  };
+
+  const handleCoLandlordImage = async (
+    index: number,
+    field: "photoBase64" | "signatureBase64",
+    file: File | undefined
+  ) => {
+    if (!file) return;
+    try {
+      const dataUrl = await readAndShrinkImageToDataUrl(file);
+      updateCoLandlord(index, { [field]: dataUrl });
+    } catch {
+      setError("Could not process image. Please choose a valid PNG or JPG.");
+    }
   };
 
   const handlePhotoUpload = async (
@@ -1033,294 +1145,377 @@ export function AgreementDraftModal({
           {/* TAB 2: LANDLORD & SHOP */}
           {activeTab === "landlord" && (
             <div className="space-y-6">
-              {/* Landlord Card */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5 shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              {/* Co-Landlord Count & Rent Sharing Control */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <h4 className="text-base font-bold text-slate-900">
-                      Landlord (LL) Details
+                      Landlords &amp; Rent Sharing Setup
                     </h4>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Printed on Page 1 ID Box and Page 2 party introduction.
+                      Choose how many owners/landlords are on this property and set each landlord&apos;s rent sharing percentage.
                     </p>
                   </div>
-                  {!isReadOnlyClient && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="cursor-pointer rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
-                        <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
-                        {meta.landlordPhotoBase64
-                          ? "Change LL Photo"
-                          : "Add LL Photo"}
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg"
-                          className="hidden"
-                          onChange={(e) =>
-                            handlePhotoUpload(
-                              "landlordPhotoBase64",
-                              e.target.files?.[0]
-                            )
-                          }
-                        />
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                        Number of Landlords:
                       </label>
-                      <label className="cursor-pointer rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
-                        <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
-                        {meta.landlordSignatureBase64
-                          ? "Change LL Signature"
-                          : "Add LL Signature"}
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg"
-                          className="hidden"
-                          onChange={(e) =>
-                            handlePhotoUpload(
-                              "landlordSignatureBase64",
-                              e.target.files?.[0]
-                            )
-                          }
-                        />
-                      </label>
+                      <select
+                        disabled={isReadOnlyClient}
+                        value={landlordsList.length}
+                        onChange={(e) =>
+                          handleLandlordCountChange(Number(e.target.value) || 1)
+                        }
+                        className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-[#F15A24] focus:outline-none disabled:bg-slate-50"
+                      >
+                        {[1, 2, 3, 4, 5, 6].map((cnt) => (
+                          <option key={cnt} value={cnt}>
+                            {cnt} {cnt === 1 ? "Landlord (100%)" : "Co-Landlords"}
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                  )}
-                </div>
 
-                {/* Dedicated Framed Photo & Signature Space */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4 flex flex-col items-center justify-center text-center min-h-[140px]">
-                    {meta.landlordPhotoBase64 ? (
-                      <>
-                        <img
-                          src={meta.landlordPhotoBase64}
-                          alt="Landlord Photograph"
-                          className="w-20 h-24 object-cover rounded-lg border border-slate-300 mb-2"
-                        />
-                        {!isReadOnlyClient && (
-                          <div className="flex items-center gap-3">
-                            <label className="cursor-pointer text-xs font-semibold text-[#F15A24] hover:underline">
-                              Change Photo
-                              <input
-                                type="file"
-                                accept="image/png,image/jpeg"
-                                className="hidden"
-                                onChange={(e) =>
-                                  handlePhotoUpload("landlordPhotoBase64", e.target.files?.[0])
-                                }
-                              />
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => updateMeta("landlordPhotoBase64", undefined)}
-                              className="text-xs font-semibold text-red-600 hover:underline"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <div className="text-xs font-bold text-slate-700">
-                          Landlord Passport Photo Space
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5 mb-2">
-                          Printed on PDF Page 1 &amp; Execution Page (or left framed to affix physically)
-                        </div>
-                        {!isReadOnlyClient && (
-                          <label className="cursor-pointer rounded-xl bg-white border border-slate-300 hover:border-[#F15A24] text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
-                            <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
-                            Upload LL Photo
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg"
-                              className="hidden"
-                              onChange={(e) =>
-                                handlePhotoUpload("landlordPhotoBase64", e.target.files?.[0])
-                              }
-                            />
-                          </label>
-                        )}
-                      </>
+                    {landlordsList.length > 1 && !isReadOnlyClient && (
+                      <button
+                        type="button"
+                        onClick={handleSplitEqually}
+                        className="rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-2 text-xs font-semibold transition-colors"
+                      >
+                        Split Equally
+                      </button>
                     )}
-                  </div>
 
-                  <div className="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4 flex flex-col items-center justify-center text-center min-h-[140px]">
-                    {meta.landlordSignatureBase64 ? (
-                      <>
-                        <img
-                          src={meta.landlordSignatureBase64}
-                          alt="Landlord Signature"
-                          className="h-16 max-w-[180px] object-contain rounded-lg border border-slate-300 bg-white p-1.5 mb-2"
-                        />
-                        {!isReadOnlyClient && (
-                          <div className="flex items-center gap-3">
-                            <label className="cursor-pointer text-xs font-semibold text-[#F15A24] hover:underline">
-                              Change Signature
-                              <input
-                                type="file"
-                                accept="image/png,image/jpeg"
-                                className="hidden"
-                                onChange={(e) =>
-                                  handlePhotoUpload("landlordSignatureBase64", e.target.files?.[0])
-                                }
-                              />
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => updateMeta("landlordSignatureBase64", undefined)}
-                              className="text-xs font-semibold text-red-600 hover:underline"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <div className="text-xs font-bold text-slate-700">
-                          Landlord Signature Space
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-bold border ${
+                        Math.abs(totalSharePercent - 100) < 0.05
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                          : "bg-amber-50 border-amber-300 text-amber-800"
+                      }`}
+                    >
+                      Total Share: {totalSharePercent}%
+                      {Math.abs(totalSharePercent - 100) >= 0.05 ? " (Should be 100%)" : ""}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Individual Landlord Cards */}
+              {landlordsList.map((ll, llIdx) => {
+                const llShareAmount = Math.round(
+                  (negotiatedMonthlyRent * (Number(ll.sharePercent) || 0)) / 100
+                );
+                return (
+                  <div
+                    key={llIdx}
+                    className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5 shadow-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2.5">
+                          <h4 className="text-base font-bold text-slate-900">
+                            {landlordsList.length === 1
+                              ? "Landlord (LL) Details"
+                              : `Landlord ${llIdx + 1} of ${landlordsList.length}`}
+                          </h4>
+                          <span className="rounded-full bg-[#FFF4EE] border border-[#FED7C3] text-[#C2410C] px-2.5 py-0.5 text-xs font-bold">
+                            {ll.sharePercent}% Share · ₹{llShareAmount.toLocaleString("en-IN")}/mo
+                          </span>
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5 mb-2">
-                          Printed on Page 1 &amp; Execution Page (or left open as physical sign box)
-                        </div>
-                        {!isReadOnlyClient && (
-                          <label className="cursor-pointer rounded-xl bg-white border border-slate-300 hover:border-[#F15A24] text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
-                            <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
-                            Upload LL Signature
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg"
-                              className="hidden"
-                              onChange={(e) =>
-                                handlePhotoUpload("landlordSignatureBase64", e.target.files?.[0])
-                              }
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Printed with Photo &amp; Signature on Page 1 and the Execution Page.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Dedicated Framed Photo & Signature Space for this Landlord */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4 flex flex-col items-center justify-center text-center min-h-[140px]">
+                        {ll.photoBase64 ? (
+                          <>
+                            <img
+                              src={ll.photoBase64}
+                              alt={`Landlord ${llIdx + 1} Photograph`}
+                              className="w-20 h-24 object-cover rounded-lg border border-slate-300 mb-2"
                             />
-                          </label>
+                            {!isReadOnlyClient && (
+                              <div className="flex items-center gap-3">
+                                <label className="cursor-pointer text-xs font-semibold text-[#F15A24] hover:underline">
+                                  Change Photo
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/jpeg"
+                                    className="hidden"
+                                    onChange={(e) =>
+                                      handleCoLandlordImage(
+                                        llIdx,
+                                        "photoBase64",
+                                        e.target.files?.[0]
+                                      )
+                                    }
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateCoLandlord(llIdx, { photoBase64: "" })
+                                  }
+                                  className="text-xs font-semibold text-red-600 hover:underline"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <div className="text-xs font-bold text-slate-700">
+                              {landlordsList.length > 1
+                                ? `Landlord ${llIdx + 1} Passport Photo Space`
+                                : "Landlord Passport Photo Space"}
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5 mb-2">
+                              Printed on PDF Page 1 &amp; Execution Page
+                            </div>
+                            {!isReadOnlyClient && (
+                              <label className="cursor-pointer rounded-xl bg-white border border-slate-300 hover:border-[#F15A24] text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
+                                <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
+                                Upload LL {landlordsList.length > 1 ? llIdx + 1 : ""} Photo
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg"
+                                  className="hidden"
+                                  onChange={(e) =>
+                                    handleCoLandlordImage(
+                                      llIdx,
+                                      "photoBase64",
+                                      e.target.files?.[0]
+                                    )
+                                  }
+                                />
+                              </label>
+                            )}
+                          </>
                         )}
-                      </>
-                    )}
-                  </div>
-                </div>
+                      </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <div>
-                    <label className={LABEL_CLS}>Landlord Full Name *</label>
-                    <input
-                      disabled={isReadOnlyClient}
-                      value={meta.landlordName || ""}
-                      onChange={(e) =>
-                        updateMeta("landlordName", e.target.value)
-                      }
-                      placeholder="e.g. Mrs. Parveen Miglani"
-                      className={INPUT_CLS}
-                    />
-                  </div>
+                      <div className="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4 flex flex-col items-center justify-center text-center min-h-[140px]">
+                        {ll.signatureBase64 ? (
+                          <>
+                            <img
+                              src={ll.signatureBase64}
+                              alt={`Landlord ${llIdx + 1} Signature`}
+                              className="h-16 max-w-[180px] object-contain rounded-lg border border-slate-300 bg-white p-1.5 mb-2"
+                            />
+                            {!isReadOnlyClient && (
+                              <div className="flex items-center gap-3">
+                                <label className="cursor-pointer text-xs font-semibold text-[#F15A24] hover:underline">
+                                  Change Signature
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/jpeg"
+                                    className="hidden"
+                                    onChange={(e) =>
+                                      handleCoLandlordImage(
+                                        llIdx,
+                                        "signatureBase64",
+                                        e.target.files?.[0]
+                                      )
+                                    }
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateCoLandlord(llIdx, { signatureBase64: "" })
+                                  }
+                                  className="text-xs font-semibold text-red-600 hover:underline"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <div className="text-xs font-bold text-slate-700">
+                              {landlordsList.length > 1
+                                ? `Landlord ${llIdx + 1} Signature Space`
+                                : "Landlord Signature Space"}
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5 mb-2">
+                              Printed on Page 1 &amp; Execution Page
+                            </div>
+                            {!isReadOnlyClient && (
+                              <label className="cursor-pointer rounded-xl bg-white border border-slate-300 hover:border-[#F15A24] text-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-2 transition-colors">
+                                <Upload className="w-3.5 h-3.5 text-[#F15A24]" />
+                                Upload LL {landlordsList.length > 1 ? llIdx + 1 : ""} Signature
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg"
+                                  className="hidden"
+                                  onChange={(e) =>
+                                    handleCoLandlordImage(
+                                      llIdx,
+                                      "signatureBase64",
+                                      e.target.files?.[0]
+                                    )
+                                  }
+                                />
+                              </label>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
 
-                  <div>
-                    <label className={LABEL_CLS}>
-                      Relation (W/o, S/o, D/o)
-                    </label>
-                    <input
-                      disabled={isReadOnlyClient}
-                      value={meta.landlordRelation || ""}
-                      onChange={(e) =>
-                        updateMeta("landlordRelation", e.target.value)
-                      }
-                      placeholder="e.g. W/o Late Sh. Kishan Lal"
-                      className={INPUT_CLS}
-                    />
-                  </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      <div>
+                        <label className={LABEL_CLS}>Landlord Full Name *</label>
+                        <input
+                          disabled={isReadOnlyClient}
+                          value={ll.name || ""}
+                          onChange={(e) =>
+                            updateCoLandlord(llIdx, { name: e.target.value })
+                          }
+                          placeholder="e.g. Mrs. Parveen Miglani"
+                          className={INPUT_CLS}
+                        />
+                      </div>
 
-                  <div>
-                    <label className={LABEL_CLS}>
-                      Landlord Aadhaar / UID Number
-                    </label>
-                    <input
-                      disabled={isReadOnlyClient}
-                      value={meta.landlordAadhaar || ""}
-                      onChange={(e) =>
-                        updateMeta("landlordAadhaar", e.target.value)
-                      }
-                      placeholder="e.g. 5859 3853 6968"
-                      className={`${INPUT_CLS} font-mono`}
-                    />
-                  </div>
+                      <div>
+                        <label className={LABEL_CLS}>
+                          Rent Sharing Percentage (%)
+                        </label>
+                        <input
+                          disabled={isReadOnlyClient || landlordsList.length === 1}
+                          type="number"
+                          step="0.01"
+                          min={0}
+                          max={100}
+                          value={ll.sharePercent}
+                          onChange={(e) =>
+                            updateCoLandlord(llIdx, {
+                              sharePercent: Math.max(
+                                0,
+                                Math.min(100, Number(e.target.value) || 0)
+                              ),
+                            })
+                          }
+                          className={`${INPUT_CLS} font-semibold`}
+                        />
+                      </div>
 
-                  <div>
-                    <label className={LABEL_CLS}>Landlord PAN Number</label>
-                    <input
-                      disabled={isReadOnlyClient}
-                      value={meta.landlordPan || ""}
-                      onChange={(e) =>
-                        updateMeta("landlordPan", e.target.value.toUpperCase())
-                      }
-                      placeholder="e.g. BJGPM3009F"
-                      className={`${INPUT_CLS} font-mono uppercase`}
-                    />
-                  </div>
+                      <div>
+                        <label className={LABEL_CLS}>
+                          Relation (W/o, S/o, D/o)
+                        </label>
+                        <input
+                          disabled={isReadOnlyClient}
+                          value={ll.relation || ""}
+                          onChange={(e) =>
+                            updateCoLandlord(llIdx, { relation: e.target.value })
+                          }
+                          placeholder="e.g. W/o Late Sh. Kishan Lal"
+                          className={INPUT_CLS}
+                        />
+                      </div>
 
-                  <div>
-                    <label className={LABEL_CLS}>Age (Years)</label>
-                    <input
-                      disabled={isReadOnlyClient}
-                      value={meta.landlordAge || ""}
-                      onChange={(e) =>
-                        updateMeta("landlordAge", e.target.value)
-                      }
-                      placeholder="e.g. 59"
-                      className={INPUT_CLS}
-                    />
-                  </div>
+                      <div>
+                        <label className={LABEL_CLS}>
+                          Landlord Aadhaar / UID Number
+                        </label>
+                        <input
+                          disabled={isReadOnlyClient}
+                          value={ll.aadhaar || ""}
+                          onChange={(e) =>
+                            updateCoLandlord(llIdx, { aadhaar: e.target.value })
+                          }
+                          placeholder="e.g. 5859 3853 6968"
+                          className={`${INPUT_CLS} font-mono`}
+                        />
+                      </div>
 
-                  <div>
-                    <label className={LABEL_CLS}>
-                      Landlord GSTIN (if applicable)
-                    </label>
-                    <input
-                      disabled={isReadOnlyClient}
-                      value={meta.landlordGstin || ""}
-                      onChange={(e) =>
-                        updateMeta(
-                          "landlordGstin",
-                          e.target.value.toUpperCase()
-                        )
-                      }
-                      placeholder="Optional"
-                      className={`${INPUT_CLS} font-mono uppercase`}
-                    />
-                  </div>
+                      <div>
+                        <label className={LABEL_CLS}>Landlord PAN Number</label>
+                        <input
+                          disabled={isReadOnlyClient}
+                          value={ll.pan || ""}
+                          onChange={(e) =>
+                            updateCoLandlord(llIdx, {
+                              pan: e.target.value.toUpperCase(),
+                            })
+                          }
+                          placeholder="e.g. BJGPM3009F"
+                          className={`${INPUT_CLS} font-mono uppercase`}
+                        />
+                      </div>
 
-                  <div className="md:col-span-2">
-                    <label className={LABEL_CLS}>
-                      Landlord Complete Residential Address *
-                    </label>
-                    <textarea
-                      disabled={isReadOnlyClient}
-                      rows={3}
-                      value={meta.landlordAddress || ""}
-                      onChange={(e) =>
-                        updateMeta("landlordAddress", e.target.value)
-                      }
-                      placeholder="Enter complete residential address (House No., Sector/Street, City, State, Pincode)"
-                      className={INPUT_CLS}
-                    />
-                  </div>
+                      <div>
+                        <label className={LABEL_CLS}>Age (Years)</label>
+                        <input
+                          disabled={isReadOnlyClient}
+                          value={ll.age || ""}
+                          onChange={(e) =>
+                            updateCoLandlord(llIdx, { age: e.target.value })
+                          }
+                          placeholder="e.g. 59"
+                          className={INPUT_CLS}
+                        />
+                      </div>
 
-                  <div className="md:col-span-2">
-                    <label className={LABEL_CLS}>
-                      Ownership Details (Optional)
-                    </label>
-                    <textarea
-                      disabled={isReadOnlyClient}
-                      rows={2}
-                      value={meta.titleRecital || ""}
-                      onChange={(e) =>
-                        updateMeta("titleRecital", e.target.value)
-                      }
-                      placeholder="e.g. is the absolute owner by virtue of Sale Deed dated ..."
-                      className={INPUT_CLS}
-                    />
+                      <div>
+                        <label className={LABEL_CLS}>
+                          Landlord GSTIN (if applicable)
+                        </label>
+                        <input
+                          disabled={isReadOnlyClient}
+                          value={ll.gstin || ""}
+                          onChange={(e) =>
+                            updateCoLandlord(llIdx, {
+                              gstin: e.target.value.toUpperCase(),
+                            })
+                          }
+                          placeholder="Optional"
+                          className={`${INPUT_CLS} font-mono uppercase`}
+                        />
+                      </div>
+
+                      <div className="md:col-span-2">
+                        <label className={LABEL_CLS}>
+                          Landlord Complete Residential Address *
+                        </label>
+                        <textarea
+                          disabled={isReadOnlyClient}
+                          rows={3}
+                          value={ll.address || ""}
+                          onChange={(e) =>
+                            updateCoLandlord(llIdx, { address: e.target.value })
+                          }
+                          placeholder="Enter complete residential address (House No., Sector/Street, City, State, Pincode)"
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                    </div>
                   </div>
-                </div>
+                );
+              })}
+
+              {/* Ownership Title Card */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-3 shadow-sm">
+                <label className={LABEL_CLS}>
+                  Ownership / Title Details (Optional — Recital A)
+                </label>
+                <textarea
+                  disabled={isReadOnlyClient}
+                  rows={2}
+                  value={meta.titleRecital || ""}
+                  onChange={(e) => updateMeta("titleRecital", e.target.value)}
+                  placeholder="e.g. is/are the absolute owner(s) by virtue of Sale Deed / Registered WILL dated ..."
+                  className={INPUT_CLS}
+                />
               </div>
 
               {/* Shop / Premises Card */}
@@ -1915,9 +2110,17 @@ export function AgreementDraftModal({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs">
                   <div>
-                    <div className="text-slate-500">Landlord</div>
+                    <div className="text-slate-500">
+                      {landlordsList.length > 1
+                        ? `Landlords (${landlordsList.length})`
+                        : "Landlord"}
+                    </div>
                     <div className="font-semibold text-slate-900 mt-0.5">
-                      {meta.landlordName || siteCase.landlordName}
+                      {landlordsList.length > 1
+                        ? landlordsList
+                            .map((ll, i) => `${ll.name || `LL ${i + 1}`} (${ll.sharePercent}%)`)
+                            .join(", ")
+                        : meta.landlordName || siteCase.landlordName}
                     </div>
                   </div>
                   {!maskClient && (
@@ -1948,28 +2151,36 @@ export function AgreementDraftModal({
                   <span className="font-semibold text-slate-700 mr-1">
                     PDF Photo &amp; Signature Boxes:
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("landlord")}
-                    className={`rounded-lg px-2.5 py-1 font-medium border ${
-                      meta.landlordPhotoBase64
-                        ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                        : "bg-white border-slate-200 text-slate-600 hover:border-[#F15A24]"
-                    }`}
-                  >
-                    {meta.landlordPhotoBase64 ? "✓ LL Photo Uploaded" : "LL Photo Box Ready"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("landlord")}
-                    className={`rounded-lg px-2.5 py-1 font-medium border ${
-                      meta.landlordSignatureBase64
-                        ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                        : "bg-white border-slate-200 text-slate-600 hover:border-[#F15A24]"
-                    }`}
-                  >
-                    {meta.landlordSignatureBase64 ? "✓ LL Sign Uploaded" : "LL Sign Box Ready"}
-                  </button>
+                  {landlordsList.map((ll, llIdx) => (
+                    <React.Fragment key={llIdx}>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("landlord")}
+                        className={`rounded-lg px-2.5 py-1 font-medium border ${
+                          ll.photoBase64
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                            : "bg-white border-slate-200 text-slate-600 hover:border-[#F15A24]"
+                        }`}
+                      >
+                        {ll.photoBase64
+                          ? `✓ LL ${landlordsList.length > 1 ? llIdx + 1 : ""} Photo Uploaded`
+                          : `LL ${landlordsList.length > 1 ? llIdx + 1 : ""} Photo Box Ready`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("landlord")}
+                        className={`rounded-lg px-2.5 py-1 font-medium border ${
+                          ll.signatureBase64
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                            : "bg-white border-slate-200 text-slate-600 hover:border-[#F15A24]"
+                        }`}
+                      >
+                        {ll.signatureBase64
+                          ? `✓ LL ${landlordsList.length > 1 ? llIdx + 1 : ""} Sign Uploaded`
+                          : `LL ${landlordsList.length > 1 ? llIdx + 1 : ""} Sign Box Ready`}
+                      </button>
+                    </React.Fragment>
+                  ))}
                   {!maskClient && (
                     <>
                       <button

@@ -248,6 +248,47 @@ export function buildDefaultAgreementMeta(
 
   const prevDateFallback = c.liveDate || "";
 
+  const primaryLandlordName = saved.landlordName ?? c.landlordName ?? "";
+  const primaryLandlordPan = saved.landlordPan ?? c.landlordPan ?? "";
+  const primaryLandlordGstin = saved.landlordGstin ?? c.landlordGstin ?? "";
+
+  const normalizedLandlords =
+    saved.landlords && saved.landlords.length > 0
+      ? saved.landlords.map((ll, idx) => ({
+          name: ll.name ?? (idx === 0 ? primaryLandlordName : ""),
+          sharePercent:
+            typeof ll.sharePercent === "number"
+              ? ll.sharePercent
+              : Number((100 / saved.landlords!.length).toFixed(2)),
+          aadhaar: ll.aadhaar ?? (idx === 0 ? saved.landlordAadhaar ?? "" : ""),
+          pan: ll.pan ?? (idx === 0 ? primaryLandlordPan : ""),
+          gstin: ll.gstin ?? (idx === 0 ? primaryLandlordGstin : ""),
+          age: ll.age ?? (idx === 0 ? saved.landlordAge ?? "" : ""),
+          relation: ll.relation ?? (idx === 0 ? saved.landlordRelation ?? "" : ""),
+          address: ll.address ?? (idx === 0 ? saved.landlordAddress ?? "" : ""),
+          photoBase64:
+            ll.photoBase64 ?? (idx === 0 ? saved.landlordPhotoBase64 ?? "" : ""),
+          signatureBase64:
+            ll.signatureBase64 ??
+            (idx === 0 ? saved.landlordSignatureBase64 ?? "" : ""),
+        }))
+      : [
+          {
+            name: primaryLandlordName,
+            sharePercent: 100,
+            aadhaar: saved.landlordAadhaar ?? "",
+            pan: primaryLandlordPan,
+            gstin: primaryLandlordGstin,
+            age: saved.landlordAge ?? "",
+            relation: saved.landlordRelation ?? "",
+            address: saved.landlordAddress ?? "",
+            photoBase64: saved.landlordPhotoBase64 ?? "",
+            signatureBase64: saved.landlordSignatureBase64 ?? "",
+          },
+        ];
+
+  const leadLL = normalizedLandlords[0];
+
   return {
     executionDate:
       saved.executionDate || new Date().toISOString().slice(0, 10),
@@ -257,15 +298,16 @@ export function buildDefaultAgreementMeta(
     previousAgreementDate: saved.previousAgreementDate || prevDateFallback,
     previousTermStart: saved.previousTermStart || prevDateFallback,
     previousTermEnd: saved.previousTermEnd || c.leaseEndDate || "",
-    landlordName: saved.landlordName ?? c.landlordName ?? "",
-    landlordAadhaar: saved.landlordAadhaar ?? "",
-    landlordPan: saved.landlordPan ?? c.landlordPan ?? "",
-    landlordGstin: saved.landlordGstin ?? c.landlordGstin ?? "",
-    landlordAge: saved.landlordAge ?? "",
-    landlordRelation: saved.landlordRelation ?? "",
-    landlordAddress: saved.landlordAddress ?? "",
-    landlordPhotoBase64: saved.landlordPhotoBase64 ?? "",
-    landlordSignatureBase64: saved.landlordSignatureBase64 ?? "",
+    landlords: normalizedLandlords,
+    landlordName: leadLL?.name ?? primaryLandlordName,
+    landlordAadhaar: leadLL?.aadhaar ?? "",
+    landlordPan: leadLL?.pan ?? primaryLandlordPan,
+    landlordGstin: leadLL?.gstin ?? primaryLandlordGstin,
+    landlordAge: leadLL?.age ?? "",
+    landlordRelation: leadLL?.relation ?? "",
+    landlordAddress: leadLL?.address ?? "",
+    landlordPhotoBase64: leadLL?.photoBase64 ?? "",
+    landlordSignatureBase64: leadLL?.signatureBase64 ?? "",
     titleRecital: saved.titleRecital ?? "",
     companyName: mask ? undefined : (saved.companyName || defaultCompanyName),
     companyActYear: saved.companyActYear || "Companies Act, 2013",
@@ -434,13 +476,34 @@ export function buildLegalAgreementDraft(
   const execDateLabel = formatLegalOrdinalDate(resolvedMeta.executionDate || effectiveDate);
   const effDateLabel = formatLegalOrdinalDate(effectiveDate);
   const execCityLabel = resolvedMeta.executionPlace || cityStateText;
+  const llList =
+    resolvedMeta.landlords && resolvedMeta.landlords.length > 0
+      ? resolvedMeta.landlords
+      : [
+          {
+            name: resolvedMeta.landlordName || c.landlordName || "Property Owner",
+            sharePercent: 100,
+            pan: resolvedMeta.landlordPan || c.landlordPan,
+            aadhaar: resolvedMeta.landlordAadhaar,
+            gstin: c.landlordGstin,
+          },
+        ];
+  const landlordPartySummary =
+    llList.length === 1
+      ? `${llList[0].name || "Property Owner"}${llList[0].pan ? ` | PAN: ${llList[0].pan}` : ""}${llList[0].aadhaar ? ` | Aadhaar: ${llList[0].aadhaar}` : ""}${llList[0].gstin ? ` | GSTIN: ${llList[0].gstin}` : ""}`
+      : llList
+          .map(
+            (ll, idx) =>
+              `(${idx + 1}) ${ll.name || `Co-Owner ${idx + 1}`} (${ll.sharePercent}% Share = Rs. ${Math.round((agreedRent * ll.sharePercent) / 100).toLocaleString("en-IN")}/mo${ll.pan ? `, PAN: ${ll.pan}` : ""})`
+          )
+          .join("; ");
 
   const lines = [
     agreementTitle,
     `THIS LEAVE & LICENSE RENEWAL AGREEMENT is made and executed on ${execDateLabel} at ${execCityLabel}, effective from ${effDateLabel}.`,
     ``,
     `1. PARTIES & STATUTORY IDENTIFICATION`,
-    `   (a) ${partyFirstLabel}: ${resolvedMeta.landlordName || c.landlordName || "Property Owner"}${resolvedMeta.landlordPan || c.landlordPan ? ` | PAN: ${resolvedMeta.landlordPan || c.landlordPan}` : ""}${resolvedMeta.landlordAadhaar ? ` | Aadhaar: ${resolvedMeta.landlordAadhaar}` : ""}${c.landlordGstin ? ` | GSTIN: ${c.landlordGstin}` : ""}`,
+    `   (a) ${partyFirstLabel}: ${landlordPartySummary}`,
     `   (b) ${partySecondLabel}: ${lesseeDisplay}`,
     ``,
     `2. RECITALS & SCHEDULE OF DEMISED PREMISES`,

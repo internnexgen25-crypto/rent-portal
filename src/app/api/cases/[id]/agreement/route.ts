@@ -460,7 +460,16 @@ export async function POST(
         agreementSpecialClauses: body.agreementSpecialClauses ?? "",
         agreementBody: finalizedBody,
         agreementMetaJson: finalMetaJson,
-        ...(finalMeta.landlordName ? { landlordName: finalMeta.landlordName } : {}),
+        ...(finalMeta.landlords && finalMeta.landlords.length > 1
+          ? {
+              landlordName: finalMeta.landlords
+                .map((l) => l.name.trim())
+                .filter(Boolean)
+                .join(" & "),
+            }
+          : finalMeta.landlordName
+          ? { landlordName: finalMeta.landlordName }
+          : {}),
         ...(finalMeta.landlordPan ? { landlordPan: finalMeta.landlordPan } : {}),
         ...(finalMeta.landlordGstin ? { landlordGstin: finalMeta.landlordGstin } : {}),
         ...(typeof finalMeta.securityDeposit === "number" && finalMeta.securityDeposit > 0
