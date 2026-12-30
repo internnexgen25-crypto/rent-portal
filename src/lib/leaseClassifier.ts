@@ -336,7 +336,7 @@ export function buildLegalAgreementDraft(
   const agreementType: AgreementType =
     opts.agreementType ||
     c.agreementType ||
-    (isRenewalTrack ? "LEASE_RENEWAL_AGREEMENT" : "RENT_REDUCTION_ADDENDUM");
+    "LEAVE_AND_LICENSE_AGREEMENT";
 
   const isRenewal =
     agreementType === "LEASE_RENEWAL_AGREEMENT" ||
@@ -430,12 +430,17 @@ export function buildLegalAgreementDraft(
 
   const cityStateText = `${c.city || "Local Municipal Jurisdiction"}${c.state ? `, ${c.state}` : ""}`;
 
+  const resolvedMeta = buildDefaultAgreementMeta(c, opts);
+  const execDateLabel = formatLegalOrdinalDate(resolvedMeta.executionDate || effectiveDate);
+  const effDateLabel = formatLegalOrdinalDate(effectiveDate);
+  const execCityLabel = resolvedMeta.executionPlace || cityStateText;
+
   const lines = [
     agreementTitle,
-    `THIS DEED IS EXECUTED on this ____ day of __________, ______ at ${cityStateText}, to be effective from ${effectiveDate}.`,
+    `THIS LEAVE & LICENSE RENEWAL AGREEMENT is made and executed on ${execDateLabel} at ${execCityLabel}, effective from ${effDateLabel}.`,
     ``,
     `1. PARTIES & STATUTORY IDENTIFICATION`,
-    `   (a) ${partyFirstLabel}: ${c.landlordName || "Property Owner"}${c.landlordPan ? ` | PAN: ${c.landlordPan}` : ""}${c.landlordGstin ? ` | GSTIN: ${c.landlordGstin}` : " | GST Status: Unregistered"}`,
+    `   (a) ${partyFirstLabel}: ${resolvedMeta.landlordName || c.landlordName || "Property Owner"}${resolvedMeta.landlordPan || c.landlordPan ? ` | PAN: ${resolvedMeta.landlordPan || c.landlordPan}` : ""}${resolvedMeta.landlordAadhaar ? ` | Aadhaar: ${resolvedMeta.landlordAadhaar}` : ""}${c.landlordGstin ? ` | GSTIN: ${c.landlordGstin}` : ""}`,
     `   (b) ${partySecondLabel}: ${lesseeDisplay}`,
     ``,
     `2. RECITALS & SCHEDULE OF DEMISED PREMISES`,
@@ -468,7 +473,6 @@ export function buildLegalAgreementDraft(
       : []),
   ];
 
-  const resolvedMeta = buildDefaultAgreementMeta(c, opts);
   return {
     agreementType,
     agreementTitle,

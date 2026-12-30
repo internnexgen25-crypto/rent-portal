@@ -751,6 +751,16 @@ function wrapTextLines(text: string, maxChars: number): string[] {
 
 export async function generateLegalAgreementPdf(
   c: NegotiationCase,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _opts: { clientLetterheadSpace?: boolean } = {}
+): Promise<Uint8Array> {
+  // Unified 16-page Leave & License Renewal legal agreement template across all sites
+  return generateExactLeaveAndLicensePdf(c);
+}
+
+/* Legacy fallback builder retained cleanly for reference if ever needed */
+export async function generateLegacySummaryPdf(
+  c: NegotiationCase,
   opts: { clientLetterheadSpace?: boolean } = {}
 ): Promise<Uint8Array> {
   const resolvedType =
@@ -758,16 +768,6 @@ export async function generateLegalAgreementPdf(
     (c.caseTrack === "LEASE_RENEWAL"
       ? "LEASE_RENEWAL_AGREEMENT"
       : "RENT_REDUCTION_ADDENDUM");
-
-  // Use the exact 16-page Times Roman Leave & License / Lease Renewal layout whenever
-  // the structured template data or Leave & License / Lease Renewal track is active!
-  if (
-    resolvedType === "LEAVE_AND_LICENSE_AGREEMENT" ||
-    resolvedType === "LEASE_RENEWAL_AGREEMENT" ||
-    Boolean(c.agreementMeta)
-  ) {
-    return generateExactLeaveAndLicensePdf(c);
-  }
 
   const clientLetterheadSpace = opts.clientLetterheadSpace !== false;
   const doc = await PDFDocument.create();

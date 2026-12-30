@@ -1,80 +1,102 @@
-import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb } from "pdf-lib";
 import { NegotiationCase } from "@/types/portal";
 import {
   buildDefaultAgreementMeta,
   formatLegalOrdinalDate,
-} from "@/lib/leaseClassifier";
+} from "./leaseClassifier";
 
-const INK = rgb(15 / 255, 15 / 255, 15 / 255);
-const BORDER = rgb(60 / 255, 60 / 255, 60 / 255);
-const MUTED = rgb(95 / 255, 95 / 255, 95 / 255);
+const INK = rgb(0.06, 0.06, 0.07);
+const BORDER = rgb(0.2, 0.2, 0.22);
+const SOFT_BG = rgb(0.965, 0.965, 0.975);
 
-function sanitize(text: string): string {
-  return (text || "")
-    .replace(/₹/g, "Rs. ")
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
-    .replace(/[–—]/g, "-")
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, "");
-}
-
-function inrWords(num: number): string {
-  const n = Math.round(Math.max(0, num));
-  if (n === 0) return "Zero Only";
-  const ones = [
-    "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
-    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
-    "Seventeen", "Eighteen", "Nineteen",
-  ];
-  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
-  const two = (x: number): string =>
-    x < 20 ? ones[x] : `${tens[Math.floor(x / 10)]}${x % 10 ? ` ${ones[x % 10]}` : ""}`;
-  const parts: string[] = [];
-  const cr = Math.floor(n / 10000000);
-  const lk = Math.floor((n % 10000000) / 100000);
-  const th = Math.floor((n % 100000) / 1000);
-  const hn = Math.floor((n % 1000) / 100);
-  const rem = n % 100;
-  if (cr) parts.push(`${two(cr)} Crore`);
-  if (lk) parts.push(`${two(lk)} Lakh`);
-  if (th) parts.push(`${two(th)} Thousand`);
-  if (hn) parts.push(`${ones[hn]} Hundred`);
-  if (rem) parts.push(two(rem));
-  return `${parts.join(" ").trim()} Only`;
-}
-
-function numberWord(n: number): string {
-  const map: Record<number, string> = {
-    12: "Twelve", 24: "Twenty-Four", 36: "Thirty-Six", 48: "Forty-Eight",
-    60: "Sixty", 72: "Seventy-Two", 84: "Eighty-Four", 96: "Ninety-Six",
-    108: "One Hundred Eight", 120: "One Hundred Twenty",
-  };
-  return map[n] || String(n);
+function sanitize(raw: unknown): string {
+  return String(raw ?? "")
+    .replace(/\u20B9/g, "Rs. ")
+    .replace(/[\u2013\u2014]/g, "-")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u00D7/g, "x")
+    .replace(/\u2192/g, "->")
+    .replace(/[^\x20-\x7E\n]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function wrapText(text: string, font: PDFFont, size: number, maxW: number): string[] {
-  const clean = sanitize(text);
   const out: string[] = [];
-  for (const para of clean.split(/\r?\n/)) {
-    const trimmed = para.trim();
-    if (!trimmed) {
+  for (const para of String(text).split(/\r?\n/)) {
+    const clean = sanitize(para);
+    if (!clean) {
       out.push("");
       continue;
     }
-    const words = trimmed.split(/\s+/);
+    const words = clean.split(" ");
     let line = "";
     for (const w of words) {
       const test = line ? `${line} ${w}` : w;
-      if (font.widthOfTextAtSize(test, size) > maxW && line) {
-        out.push(line);
-        line = w;
-      } else {
+      if (font.widthOfTextAtSize(test, size) <= maxW) {
         line = test;
+      } else {
+        if (line) out.push(line);
+        line = w;
       }
     }
     if (line) out.push(line);
   }
   return out;
+}
+
+function numberWord(n: number): string {
+  const map: Record<number, string> = {
+    1: "One",
+    2: "Two",
+    3: "Three",
+    4: "Four",
+    5: "Five",
+    6: "Six",
+    11: "Eleven",
+    12: "Twelve",
+    24: "Twenty-Four",
+    36: "Thirty-Six",
+    48: "Forty-Eight",
+    60: "Sixty",
+    72: "Seventy-Two",
+    84: "Eighty-Four",
+    96: "Ninety-Six",
+    108: "One Hundred Eight",
+    120: "One Hundred Twenty",
+  };
+  return map[n] || String(n);
+}
+
+function inrWords(num: number): string {
+  const n = Math.round(num);
+  if (!n || n <= 0) return "Zero Only";
+  const ones = [
+    "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+    "Seventeen", "Eighteen", "Nineteen",
+  ];
+  const tens = [
+    "", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety",
+  ];
+  const twoDigits = (x: number): string =>
+    x < 20 ? ones[x] : `${tens[Math.floor(x / 10)]}${x % 10 ? " " + ones[x % 10] : ""}`;
+  const threeDigits = (x: number): string =>
+    x >= 100
+      ? `${ones[Math.floor(x / 100)]} Hundred${x % 100 ? " " + twoDigits(x % 100) : ""}`
+      : twoDigits(x);
+
+  const parts: string[] = [];
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  const rem = n % 1000;
+  if (crore) parts.push(`${threeDigits(crore)} Crore`);
+  if (lakh) parts.push(`${twoDigits(lakh)} Lakh`);
+  if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
+  if (rem) parts.push(threeDigits(rem));
+  return `${parts.join(" ")} Only`.replace(/\s+/g, " ").trim();
 }
 
 const INDEX_ITEMS: [string, string, string][] = [
@@ -102,9 +124,14 @@ const INDEX_ITEMS: [string, string, string][] = [
   ["22", "Severability", "22"],
   ["23", "Schedule I: Description of the Licensed Premises", "Schedule I"],
   ["24", "Continuity / Renewal Particulars", "Schedule I"],
-  ["25", "Execution and Signatures", "—"],
+  ["25", "Execution and Signatures", "-"],
 ];
 
+/**
+ * Generates the exact 16-page Times Roman Leave & License Renewal Agreement PDF
+ * matching the client's corporate legal standard verbatim while auto-filling
+ * site, party, address, GST, photo/signature, and commercial variables.
+ */
 export async function generateExactLeaveAndLicensePdf(
   c: NegotiationCase
 ): Promise<Uint8Array> {
@@ -116,10 +143,10 @@ export async function generateExactLeaveAndLicensePdf(
 
   const pageW = 595.28;
   const pageH = 841.89;
-  const marginX = 62;
+  const marginX = 72;
   const contentW = pageW - marginX * 2;
-  const topY = pageH - 64;
-  const bottomLimit = 62;
+  const topY = pageH - 72;
+  const bottomLimit = 72;
 
   const pages: PDFPage[] = [];
   let page = doc.addPage([pageW, pageH]);
@@ -161,11 +188,11 @@ export async function generateExactLeaveAndLicensePdf(
     text: string,
     opts: { bold?: boolean; size?: number; indent?: number; spaceAfter?: number } = {}
   ) => {
-    const size = opts.size ?? 10.3;
+    const size = opts.size ?? 12;
     const font = opts.bold ? fontB : fontR;
     const indent = opts.indent ?? 0;
     const lines = wrapText(text, font, size, contentW - indent);
-    const lh = size * 1.48;
+    const lh = size * 1.66;
     for (const line of lines) {
       ensureSpace(lh);
       if (line) {
@@ -179,20 +206,20 @@ export async function generateExactLeaveAndLicensePdf(
       }
       y -= lh;
     }
-    y -= opts.spaceAfter ?? 6;
+    y -= opts.spaceAfter ?? 10;
   };
 
   const drawHeading = (text: string) => {
-    ensureSpace(34);
-    y -= 6;
+    ensureSpace(48);
+    y -= 10;
     page.drawText(sanitize(text), {
       x: marginX,
       y,
-      size: 11,
+      size: 12.2,
       font: fontB,
       color: INK,
     });
-    y -= 17;
+    y -= 21;
   };
 
   const drawCellBorder = (x: number, top: number, w: number, h: number) => {
@@ -206,7 +233,7 @@ export async function generateExactLeaveAndLicensePdf(
     });
   };
 
-  // Resolved Strings (auto-filled from site/client data; omit missing optional tokens instead of printing "___" blanks)
+  // Resolved Strings (auto-filled from site/client data; zero ugly underscore gaps)
   const llNameUpper = sanitize(m.landlordName || c.landlordName || "LICENSOR").toUpperCase();
   const llNameTitle = sanitize(m.landlordName || c.landlordName || "Licensor");
   const llUid = sanitize(m.landlordAadhaar || "").trim();
@@ -243,7 +270,9 @@ export async function generateExactLeaveAndLicensePdf(
   ).trim();
 
   const execDateStr = sanitize(
-    m.executionDate ? formatLegalOrdinalDate(m.executionDate) : formatLegalOrdinalDate(new Date().toISOString().slice(0, 10))
+    m.executionDate
+      ? formatLegalOrdinalDate(m.executionDate)
+      : formatLegalOrdinalDate(new Date().toISOString().slice(0, 10))
   );
   const execPlaceStr = sanitize(m.executionPlace || c.city || "India");
   const effDateStr = sanitize(
@@ -278,16 +307,21 @@ export async function generateExactLeaveAndLicensePdf(
   const totalYears = Math.max(1, Math.round(totalMonths / 12));
   const yearsLabel = `${String(totalYears).padStart(2, "0")} Years`;
   const rentSuffix = m.rentIncludesGst === false ? "+ GST" : "including GST";
-  const yearlyRows = m.yearlyRents && m.yearlyRents.length > 0
-    ? m.yearlyRents
-    : [{
-        yearIndex: 1,
-        yearLabel: "1ST YEAR",
-        period: `${effDateStr} to ${expDateStr}`,
-        monthlyRent: m.negotiatedMonthlyRent ?? c.agreedRent ?? c.targetRent,
-        maintenance: m.maintenancePerMonth || "-",
-        escalationPct: m.escalationPercent ?? 5,
-      }];
+  const rentInclusiveClause =
+    m.rentIncludesGst === false ? "plus applicable GST" : "inclusive of GST";
+  const yearlyRows =
+    m.yearlyRents && m.yearlyRents.length > 0
+      ? m.yearlyRents
+      : [
+          {
+            yearIndex: 1,
+            yearLabel: "1ST YEAR",
+            period: `${effDateStr} to ${expDateStr}`,
+            monthlyRent: m.negotiatedMonthlyRent ?? c.agreedRent ?? c.targetRent,
+            maintenance: m.maintenancePerMonth || "-",
+            escalationPct: m.escalationPercent ?? 5,
+          },
+        ];
   const sdAmt = m.securityDeposit ?? c.securityDeposit ?? 0;
   const sdNoticeDays = m.sdRefundNoticeDays ?? 60;
   const termExitMonths = m.terminationNoticeMonths ?? 2;
@@ -302,7 +336,6 @@ export async function generateExactLeaveAndLicensePdf(
   );
   const jurisCity = sanitize(m.jurisdictionCity || c.city || "Local Courts");
 
-  // Helper to embed optional Base64 photograph/signature cleanly inside bordered cells
   const drawImageInBox = async (
     base64Str: string | undefined,
     boxX: number,
@@ -351,17 +384,17 @@ export async function generateExactLeaveAndLicensePdf(
   const leftX = marginX;
   const rightX = marginX + colW;
 
-  const p1HeaderH = 52;
+  const p1HeaderH = 54;
   drawCellBorder(leftX, y, colW, p1HeaderH);
   drawCellBorder(rightX, y, colW, p1HeaderH);
   drawCentered(llNameUpper, y - 22, 10.5, fontB, leftX, colW);
-  drawCentered("LICENSOR", y - 38, 8.5, fontR, leftX, colW);
-  const compHeaderLines = wrapText(compNameUpper, fontB, 10.2, colW - 16);
+  drawCentered("LICENSOR", y - 39, 8.5, fontR, leftX, colW);
+  const compHeaderLines = wrapText(compNameUpper, fontB, 10.2, colW - 14);
   drawCentered(compHeaderLines[0] || compNameUpper, y - 16, 10.2, fontB, rightX, colW);
   if (compHeaderLines[1]) {
     drawCentered(compHeaderLines[1], y - 29, 10.2, fontB, rightX, colW);
   }
-  drawCentered("Through Authorized Signatory", y - 43, 9.5, fontB, rightX, colW);
+  drawCentered("Through Authorized Signatory", y - 44, 9.5, fontB, rightX, colW);
   y -= p1HeaderH;
 
   const uidH = 22;
@@ -450,19 +483,19 @@ export async function generateExactLeaveAndLicensePdf(
   y -= p1SigH + 18;
 
   // Summary Table
-  const sumX = marginX + 10;
-  const sumW = contentW - 20;
-  const sCol1 = 222;
+  const sumX = marginX + 6;
+  const sumW = contentW - 12;
+  const sCol1 = 205;
   const sCol2 = 16;
   const sCol3 = sumW - sCol1 - sCol2;
 
-  const titleH = 22;
+  const titleH = 23;
   drawCellBorder(sumX, y, sumW, titleH);
   const p1TableHeading =
     c.agreementType === "RENT_REDUCTION_ADDENDUM"
       ? "RENT REDUCTION ADDENDUM AGREEMENT"
       : "LEAVE & LICENSE RENEWAL AGREEMENT";
-  drawCentered(p1TableHeading, y - 15, 10.5, fontB, sumX, sumW);
+  drawCentered(p1TableHeading, y - 16, 10.5, fontB, sumX, sumW);
   y -= titleH;
 
   const summaryRows: [string, string][] = [
@@ -473,7 +506,9 @@ export async function generateExactLeaveAndLicensePdf(
     ]),
     ["SECURITY DEPOSIT", `Rs. ${sdAmt.toLocaleString("en-IN")}/-`],
     [
-      m.stampDutyPercent ? `STAMP DUTY TO BE PAID @ ${m.stampDutyPercent}%` : "STAMP DUTY APPLICABLE",
+      m.stampDutyPercent
+        ? `STAMP DUTY TO BE PAID @ ${m.stampDutyPercent}%`
+        : "STAMP DUTY APPLICABLE",
       m.stampDutyPercent ? `${m.stampDutyPercent}%` : "As per State Stamp Act",
     ],
     [
@@ -481,7 +516,9 @@ export async function generateExactLeaveAndLicensePdf(
       m.stampDutyOnDeposit || "As Applicable",
     ],
     [
-      m.gstOnStampDutyPercent ? `${m.gstOnStampDutyPercent}% GST ON STAMP DUTY` : "GST ON STAMP DUTY",
+      m.gstOnStampDutyPercent
+        ? `${m.gstOnStampDutyPercent}% GST ON STAMP DUTY`
+        : "GST ON STAMP DUTY",
       m.gstOnStampDutyPercent ? `${m.gstOnStampDutyPercent}%` : "Nil (0.00%)",
     ],
     [
@@ -496,16 +533,21 @@ export async function generateExactLeaveAndLicensePdf(
 
   for (let i = 0; i < summaryRows.length; i++) {
     const [lbl, val] = summaryRows[i];
-    const lblLines = wrapText(lbl, i === summaryRows.length - 1 ? fontB : fontR, 9.2, sCol1 - 10);
-    const rh = Math.max(20, lblLines.length * 12 + 8);
+    const lblLines = wrapText(
+      lbl,
+      i === summaryRows.length - 1 ? fontB : fontR,
+      9.3,
+      sCol1 - 10
+    );
+    const rh = Math.max(21, lblLines.length * 12 + 9);
     drawCellBorder(sumX, y, sCol1, rh);
     drawCellBorder(sumX + sCol1, y, sCol2, rh);
     drawCellBorder(sumX + sCol1 + sCol2, y, sCol3, rh);
     lblLines.forEach((ln, li) => {
       page.drawText(ln, {
         x: sumX + 6,
-        y: y - 13 - li * 11,
-        size: 9.2,
+        y: y - 14 - li * 11,
+        size: 9.3,
         font: i === summaryRows.length - 1 ? fontB : fontR,
         color: INK,
       });
@@ -520,12 +562,12 @@ export async function generateExactLeaveAndLicensePdf(
 
   drawPara(
     `THIS LEAVE & LICENSE RENEWAL AGREEMENT (hereinafter referred to as the "Agreement") is made and executed on ${execDateStr} at ${execPlaceStr},`,
-    { size: 10.5, spaceAfter: 10 }
+    { size: 11.4, spaceAfter: 12 }
   );
 
-  ensureSpace(22);
-  drawCentered("BY AND BETWEEN", y, 11, fontB);
-  y -= 18;
+  ensureSpace(24);
+  drawCentered("BY AND BETWEEN", y, 11.8, fontB);
+  y -= 20;
 
   const llIdTokens = [
     llUid ? `Aadhar No. ${llUid}` : "",
@@ -541,16 +583,21 @@ export async function generateExactLeaveAndLicensePdf(
 
   drawPara(
     `${llDetailsParts.join(", ")}, hereinafter referred to as the "LICENSOR" (which expression shall, unless repugnant to or inconsistent with the context, mean and include the legal heirs, legal representatives, permitted assigns and legal executors), of the ONE PART;`,
-    { size: 10.3, spaceAfter: 8 }
+    { size: 11.3, spaceAfter: 10 }
   );
 
-  ensureSpace(22);
-  drawCentered("AND", y, 11, fontB);
-  y -= 18;
+  ensureSpace(24);
+  drawCentered("AND", y, 11.8, fontB);
+  y -= 20;
 
   const gstPanSuffix =
     compGstin || compPan
-      ? ` (${[compGstin ? `GSTIN: ${compGstin}` : "", compPan ? `PAN: ${compPan}` : ""].filter(Boolean).join(", ")})`
+      ? ` (${[
+          compGstin ? `GSTIN: ${compGstin}` : "",
+          compPan ? `PAN: ${compPan}` : "",
+        ]
+          .filter(Boolean)
+          .join(", ")})`
       : "";
 
   const authIdTokens = [
@@ -558,45 +605,51 @@ export async function generateExactLeaveAndLicensePdf(
     authPan ? `PAN No. ${authPan}` : "",
   ].filter(Boolean);
   const authClauseParts = [
-    `represented by its Authorized Signatory ${authName}${authIdTokens.length ? ` (${authIdTokens.join(", ")})` : ""}`,
+    `represented by its Authorized Signatory ${authName}${
+      authIdTokens.length ? ` (${authIdTokens.join(", ")})` : ""
+    }`,
     authRel,
     authAddr ? `R/o ${authAddr}` : "",
     boardDate ? `vide Board Resolution Dated ${boardDate}` : "",
   ].filter(Boolean);
 
   drawPara(
-    `${compNameUpper}, a Company registered under the ${compAct}${gstPanSuffix}${compRegAddr ? ` and having its Registered Office at ${compRegAddr}` : ""}, ${authClauseParts.join(", ")} (hereinafter referred to as the "LICENSEE", which expression shall unless repugnant to or inconsistent with the context shall mean and include, its affiliates, successors-in-interest and permitted assigns), of the OTHER PART;`,
-    { size: 10.3, spaceAfter: 10 }
+    `${compNameUpper}, a Company registered under the ${compAct}${gstPanSuffix}${
+      compRegAddr ? ` and having its Registered Office at ${compRegAddr}` : ""
+    }, ${authClauseParts.join(
+      ", "
+    )} (hereinafter referred to as the "LICENSEE", which expression shall unless repugnant to or inconsistent with the context shall mean and include, its affiliates, successors-in-interest and permitted assigns), of the OTHER PART;`,
+    { size: 11.3, spaceAfter: 11 }
   );
 
   drawPara(
     `The Licensor and the Licensee are hereinafter individually referred to as a "Party" and collectively as the "Parties".`,
-    { size: 10.3, spaceAfter: 12 }
+    { size: 11.3, spaceAfter: 14 }
   );
 
   // INDEX TABLE
-  ensureSpace(64);
-  drawCentered("INDEX", y, 12, fontB);
-  y -= 16;
+  ensureSpace(72);
+  drawCentered("INDEX", y, 12.2, fontB);
+  y -= 18;
 
-  const idxC1 = 62;
-  const idxC2 = 302;
+  const idxC1 = 58;
+  const idxC2 = 296;
   const idxC3 = contentW - idxC1 - idxC2;
-  const idxHeaderH = 22;
+  const idxHeaderH = 24;
 
   const drawIndexHeader = () => {
     drawCellBorder(marginX, y, idxC1, idxHeaderH);
     drawCellBorder(marginX + idxC1, y, idxC2, idxHeaderH);
     drawCellBorder(marginX + idxC1 + idxC2, y, idxC3, idxHeaderH);
-    drawCentered("Sr. No.", y - 14, 9.8, fontB, marginX, idxC1);
-    drawCentered("Particulars", y - 14, 9.8, fontB, marginX + idxC1, idxC2);
-    drawCentered("Clause No.", y - 14, 9.8, fontB, marginX + idxC1 + idxC2, idxC3);
+    drawCentered("Sr. No.", y - 16, 10.2, fontB, marginX, idxC1);
+    drawCentered("Particulars", y - 16, 10.2, fontB, marginX + idxC1, idxC2);
+    drawCentered("Clause No.", y - 16, 10.2, fontB, marginX + idxC1 + idxC2, idxC3);
     y -= idxHeaderH;
   };
   drawIndexHeader();
 
   for (const [sr, part, cl] of INDEX_ITEMS) {
-    const rh = 19;
+    const rh = 24;
     if (y - rh < bottomLimit) {
       newPage();
       drawIndexHeader();
@@ -604,9 +657,9 @@ export async function generateExactLeaveAndLicensePdf(
     drawCellBorder(marginX, y, idxC1, rh);
     drawCellBorder(marginX + idxC1, y, idxC2, rh);
     drawCellBorder(marginX + idxC1 + idxC2, y, idxC3, rh);
-    drawCentered(sr, y - 13, 9.5, fontR, marginX, idxC1);
-    drawCentered(part, y - 13, 9.5, fontR, marginX + idxC1, idxC2);
-    drawCentered(cl, y - 13, 9.5, fontR, marginX + idxC1 + idxC2, idxC3);
+    drawCentered(sr, y - 16, 10.5, fontR, marginX, idxC1);
+    drawCentered(part, y - 16, 10.5, fontR, marginX + idxC1, idxC2);
+    drawCentered(cl, y - 16, 10.5, fontR, marginX + idxC1 + idxC2, idxC3);
     y -= rh;
   }
 
@@ -617,24 +670,41 @@ export async function generateExactLeaveAndLicensePdf(
   const titleRecitalText = rawTitle
     ? /^A\.\s*WHEREAS/i.test(rawTitle)
       ? rawTitle
-      : `A. WHEREAS the Licensor ${rawTitle.replace(/^the Licensor\s+/i, "")}.`.replace(/\.\.+$/, ".")
-    : `A. WHEREAS the Licensor has represented that the Licensor is the absolute owner of the property more particularly described in Schedule I hereto (the "Licensed Premises")${c.agreementRegNo ? ` vide registered instrument No. ${c.agreementRegNo}` : ""}.`;
+      : `A. WHEREAS the Licensor ${rawTitle.replace(/^the Licensor\s+/i, "")}.`.replace(
+          /\.\.+$/,
+          "."
+        )
+    : `A. WHEREAS the Licensor has represented that the Licensor is the absolute owner of the property more particularly described in Schedule I hereto (the "Licensed Premises")${
+        c.agreementRegNo ? ` vide registered instrument No. ${c.agreementRegNo}` : ""
+      }.`;
   drawPara(titleRecitalText);
 
   drawPara(
-    `B. WHEREAS, the Licensed Premises situated at ${premisesAddr}${m.premisesAreaSqYards ? `, admeasuring ${m.premisesAreaSqYards}` : ""}, is legally owned and possessed by the Licensor with full title, right, and authority to grant/renew this Leave & License.`
+    `B. WHEREAS, the Licensed Premises situated at ${premisesAddr}${
+      m.premisesAreaSqYards ? `, admeasuring ${m.premisesAreaSqYards}` : ""
+    }, is legally owned and possessed by the Licensor with full title, right, and authority to grant/renew this Leave & License.`
   );
 
   drawPara(
-    `C. WHEREAS the Licensor represents and warrants having absolute right, competence, and statutory authority to grant and/or continue the Leave and Licence in respect of the Licensed Premises in favour of the Licensee.`
+    `C. WHEREAS the Licensor represents and warrants that the Licensor is legally entitled and competent to grant and/or continue the Leave and Licence in respect of the Licensed Premises in favour of the Licensee without any let, hindrance, or adverse claim from any third party.`
   );
 
   drawPara(
-    `D. WHEREAS the Licensee is engaged in the business of ${bizPurpose} and is in need of suitable premises to operate ${compNameUpper} at ${premisesAddr}${m.premisesFloor ? ` (${m.premisesFloor})` : ""}${carpetArea ? ` having total carpet area measuring ${carpetArea} sq. ft.` : ""}, more particularly described in Schedule I hereto.`
+    `D. WHEREAS the Licensee is engaged in the business of ${bizPurpose} and is in need of suitable premises to operate its commercial store under ${compNameUpper} at ${premisesAddr}${
+      m.premisesFloor ? ` (${m.premisesFloor})` : ""
+    }${
+      carpetArea ? ` having total carpet area measuring ${carpetArea} sq. ft.` : ""
+    }, more particularly described in Schedule I hereto.`
   );
 
   drawPara(
-    `E. WHEREAS, the Parties hereby acknowledge that this Agreement is executed in continuation and renewal of the Previous Leave and License arrangement${prevAgrDateStr ? ` dated ${prevAgrDateStr}` : ""}, executed between the Parties in respect of the Licensed Premises${prevStartStr && prevEndStr ? ` for a period commencing from ${prevStartStr} and ending on ${prevEndStr}` : ""} (hereinafter referred to as the "Previous Agreement").`
+    `E. WHEREAS, the Parties hereby acknowledge that this Agreement is executed in continuation and renewal of the Leave and License Agreement${
+      prevAgrDateStr ? ` dated ${prevAgrDateStr}` : ""
+    }, executed between the Parties in respect of the Licensed Premises${
+      prevStartStr && prevEndStr
+        ? ` for a period commencing from ${prevStartStr} and ending on ${prevEndStr}`
+        : ""
+    } (hereinafter referred to as the "Previous Agreement").`
   );
 
   drawPara(
@@ -645,28 +715,36 @@ export async function generateExactLeaveAndLicensePdf(
     `G. AND WHEREAS the Parties have agreed to the following terms and conditions, which are hereby reduced to writing.`
   );
 
-  ensureSpace(34);
+  ensureSpace(36);
   y -= 4;
   drawPara("NOW THIS AGREEMENT OF LEAVE & LICENSE RENEWAL IS WITNESSED AS UNDER:", {
     bold: true,
-    size: 10.6,
-    spaceAfter: 8,
+    size: 11.4,
+    spaceAfter: 10,
   });
 
-  // ==================== CLAUSES 1 TO 22 ====================
+  // ==================== FULL VERBATIM CLAUSES 1 TO 22 ====================
   drawHeading("1. DEFINITIONS");
   drawPara(`1.1. Licensor: "Licensor" means ${llNameTitle}.`);
   drawPara(
-    `1.2. Licensed Premises: "Licensed Premises" means and are deemed to include the area and premises ${premisesAddr}${m.premisesFloor ? `, ${m.premisesFloor}` : ""}, more particularly described in Schedule I hereto (hereinafter referred to as the "Licensed Premises" or "Demised Premises").`
+    `1.2. Licensed Premises: "Licensed Premises" means and are deemed to include the area and premises ${premisesAddr}${
+      m.premisesFloor ? `, ${m.premisesFloor}` : ""
+    }, more particularly described in Schedule I hereto (hereinafter referred to as the "Licensed Premises" or "Demised Premises").`
   );
   drawPara(
-    `1.3. Licensee: "Licensee" means ${compNameUpper}, a Company registered under the ${compAct}${gstPanSuffix} having its registered office/principal place of business at ${compRegAddr}.`
+    `1.3. Licensee: "Licensee" means ${compNameUpper}, a Company registered under the ${compAct}${gstPanSuffix}${
+      compRegAddr
+        ? ` having its registered office/principal place of business at ${compRegAddr}`
+        : ""
+    }.`
   );
   drawPara(
     `1.4. Authorised Persons: "Authorised Persons" means ${llNameTitle} on behalf of the Licensor and ${authName} on behalf of the Licensee.`
   );
   drawPara(
-    `1.5. Leave & License Period: "Leave & License Period" means a period of ${totalMonths} (${numberWord(totalMonths)}) months commencing from ${effDateStr}.`
+    `1.5. Leave & License Period: "Leave & License Period" means a period of ${totalMonths} (${numberWord(
+      totalMonths
+    )}) months commencing from ${effDateStr}.`
   );
   drawPara(
     `1.6. Effective Date: "Effective Date" means ${effDateStr}, from which the renewed Leave & License shall take effect.`
@@ -686,42 +764,66 @@ export async function generateExactLeaveAndLicensePdf(
 
   drawHeading("2. GRANT OF LEAVE & LICENSE");
   drawPara(
-    `The Licensor hereby renews/continues the Leave & License of the Licensed Premises in favour of the Licensee on the terms and conditions set forth hereinafter for a period of ${numberWord(totalMonths)} (${totalMonths}) months commencing from ${effDateStr} and expiring on ${expDateStr} (hereinafter referred to as the "Leave & License Period"), subject to the terms of this Agreement.`
+    `The Licensor hereby renews/continues the Leave & License of the Licensed Premises in favour of the Licensee on the terms and conditions set forth hereinafter for a period of ${numberWord(
+      totalMonths
+    )} (${totalMonths}) months commencing from ${effDateStr}${
+      expDateStr ? ` and expiring on ${expDateStr}` : ""
+    } (hereinafter referred to as the "Leave & License Period"), subject to the terms of this Agreement.`
   );
 
   drawHeading("3. CONSIDERATION AND SECURITY DEPOSIT");
-  const yr1Rent = yearlyRows[0]?.monthlyRent ?? (m.negotiatedMonthlyRent ?? c.agreedRent ?? c.targetRent);
+  const yr1Rent =
+    yearlyRows[0]?.monthlyRent ?? (m.negotiatedMonthlyRent ?? c.agreedRent ?? c.targetRent);
   drawPara(
-    `3.1. In consideration of the Licensor renewing the Leave & License of the Licensed Premises in favor of the Licensee in terms of this Agreement, the Licensee shall pay the Licensor a sum of Rs. ${yr1Rent.toLocaleString("en-IN")}/- (${inrWords(yr1Rent)}) per month, ${rentSuffix} (hereinafter referred to as the "License Fee") during the first year of the Leave & License Period.`
+    `3.1. In consideration of the Licensor renewing the Leave & License of the Licensed Premises in favor of the Licensee in terms of this Agreement, the Licensee shall pay the Licensor a sum of Rs. ${yr1Rent.toLocaleString(
+      "en-IN"
+    )}/- (${inrWords(yr1Rent)}) per month, ${rentInclusiveClause} (hereinafter referred to as the "License Fee") during the first year of the Leave & License Period.`
   );
   drawPara(`3.2. The License Fee escalation shall be as follows:`);
 
-  // Bordered Clause 3.2 Table
-  const tC1 = 152;
-  const tC2 = 128;
-  const tC3 = 100;
+  // Bordered Clause 3.2 Escalation Table (shows Years 1..4 in bordered table + Final Year highlight paragraph matching Page 6)
+  const tC1 = 148;
+  const tC2 = 122;
+  const tC3 = 96;
   const tC4 = contentW - tC1 - tC2 - tC3;
   const drawRentTableHdr = () => {
-    const hh = 22;
-    ensureSpace(hh + 26);
+    const hh = 24;
     drawCellBorder(marginX, y, tC1, hh);
     drawCellBorder(marginX + tC1, y, tC2, hh);
     drawCellBorder(marginX + tC1 + tC2, y, tC3, hh);
     drawCellBorder(marginX + tC1 + tC2 + tC3, y, tC4, hh);
-    page.drawText("Period", { x: marginX + 6, y: y - 14, size: 9.5, font: fontB, color: INK });
-    page.drawText("License Fee per month", { x: marginX + tC1 + 6, y: y - 14, size: 9.5, font: fontB, color: INK });
-    page.drawText("Maintenance", { x: marginX + tC1 + tC2 + 6, y: y - 14, size: 9.5, font: fontB, color: INK });
-    page.drawText("Escalation", { x: marginX + tC1 + tC2 + tC3 + 6, y: y - 14, size: 9.5, font: fontB, color: INK });
+    page.drawText("Period", { x: marginX + 6, y: y - 16, size: 9.8, font: fontB, color: INK });
+    page.drawText("License Fee per month", {
+      x: marginX + tC1 + 6,
+      y: y - 16,
+      size: 9.8,
+      font: fontB,
+      color: INK,
+    });
+    page.drawText("Maintenance", {
+      x: marginX + tC1 + tC2 + 6,
+      y: y - 16,
+      size: 9.8,
+      font: fontB,
+      color: INK,
+    });
+    page.drawText("Escalation", {
+      x: marginX + tC1 + tC2 + tC3 + 6,
+      y: y - 16,
+      size: 9.8,
+      font: fontB,
+      color: INK,
+    });
     y -= hh;
   };
+
+  ensureSpace(78);
   drawRentTableHdr();
 
-  const tableRowsToShow = yearlyRows.length > 1 ? yearlyRows.slice(0, yearlyRows.length - 1) : yearlyRows;
-  const finalYearRow = yearlyRows.length > 1 ? yearlyRows[yearlyRows.length - 1] : null;
-
-  for (const yr of tableRowsToShow) {
-    const pLines = wrapText(yr.period, fontR, 9.2, tC1 - 12);
-    const rh = Math.max(24, pLines.length * 12 + 10);
+  const tableRows = yearlyRows.length > 1 ? yearlyRows.slice(0, yearlyRows.length - 1) : yearlyRows;
+  for (const row of tableRows) {
+    const periodLines = wrapText(row.period, fontR, 9.5, tC1 - 12);
+    const rh = Math.max(24, periodLines.length * 13 + 10);
     if (y - rh < bottomLimit) {
       newPage();
       drawRentTableHdr();
@@ -730,48 +832,69 @@ export async function generateExactLeaveAndLicensePdf(
     drawCellBorder(marginX + tC1, y, tC2, rh);
     drawCellBorder(marginX + tC1 + tC2, y, tC3, rh);
     drawCellBorder(marginX + tC1 + tC2 + tC3, y, tC4, rh);
-    pLines.forEach((ln, li) => {
-      page.drawText(ln, { x: marginX + 6, y: y - 13 - li * 11.5, size: 9.2, font: fontR, color: INK });
+    periodLines.forEach((ln, idx) => {
+      page.drawText(ln, {
+        x: marginX + 6,
+        y: y - 15 - idx * 12.5,
+        size: 9.5,
+        font: fontR,
+        color: INK,
+      });
     });
-    page.drawText(`Rs. ${yr.monthlyRent.toLocaleString("en-IN")}/-`, {
+    page.drawText(`Rs. ${row.monthlyRent.toLocaleString("en-IN")}/-`, {
       x: marginX + tC1 + 6,
-      y: y - 13,
-      size: 9.2,
+      y: y - 15,
+      size: 9.5,
       font: fontR,
       color: INK,
     });
-    page.drawText(sanitize(yr.maintenance || "-"), {
+    page.drawText(sanitize(row.maintenance || "-"), {
       x: marginX + tC1 + tC2 + 6,
-      y: y - 13,
-      size: 9.2,
+      y: y - 15,
+      size: 9.5,
       font: fontR,
       color: INK,
     });
-    page.drawText(`${yr.escalationPct ?? 0}%`, {
+    page.drawText(`${row.escalationPct}%`, {
       x: marginX + tC1 + tC2 + tC3 + 6,
-      y: y - 13,
-      size: 9.2,
+      y: y - 15,
+      size: 9.5,
       font: fontR,
       color: INK,
     });
     y -= rh;
   }
 
-  if (finalYearRow) {
-    const lastSentence = `It is hereby agreed between the Licensor and the Licensee that the monthly License Fee from ${finalYearRow.period} shall be Rs. ${finalYearRow.monthlyRent.toLocaleString("en-IN")}/- (Rupees ${inrWords(finalYearRow.monthlyRent)}) ${rentSuffix}. If the Parties mutually agree to continue the Leave & License beyond ${expDateStr}, the License Fee and other terms and conditions shall be as mutually agreed between the Parties.`;
-    const bLines = wrapText(lastSentence, fontR, 9.3, contentW - 14);
-    const bh = bLines.length * 13 + 12;
-    ensureSpace(bh);
-    drawCellBorder(marginX, y, contentW, bh);
-    bLines.forEach((ln, li) => {
-      page.drawText(ln, { x: marginX + 7, y: y - 14 - li * 13, size: 9.3, font: fontR, color: INK });
+  y -= 8;
+  if (yearlyRows.length > 1) {
+    const lastRow = yearlyRows[yearlyRows.length - 1];
+    const lastNote = `It is hereby agreed between the Licensor and the Licensee that the monthly License Fee from ${lastRow.period} shall be Rs. ${lastRow.monthlyRent.toLocaleString("en-IN")}/- (${inrWords(lastRow.monthlyRent)}) ${rentInclusiveClause}. If the Parties mutually agree to continue the Leave & License beyond ${expDateStr || "expiry"}, the License Fee and other terms and conditions shall be as mutually agreed between the Parties.`;
+    const noteLines = wrapText(lastNote, fontR, 10.2, contentW - 16);
+    const boxH = noteLines.length * 14.5 + 14;
+    ensureSpace(boxH + 6);
+    page.drawRectangle({
+      x: marginX,
+      y: y - boxH,
+      width: contentW,
+      height: boxH,
+      color: SOFT_BG,
+      borderColor: BORDER,
+      borderWidth: 0.6,
     });
-    y -= bh;
+    noteLines.forEach((ln, idx) => {
+      page.drawText(ln, {
+        x: marginX + 8,
+        y: y - 15 - idx * 14.5,
+        size: 10.2,
+        font: fontR,
+        color: INK,
+      });
+    });
+    y -= boxH + 10;
   }
-  y -= 10;
 
   drawPara(
-    `3.3. The Licensee shall pay to the Licensor the License Fee for each month in advance on or before the 10th Day of every English calendar month, to the bank account of the Licensor, into the designated bank account intimated by it in writing.`
+    `3.3. The Licensee shall pay to the Licensor the License Fee for each month in advance on or before the 10th Day of every English calendar month, to the bank account of the Licensor, into the designated bank account of the Licensors intimated by it in writing.`
   );
   drawPara(
     `3.4. The License Fee shall be paid subject to TDS (Section 194-I of the Income Tax Act, 1961) and other statutory deductions as applicable.`
@@ -780,103 +903,233 @@ export async function generateExactLeaveAndLicensePdf(
     `3.5. The Licensee shall pay the electricity and water consumption charges to the concerned authorities as per the separate meter(s) provided for the Demised Premises.`
   );
   drawPara(
-    `3.6. In consideration of the Licensor agreeing to renew and continue the Leave & License in respect of the Licensed Premises and permitting the Licensee to continue in vacant, peaceful possession and enjoyment of the Licensed Premises, the Licensee shall continue to maintain with the Licensor an interest-free, refundable security deposit of Rs. ${sdAmt.toLocaleString("en-IN")}/- (Rupees ${inrWords(sdAmt)}) (hereinafter referred to as the "Security Deposit"), which has already been paid by the Licensee to the Licensor under the Previous Leave and License Agreement. The Licensor hereby acknowledges and confirms the receipt and continued retention of the aforesaid Security Deposit.`
+    `3.6. In consideration of the Licensor agreeing to renew and continue the Leave & License in respect of the Licensed Premises and permitting the Licensee to continue in vacant, peaceful possession and enjoyment of the Licensed Premises, the Licensee shall continue to maintain with the Licensor an interest-free, refundable security deposit of Rs. ${sdAmt.toLocaleString(
+      "en-IN"
+    )}/- (${inrWords(
+      sdAmt
+    )}) (hereinafter referred to as the "Security Deposit"), which has already been paid by the Licensee to the Licensor under the Previous Leave and License Agreement. The Licensor hereby acknowledges and confirms the receipt and continued retention of the aforesaid Security Deposit.`
   );
   drawPara(
-    `3.7. The Licensor shall, on termination or expiry of the Leave & License of the Licensed Premises, refund to the Licensee the interest-free Security Deposit simultaneously against handing over peaceful, vacant and physical possession of the Licensed Premises. At the time of vacating, all dues such as pending rent, electricity and other charges payable by the Licensee shall be adjusted against the Security Deposit and the remaining balance shall be released to the Licensee.`
+    `3.7. The Licensor shall, on termination or expiry of the Leave & License of the Licensed Premises, refund to the Licensee the interest-free Security Deposit simultaneously against handing over peaceful, vacant and physical possession of the Licensed Premises. At the time of vacating the Licensed Premises, all dues such as pending rent, if any, electricity and other charges payable by the Licensee shall be informed to the Licensor and such dues shall be paid directly or, with the consent of the Licensee, adjusted against the Security Deposit. The remaining balance shall be released to the Licensee.`
   );
   drawPara(
-    `3.8. Subject to Clause 3.9, in the event the Licensor fails or neglects to refund the Security Deposit, the Licensee shall be entitled to interest at the rate of 15% per annum on the amount from the date of vacating the Licensed Premises.`
+    `3.8. Subject to the terms of Clause 3.9, in the event the Licensor fails or neglects to refund the Security Deposit, the Licensee shall be entitled to interest at the rate of 15% per annum on the amount from the date of vacating the Licensed Premises.`
   );
   drawPara(
-    `3.9. The notice for refund of the Security Deposit shall be issued by the Licensee at least ${sdNoticeDays} days in advance before vacating the Licensed Premises. The keys shall be handed over only after release/adjustment of the Security Deposit as aforesaid.`
+    `3.9. The notice for refund of the Security Deposit shall be issued by the Licensee at least ${sdNoticeDays} (${numberWord(
+      sdNoticeDays
+    )}) days in advance before vacating the Licensed Premises. The keys of the Licensed Premises shall be given to the Licensor in token of handing over possession only after release of the Security Deposit or adjustment as aforesaid.`
   );
-  drawPara(`3.10. The Licensor shall issue a Final Settlement Declaration Certificate after settlement of all dues.`);
+  drawPara(
+    `3.10. The Licensor shall issue a Final Settlement Declaration Certificate after settlement of all dues.`
+  );
 
   drawHeading("4. WARRANTIES");
-  drawPara(`4.1. The Licensor is the absolute owner(s) of the Licensed Premises and is in possession thereof and well and sufficiently entitled to the Licensed Premises, and no other entity/person has any right, title or interest therein.`);
-  drawPara(`4.2. The Demised Premises are free from any encumbrances, attachments, court or acquisition proceedings, or charges of any kind.`);
-  drawPara(`4.3. The Licensor has not entered into any agreement or arrangement for letting out the Licensed Premises to anyone else.`);
-  drawPara(`4.4. The Licensor confirms that the Licensed Premises are available for Leave & License in consonance with prevailing law.`);
+  drawPara(
+    `4.1. The Licensor is the absolute owner(s) of the Licensed Premises and is in possession thereof and otherwise well and sufficiently entitled to the Licensed Premises, and no other entity/person has any right, title or interest or share therein.`
+  );
+  drawPara(
+    `4.2. The Demised Premises are free from any encumbrances, attachments, court or acquisition proceedings, or charges of any kind. No adverse claim has been made against the Licensor in respect of the Licensed Premises or any part thereof.`
+  );
+  drawPara(
+    `4.3. The Licensor has not entered into any agreement or arrangement for letting out the Licensed Premises to anyone else.`
+  );
+  drawPara(
+    `4.4. The Licensor confirms that the Licensed Premises are available for Leave & License, which shall be in consonance with the prevailing law, and that the Leave & License is not prohibited under any Act, order of the Court, etc.`
+  );
 
   drawHeading("5. PROPERTY TAXES");
-  drawPara(`5.1. It shall be the duty of the Licensor to pay the property taxes, municipal and State levies and other owner taxes so that the Licensed Premises remain unencumbered.`);
-  drawPara(`5.2. In default of payment as aforesaid by the Licensor, the Licensee shall have the option to pay and adjust the same from the License Fee payable to the Licensor, carrying interest at 24% per annum till adjusted.`);
+  drawPara(
+    `5.1. It shall be the duty of the Licensor to pay the property taxes, municipal and State levies and other taxes as may be applicable as per the law enforced so that the Licensed Premises given on Leave & License are not encumbered. In case of applicability of additional taxes, charges, levies, cess tax, etc., on the Licensed Premises concerning ownership of the Licensed Premises, the same shall be paid by the Licensor.`
+  );
+  drawPara(
+    `5.2. In default of payment as aforesaid by the Licensor, the Licensee shall have the option to pay it and adjust the same from the current License Fee payable to the Licensor, and in such a situation the Licensor shall not raise any objection. Any additional amount, over and above monthly License Fee, shall carry interest at 24% per annum till such amount is adjusted against the monthly License Fee payable by the Licensee.`
+  );
 
   drawHeading("6. PERIOD AND RENEWAL OF LEAVE & LICENSE");
-  drawPara(`6.1. The Leave & License of the Licensed Premises shall be for a period of ${totalMonths} (${numberWord(totalMonths)}) months from the Effective Date.`);
-  drawPara(`6.2. The Leave & License may be further renewed at the mutual option of the Parties on mutually agreed terms evidenced by a fresh written agreement.`);
-  drawPara(`6.3. The cost of registration and stamp duty of this Agreement shall be borne equally by both Parties unless otherwise agreed.`);
+  drawPara(
+    `6.1. Subject to the terms and conditions set out hereunder and in consideration of the License Fee (as defined hereunder), the Leave & License of the Licensed Premises shall be for a period of ${totalMonths} (${numberWord(
+      totalMonths
+    )}) months from the Effective Date.`
+  );
+  drawPara(
+    `6.2. The Leave & License can be further renewed at the option of the Licensee/Licensor, for such periods, for which the terms and conditions shall be mutually agreed upon by both Parties. The renewal of the Leave & License shall be evidenced by a fresh Leave & License Agreement to be executed between the Parties.`
+  );
+  drawPara(
+    `6.3. The cost of registration of this Agreement shall be borne equally by both the Parties unless otherwise mutually agreed.`
+  );
 
   drawHeading("7. REPAIRS AND MAINTENANCE");
-  drawPara(`7.1. The Licensee agrees to undertake day-to-day minor repairs. Major structural repairs (leakage/seepage/sanitary pipes/dampness) shall be rectified by the Licensor within seven (7) days of intimation at the Licensor's own cost.`);
-  drawPara(`7.2. On failure by the Licensor within 7 days of written notice, the Licensee may execute such major repairs and adjust the expenditure against monthly License Fee.`);
-  drawPara(`7.3. The Licensee shall intimate the cost involved in writing and recover the same from monthly License Fee till fully adjusted.`);
+  drawPara(
+    `7.1. The Licensee agrees to undertake all day-to-day minor repairs within the Demised Premises. In case of any major repairs such as leakage/seepage or bursting of sanitary pipes or dampness to the structure, the Licensor shall repair the same within a period of seven (7) days from the date of intimation by the Licensee, at the Licensor's own cost.`
+  );
+  drawPara(
+    `7.2. The Licensee shall intimate the Licensor in writing of all major repairs as mentioned in this Agreement, to be carried out by the Licensor. In the event of failure of the Licensor to undertake the said repairs within seven (7) days from the date of intimation thereof by the Licensee, the Licensee shall undertake the repairs at its own cost and expense after giving notice to the Licensor and shall adjust the amount spent on such repairs from the License Fee(s) payable to the Licensor.`
+  );
+  drawPara(
+    `7.3. In the event of the Licensor's failure to set right the required repairs and maintenance within seven days of the written notice, the Licensee shall be entitled to set right the faults with an intimation of the cost involved to the Licensor and shall be entitled to recover the expenses from the License Fee payable till it is adjusted.`
+  );
 
   drawHeading("8. USAGE OF THE LICENSED PREMISES");
-  drawPara(`8.1. The Licensee is entitled to use the Demised Premises for the Business Purpose round the clock.`);
-  drawPara(`8.2. The Licensee has the right to display its signage/glow sign board upon the Demised Premises and external facade as per local authority rules.`);
-  drawPara(`8.3. The Licensee shall not cause any nuisance or obstruction to peaceful enjoyment of adjoining occupants.`);
+  drawPara(
+    `8.1. The Licensee is entitled to use the Demised Premises for the Business Purpose as defined under this Agreement round the clock.`
+  );
+  drawPara(
+    `8.2. The Licensee has the right to display its signage/glow sign board in respect of the trade or profession in or upon the Demised Premises and/or the external facade of the Licensed Premises as per the rules of the concerned authority.`
+  );
+  drawPara(
+    `8.3. The Licensee shall not cause any disturbance, hindrance, obstruction, nuisance, or in any way affect the peaceful possession and enjoyment of the occupants in respect of other portions of the Licensed Premises and neighbors.`
+  );
 
   drawHeading("9. FORCE MAJEURE");
-  drawPara(`9.1. If the Licensed Premises becomes unfit for use due to fire, riot, electrical short circuit, floods, or Acts of God, the Licensor shall restore the premises within thirty (30) days, during which period the Leave & License and License Fee obligations shall remain suspended; alternatively the Licensee may terminate this Agreement.`);
+  drawPara(
+    `9.1. In the event the Licensed Premises or any portion thereof becomes unfit for use and occupation or uninhabitable or unusable by the Licensee due to destruction on account of any reasons whatsoever including fire, riot, electrical short circuit, civil commotion, floods or Acts of God or other like causes, the Leave & License may be terminated at the option of the Licensee. If the Licensee desires to continue the Leave & License, the Licensee shall immediately inform the Licensor by notice in writing that the Licensed Premises has become unfit for its occupation and use and call upon the Licensor to attend to its restoration. The Licensor, upon receipt of such notice, shall restore the Licensed Premises to its original position within thirty (30) days. The Leave & License between the Parties shall remain suspended during the period in which the Licensed Premises has become unfit for the Licensee's use till the same is restored, and the Licensee shall not be required to pay any License Fee to the Licensor during such suspension.`
+  );
 
   drawHeading("10. IMPROVEMENTS / ALTERATIONS");
-  drawPara(`10.1. The Licensee shall not make structural alterations endangering the building, and may install non-structural interiors, POP, furniture, shelves, air conditioners, fixtures and electrical wiring at its own cost.`);
-  drawPara(`10.2. Maintenance of internal fitments installed by the Licensee shall remain the Licensee's responsibility.`);
+  drawPara(
+    `10.1. The Licensee shall not make any structural alterations or additions to the Licensed Premises which will endanger the building and the structural fitments. The Licensee shall inform the Licensor of any alteration that is required in the Licensed Premises which does not affect the structure of the building. All necessary internal modifications, POP structure, furniture, shelves, etc., essentially needed for running the typical nature of business and other interior changes including installing air conditioners, fixtures, fittings, cable, electric wiring, etc., will be carried out by the Licensee at its own cost.`
+  );
+  drawPara(
+    `10.2. Any changes that have been introduced by the Licensee as stated above will be out of the scope of repair and maintenance by the Licensor and it shall be the duty of the Licensee to upkeep and maintain the same.`
+  );
 
   drawHeading("11. REASONABLE RESTRICTIONS");
-  drawPara(`11.1. To maintain business exclusivity, the Licensor agrees not to lease/rent attached premises in the same building/property for any competing Pharmacy / Medical Store business during the subsistence of this Agreement.`);
-  drawPara(`11.2. Such competing business restriction protects the goodwill and commercial investment of the Licensee.`);
+  drawPara(
+    `11.1. In view of the investment by the Licensee in the Licensed Premises for running its business, to maintain exclusivity the Licensor has agreed that the Licensor will not lease/rent the attached premises for the same business to any other person/entity that will have an impact of creating competition.`
+  );
+  drawPara(
+    `11.2. It is agreed that during the term of this Agreement, the Licensor will not lease/rent out any remaining property of the Licensor in the said premises to any other person/company for running a Pharmacy Business which will be deemed to be a competing business and taking undue advantage of the goodwill and reputation of the Licensee till the expiry/termination of this Agreement.`
+  );
+  drawPara(
+    `11.3. It is agreed that the above restriction is reasonable in nature for the sake of healthy business and to protect the interest as to goodwill and reputation of the Licensee.`
+  );
 
   drawHeading("12. TERMINATION OF AGREEMENT");
-  drawPara(`12.1. Unless renewed for a further period, this Agreement expires on ${expDateStr}.`);
-  drawPara(`12.2. The Licensor may terminate on consecutive 3-month payment default after providing 15 days' written cure notice.`);
-  drawPara(`12.3. The Licensee may terminate upon 15 days' prior notice for uncured Licensor default in taxes, repairs, or essential covenants.`);
-  drawPara(`12.4. The Licensee shall have the right to terminate this Agreement without cause/for commercial non-viability by serving ${String(termExitMonths).padStart(2, "0")} months advance written notice.`);
+  drawPara(
+    `12.1. Unless renewed for a further period, this Agreement will come to an end on the expiry of ${
+      expDateStr || "the Leave & License Period"
+    } from the Effective Date.`
+  );
+  drawPara(
+    `12.2. The Agreement may be terminated by the Licensor if the Licensee has defaulted in payment of monthly License Fee for a consecutive period of 3 months. Before termination, the Licensor shall give notice of termination providing 15 days' time to make good the default and failing which, the Agreement will be deemed to have been terminated by the Licensor at the end of such notice period.`
+  );
+  drawPara(
+    `12.3. The Licensee may terminate this Agreement by giving notice of 15 days prior, showing the grounds on which the termination is sought, inter alia, for failure to pay taxes, levies, cess, etc., to the Government departments/authorities by the Licensor, to carry out necessary repair and maintenance in terms of this Agreement or failure to comply with any essential terms of this Agreement. The termination will not be in effect till the expiry of such notice period after the notice is issued requiring the Licensor to make good the default. Till such default is remedied/cured, the Leave & License will be in suspension till such repair or default is cured and after the notice period, no rent shall be payable till the defect is cured or default is nullified.`
+  );
+  drawPara(
+    `12.4. The Licensee will have the right to terminate the Agreement if for any reason the business is not viable, provided advance notice of ${String(
+      termExitMonths
+    ).padStart(2, "0")} months is given to the Licensor for vacating the Licensed Premises.`
+  );
 
   drawHeading("13. JURISDICTION / DISPUTE RESOLUTION");
-  drawPara(`13.1. This Agreement has been negotiated, finalized and executed by the Parties.`);
-  drawPara(`13.2. Either Party may seek urgent injunctive or equitable relief.`);
-  drawPara(`13.3. Governed by the laws of India with exclusive jurisdiction vested in the competent courts at ${jurisCity}, India.`);
+  drawPara(
+    `13.1. It is agreed that the Agreement has been negotiated, finalized and executed by the Parties.`
+  );
+  drawPara(
+    `13.2. Notwithstanding anything to the contrary in this Agreement, either Party may at any time seek injunctive or interlocutory relief (including any interim injunction, permanent injunction, restraining order, or other equitable relief) in order to protect any urgent interest of such Party.`
+  );
+  drawPara(
+    `13.3. This Agreement shall be governed and construed in accordance with the laws of India, and any disputes therein shall fall within the exclusive jurisdiction of the courts in ${jurisCity}, India.`
+  );
 
   drawHeading("14. THE LICENSOR COVENANTS");
-  drawPara(`14.1. Upon timely payment of License Fee, the Licensee shall enjoy peaceful possession during the subsistence of this Agreement.`);
-  drawPara(`14.2. The Licensor shall not let out adjoining portions of the property to any competing business without prior written consent.`);
-  drawPara(`14.3. The Licensor holds clear title free from mortgages or encumbrances.`);
-  drawPara(`14.4. The Demised Premises are zoned and permitted for commercial use.`);
-  drawPara(`14.5. The Licensor indemnifies the Licensee against title defects, claims, or eviction.`);
-  drawPara(`14.6. If premises remain damaged/sealed beyond 30 days without restoration, the Licensee may terminate on 15 days' notice.`);
-  drawPara(`14.7. The Licensor unconditionally authorises the Licensee to affix brand signage at no extra charge.`);
-  drawPara(`14.8. The Licensee may return the Demised Premises on an "as is where is" basis upon vacation.`);
-  drawPara(`14.9. Under no circumstances shall the Licensee be liable for brokerage payable by the Licensor.`);
+  drawPara(
+    `14.1. The Licensor hereby covenants that the Licensee paying the License Fee herein hereby reserved regularly and observing the terms and conditions of this Agreement scrupulously shall be entitled to the peaceful possession and enjoyment of the Demised Premises during the subsistence of these presents.`
+  );
+  drawPara(
+    `14.2. The Licensor also hereby covenants that the Licensor will not let out any other portion of the Licensed Premises/building to any competing business without written consent from the Licensee. The Licensor shall not do, omit or suffer to be done anything whereby the Licensor's rights, as well as the rights of the Licensee to enjoy the Demised Premises, are avoided, forfeited, extinguished or prejudicially affected.`
+  );
+  drawPara(
+    `14.3. The Licensor has good and valid power, right and authority to grant the Leave & License hereby created in favour of the Licensee and the Demised Premises are free and clear of any mortgages, encumbrances, liens or charges.`
+  );
+  drawPara(
+    `14.4. Under the municipal zoning/user rules, the Demised Premises are capable of being used for commercial purposes and the Licensor has obtained all consents, permissions and approvals necessary in law or otherwise for such purpose.`
+  );
+  drawPara(
+    `14.5. The Licensor does hereby indemnify and agree to keep the Licensee indemnified, saved, defended and harmless from and against all and any costs, expenses, charges, outgoings, damages and risks at all times arising out of any suit, eviction, action, claim or demand whatsoever in relation to the title of the Demised Premises and all covenants, representations and warranties made by the Licensor in this Agreement.`
+  );
+  drawPara(
+    `14.6. In the event the Licensed Premises are not brought back to their original condition by the Licensor and/or de-sealed by the concerned authorities within thirty (30) days from the date of such damage/destruction/sealing, then the Licensee shall, notwithstanding anything, at its sole option, be entitled to terminate the Leave & License with prior notice of fifteen (15) days to the Licensor.`
+  );
+  drawPara(
+    `14.7. The Licensor hereby irrevocably and unconditionally authorises the Licensee to affix/display its name boards, signage, advertisement material, banners, etc. of appropriate size as deemed fit by the Licensee in the Licensed Premises/building at no additional cost.`
+  );
+  drawPara(
+    `14.8. The Licensor shall have no objection to and the Licensee shall be entitled to return the Demised Premises to the Licensor in the condition in which it is at the time of vacation of the Demised Premises i.e., the Demised Premises may, at the option of the Licensee, be returned in an "as is where is" condition.`
+  );
+  drawPara(
+    `14.9. The Licensor agrees and confirms that, under no circumstances, shall the Licensee be responsible for any brokerage charges paid by the Licensor to the broker in connection with the Licensed Premises.`
+  );
 
   drawHeading("15. THE LICENSEE COVENANTS");
-  drawPara(`15.1. The Licensee undertakes to pay the License Fee and utility charges in accordance with this Agreement.`);
-  drawPara(`15.2. The Licensee shall operate the premises prudently in compliance with Applicable Laws.`);
+  drawPara(
+    `15.1. The Licensee agrees and undertakes to pay to the Licensor the License Fee, and electricity and water charges, as agreed herein to the Licensor under this Agreement in accordance with the terms hereof.`
+  );
+  drawPara(
+    `15.2. The Licensee agrees that it shall use the Licensed Premises in an ordinary prudent manner and only for purposes of operating its business as mentioned in this Agreement, in compliance with the Applicable Laws.`
+  );
+  drawPara(`15.3. The Licensee undertakes that it will comply with the terms of this Agreement.`);
 
   drawHeading("16. MUTUAL COVENANTS");
-  drawPara(`16.1. Unlimited 24×7×365 business access throughout the Leave & License Period.`);
-  drawPara(`16.2. Upon expiry/termination, the Licensee shall remove its furniture, fixtures and stock and hand over vacant possession subject to normal wear and tear.`);
+  drawPara(`The Licensor and the Licensee specifically agree on the following:`);
+  drawPara(
+    `16.1. The Licensee shall have unlimited access to the Demised Premises - 24 hours a day, 7 days a week and 365 days a year, for the conduct of its business till the expiry of the Leave & License Period.`
+  );
+  drawPara(
+    `16.2. The Licensor and the Licensee agree that on the expiry of the Leave & License and at the time of vacating the Licensed Premises, the Licensee will be entitled to remove and take away all its furniture, fixtures, fittings, etc., as may have been installed or brought in the Licensed Premises by the Licensee from time to time. It is hereby clarified that the Licensee shall hand over/return the peaceful, vacant and physical possession of the Licensed Premises along with the fitments to the Licensor in reasonably the same condition as on the Effective Date, but subject to reasonable wear and tear.`
+  );
 
   drawHeading("17. INDEMNITY");
-  drawPara(`17.1. The Licensor shall indemnify and hold harmless the Licensee against claims, losses or damages arising from: (a) breach of warranties or fraud by Licensor; (b) breach of Licensor obligations; (c) statutory non-compliance by Licensor; (d) wilful neglect; (e) structural injury/damage caused by Licensor acts or omissions.`);
-  drawPara(`17.2. The Licensee shall indemnify the Licensor against claims arising from wilful misconduct, negligence, or breach of Licensee covenants.`);
+  drawPara(
+    `17.1. The Licensor shall indemnify, defend and hold the Licensee harmless from and against all actions, liabilities, claims, legal proceedings instituted by a third party or the Licensor, losses, expenses including attorney expenses incurred by the Licensee arising due to or in relation to the following:`
+  );
+  drawPara(
+    `(a) Breach of the representations and warranties provided by the Licensor or fraud committed by the Licensor.`,
+    { indent: 16, spaceAfter: 5 }
+  );
+  drawPara(
+    `(b) Breach of the obligations of the Licensor mentioned herein.`,
+    { indent: 16, spaceAfter: 5 }
+  );
+  drawPara(
+    `(c) Breach or non-compliance of applicable laws and regulations by the Licensor.`,
+    { indent: 16, spaceAfter: 5 }
+  );
+  drawPara(`(d) Wilful neglect or misconduct by the Licensor.`, { indent: 16, spaceAfter: 5 });
+  drawPara(
+    `(e) Any accident, injury or damage to any person or property of the Licensee, occurring in or about the Scheduled Property including the Licensed Premises, which is a result of the Licensor's acts or omissions in the Scheduled Property or breach of obligations in this Agreement.`,
+    { indent: 16, spaceAfter: 8 }
+  );
+  drawPara(
+    `17.2. The Licensee shall indemnify and hold harmless the Licensor from and against any and all liabilities, judgments, demands, causes of action, claims, losses, damages, costs and expenses, including reasonable attorneys' fees and costs, arising out of (i) any wilful misconduct or negligence of the Licensee, its officers, contractors, licensees, agents, servants or employees in the Licensed Premises, or (ii) any breach or default of any of the covenants and other obligations of the Licensee under this Agreement.`
+  );
 
   drawHeading("18. LIMITATION ON LIABILITY");
-  drawPara(`The Licensee is an independent business entity; stock, goodwill, and trademarks of the Licensee shall never be subject to attachment for claims against the Licensor.`);
+  drawPara(
+    `That the Licensee is an independent business entity that has taken the Licensed Premises on Leave & License for the purpose of the business defined in this Agreement. The Licensee is not the agent or principal of the Licensor or vice versa. No property like the stock of goods, goodwill and reputation, name/trademark of the Licensee shall be subjected to any attachment for whatsoever reason either in the course of any proceeding arising against the Licensed Premises or in the name of the Licensor.`
+  );
 
   drawHeading("19. COMPLETE AGREEMENT");
-  drawPara(`19.1. This Agreement constitutes the complete renewal agreement between the Parties, superseding prior oral/written negotiations without prejudice to rights accrued under the Previous Agreement.`);
+  drawPara(
+    `19.1. The Parties acknowledge that this Agreement is the complete Agreement and supersedes prior agreements and representations between the Parties, whether written or oral, to the extent of the subject matter of this renewal. Any such prior arrangements are cancelled/superseded on the date of execution of this Agreement, without prejudice to any rights which have already accrued to either of the Parties.`
+  );
 
   drawHeading("20. NOTICE");
-  drawPara(`20.1. Notices sent by registered post acknowledgment due / email at the addresses specified hereinabove shall be deemed delivered within seven (7) days of dispatch.`);
+  drawPara(
+    `20.1. Any notice required to be given hereunder shall be deemed to have been given if sent by registered post acknowledgment due at the addresses mentioned above and shall be deemed to have been received by the other Party on the expiry of seven (7) days from the date on which it was delivered at the post office.`
+  );
 
   drawHeading("21. WAIVER");
-  drawPara(`21.1. No waiver of any breach shall be construed as a continuing waiver of any other right or provision.`);
+  drawPara(
+    `21.1. No waiver or acquiescence of any breach or any continuing or subsequent breach of any provision of this Agreement shall be construed as a waiver of any right under or arising out of this Agreement or acquiescence to or recognition of any right and/or any position other than that expressly stipulated in the Agreement.`
+  );
 
   drawHeading("22. SEVERABILITY");
-  drawPara(`22.1. Invalidity or unenforceability of any provision shall not affect the remaining enforceable terms hereof.`);
+  drawPara(
+    `22.1. It is intended that each section of this Agreement shall be viewed as separate and divisible and in the event that any section shall be held to be invalid or unenforceable, the remaining sections shall continue to be in full force and effect.`
+  );
 
   if (c.agreementSpecialClauses?.trim()) {
     drawHeading("23. SPECIAL MUTUAL COVENANTS");
@@ -886,7 +1139,13 @@ export async function generateExactLeaveAndLicensePdf(
   // ==================== SCHEDULE I & CONTINUITY PARTICULARS ====================
   drawHeading("SCHEDULE I - DESCRIPTION OF THE LICENSED PREMISES");
   drawPara(
-    `All that piece and parcel of the commercial premises being ${premisesAddr}${carpetArea ? ` admeasuring ${carpetArea} square feet Carpet` : ""}${m.premisesFloor ? ` on the ${m.premisesFloor}` : ""}${m.propertyBoundaries ? `, bounded as follows: ${m.propertyBoundaries}` : ""}.`
+    `All that piece and parcel of the commercial premises being ${premisesAddr}${
+      carpetArea ? ` admeasuring ${carpetArea} square feet Carpet` : ""
+    }${m.premisesFloor ? ` on the ${m.premisesFloor}` : ""}${
+      m.premisesAreaSqYards ? `, built upon property admeasuring ${m.premisesAreaSqYards}` : ""
+    }${
+      m.propertyBoundaries ? `, and bounded as follows: ${m.propertyBoundaries}` : ""
+    }.`
   );
 
   drawHeading("CONTINUITY / RENEWAL PARTICULARS");
@@ -897,15 +1156,21 @@ export async function generateExactLeaveAndLicensePdf(
     drawPara(`Previous Leave & License period: ${prevStartStr} to ${prevEndStr}`);
   }
   drawPara(
-    `Existing Security Deposit carried forward: Rs. ${sdAmt.toLocaleString("en-IN")}/- (${inrWords(sdAmt)})`
+    `Existing Security Deposit carried forward: Rs. ${sdAmt.toLocaleString(
+      "en-IN"
+    )}/- (${inrWords(sdAmt)})`
   );
 
-  // ==================== FINAL EXECUTION, PHOTOGRAPH & SIGNATURE GRID ====================
-  ensureSpace(190);
-  y -= 6;
+  // ==================== FINAL EXECUTION, PHOTOGRAPH & SIGNATURE GRID (PAGE 16) ====================
+  if (y < 430) {
+    newPage();
+  } else {
+    y -= 10;
+  }
+
   drawPara(
-    "IN WITNESS WHEREOF, THE PARTIES HERETO HAVE EXECUTED THIS AGREEMENT ON THE DATE AND PLACE WRITTEN ABOVE:",
-    { bold: true, size: 9.8, spaceAfter: 10 }
+    "IN WITNESS WHEREOF, THE PARTIES HERETO HAVE CAUSED THIS AGREEMENT TO BE EXECUTED AS OF THE DATE MENTIONED ABOVE BY THEIR DULY AUTHORISED REPRESENTATIVES.",
+    { bold: true, size: 10.8, spaceAfter: 14 }
   );
 
   const execColW = contentW / 2;
@@ -931,9 +1196,8 @@ export async function generateExactLeaveAndLicensePdf(
 
   const execPhotoW = 92;
   const execSigW = execColW - execPhotoW;
-  const execBoxH = 98;
+  const execBoxH = 104;
 
-  // Left Party: Photo + Signature Boxes
   drawCellBorder(execLeftX, y, execPhotoW, execBoxH);
   drawCellBorder(execLeftX + execPhotoW, y, execSigW, execBoxH);
   await drawImageInBox(
@@ -955,7 +1219,6 @@ export async function generateExactLeaveAndLicensePdf(
     "Signature of Licensor"
   );
 
-  // Right Party: Photo + Signature & Seal Boxes
   drawCellBorder(execRightX, y, execPhotoW, execBoxH);
   drawCellBorder(execRightX + execPhotoW, y, execSigW, execBoxH);
   await drawImageInBox(
@@ -976,79 +1239,78 @@ export async function generateExactLeaveAndLicensePdf(
     " ",
     "Authorised Signatory & Seal"
   );
-  y -= execBoxH + 14;
+  y -= execBoxH + 16;
 
-  // Witnesses Grid
-  ensureSpace(96);
+  ensureSpace(105);
   const wColW = contentW / 2;
-  const wHdrH = 20;
+  const wHdrH = 22;
   drawCellBorder(marginX, y, wColW, wHdrH);
   drawCellBorder(marginX + wColW, y, wColW, wHdrH);
-  drawCentered("WITNESS 1", y - 13, 9.2, fontB, marginX, wColW);
-  drawCentered("WITNESS 2", y - 13, 9.2, fontB, marginX + wColW, wColW);
+  drawCentered("WITNESS 1", y - 14, 9.5, fontB, marginX, wColW);
+  drawCentered("WITNESS 2", y - 14, 9.5, fontB, marginX + wColW, wColW);
   y -= wHdrH;
 
-  const wBodyH = 68;
+  const wBodyH = 74;
   drawCellBorder(marginX, y, wColW, wBodyH);
   drawCellBorder(marginX + wColW, y, wColW, wBodyH);
   page.drawText(`Name: ${sanitize(m.witness1Name || "")}`, {
     x: marginX + 6,
-    y: y - 14,
-    size: 9,
+    y: y - 15,
+    size: 9.2,
     font: fontR,
     color: INK,
   });
   if (m.witness1Parentage) {
     page.drawText(`S/o / D/o: ${sanitize(m.witness1Parentage)}`, {
       x: marginX + 6,
-      y: y - 26,
-      size: 8.5,
+      y: y - 28,
+      size: 8.8,
       font: fontR,
       color: INK,
     });
   }
   page.drawText(`Address: ${sanitize((m.witness1Address || "").slice(0, 38))}`, {
     x: marginX + 6,
-    y: y - (m.witness1Parentage ? 38 : 28),
-    size: 8.5,
+    y: y - (m.witness1Parentage ? 41 : 29),
+    size: 8.8,
     font: fontR,
     color: INK,
   });
   page.drawText("Signature:", {
     x: marginX + 6,
     y: y - wBodyH + 8,
-    size: 8.8,
+    size: 9.0,
     font: fontB,
     color: INK,
   });
 
   page.drawText(`Name: ${sanitize(m.witness2Name || "")}`, {
     x: marginX + wColW + 6,
-    y: y - 14,
-    size: 9,
+    y: y - 15,
+    size: 9.2,
     font: fontR,
     color: INK,
   });
   if (m.witness2Parentage) {
     page.drawText(`S/o / D/o: ${sanitize(m.witness2Parentage)}`, {
       x: marginX + wColW + 6,
-      y: y - 26,
-      size: 8.5,
+      y: y - 28,
+      size: 8.8,
       font: fontR,
       color: INK,
     });
   }
   page.drawText(`Address: ${sanitize((m.witness2Address || "").slice(0, 38))}`, {
     x: marginX + wColW + 6,
-    y: y - (m.witness2Parentage ? 38 : 28),
-    size: 8.5,
+    y: y - (m.witness2Parentage ? 41 : 29),
+    size: 8.8,
     font: fontR,
     color: INK,
   });
   page.drawText("Signature:", {
     x: marginX + wColW + 6,
     y: y - wBodyH + 8,
-    size: 8.8,
+    size: 9.0,
     font: fontB,
     color: INK,
   });
