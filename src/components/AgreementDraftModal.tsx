@@ -131,7 +131,7 @@ export function AgreementDraftModal({
   );
   const [securityDepositNote, setSecurityDepositNote] = useState(
     siteCase.agreementSecurityDepositNote ||
-    initialTemplate.agreementSecurityDepositNote
+      initialTemplate.agreementSecurityDepositNote
   );
   const [specialClauses, setSpecialClauses] = useState(
     siteCase.agreementSpecialClauses || ""
@@ -150,13 +150,13 @@ export function AgreementDraftModal({
   const [showStampDuty, setShowStampDuty] = useState(
     Boolean(
       siteCase.agreementMeta?.stampDutyPercent ||
-      siteCase.agreementMeta?.actualStampDutyPaid
+        siteCase.agreementMeta?.actualStampDutyPaid
     )
   );
   const [showWitnesses, setShowWitnesses] = useState(
     Boolean(
       siteCase.agreementMeta?.witness1Name ||
-      siteCase.agreementMeta?.witness2Name
+        siteCase.agreementMeta?.witness2Name
     )
   );
 
@@ -270,8 +270,8 @@ export function AgreementDraftModal({
         ...siteCase,
         caseTrack:
           nextType === "LEASE_RENEWAL_AGREEMENT" ||
-            nextType === "SUPPLEMENTAL_LEASE_AMENDMENT" ||
-            nextType === "LEAVE_AND_LICENSE_AGREEMENT"
+          nextType === "SUPPLEMENTAL_LEASE_AMENDMENT" ||
+          nextType === "LEAVE_AND_LICENSE_AGREEMENT"
             ? "LEASE_RENEWAL"
             : siteCase.caseTrack,
         agreedRent: negotiatedMonthlyRent,
@@ -310,10 +310,10 @@ export function AgreementDraftModal({
         mode === "FINAL_DOCUMENT_CREATED"
           ? "FINAL_DOCUMENT_CREATED"
           : mode === "PENDING_EXECUTION"
-            ? "PENDING_EXECUTION"
-            : mode === "EXECUTE"
-              ? "EXECUTED"
-              : undefined;
+          ? "PENDING_EXECUTION"
+          : mode === "EXECUTE"
+          ? "EXECUTED"
+          : undefined;
 
       const syncedMeta: AgreementStructuredData = {
         ...meta,
@@ -418,12 +418,12 @@ export function AgreementDraftModal({
     },
     ...(!maskClient
       ? [
-        {
-          id: "company" as ModalTab,
-          label: "3. Company & Signatory",
-          icon: <UserCheck className="w-4 h-4" />,
-        },
-      ]
+          {
+            id: "company" as ModalTab,
+            label: "3. Company & Signatory",
+            icon: <UserCheck className="w-4 h-4" />,
+          },
+        ]
       : []),
     {
       id: "preview",
@@ -510,22 +510,24 @@ export function AgreementDraftModal({
               return (
                 <div key={stepLabel} className="flex items-center gap-2">
                   <span
-                    className={`w-5 h-5 rounded-full text-[11px] font-bold inline-flex items-center justify-center ${done
+                    className={`w-5 h-5 rounded-full text-[11px] font-bold inline-flex items-center justify-center ${
+                      done
                         ? "bg-emerald-600 text-white"
                         : active
-                          ? "bg-[#F15A24] text-white"
-                          : "bg-slate-200 text-slate-600"
-                      }`}
+                        ? "bg-[#F15A24] text-white"
+                        : "bg-slate-200 text-slate-600"
+                    }`}
                   >
                     {done ? "✓" : idx + 1}
                   </span>
                   <span
-                    className={`text-xs font-medium ${done
+                    className={`text-xs font-medium ${
+                      done
                         ? "text-emerald-700"
                         : active
-                          ? "text-slate-900 font-semibold"
-                          : "text-slate-500"
-                      }`}
+                        ? "text-slate-900 font-semibold"
+                        : "text-slate-500"
+                    }`}
                   >
                     {stepLabel}
                   </span>
@@ -542,10 +544,11 @@ export function AgreementDraftModal({
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`px-4 py-3 text-sm font-semibold border-b-2 inline-flex items-center gap-2 transition-colors ${activeTab === t.id
+              className={`px-4 py-3 text-sm font-semibold border-b-2 inline-flex items-center gap-2 transition-colors ${
+                activeTab === t.id
                   ? "border-[#F15A24] text-[#F15A24]"
                   : "border-transparent text-slate-500 hover:text-slate-800"
-                }`}
+              }`}
             >
               {t.icon}
               {t.label}
@@ -1948,20 +1951,22 @@ export function AgreementDraftModal({
                   <button
                     type="button"
                     onClick={() => setActiveTab("landlord")}
-                    className={`rounded-lg px-2.5 py-1 font-medium border ${meta.landlordPhotoBase64
+                    className={`rounded-lg px-2.5 py-1 font-medium border ${
+                      meta.landlordPhotoBase64
                         ? "bg-emerald-50 border-emerald-200 text-emerald-700"
                         : "bg-white border-slate-200 text-slate-600 hover:border-[#F15A24]"
-                      }`}
+                    }`}
                   >
                     {meta.landlordPhotoBase64 ? "✓ LL Photo Uploaded" : "LL Photo Box Ready"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveTab("landlord")}
-                    className={`rounded-lg px-2.5 py-1 font-medium border ${meta.landlordSignatureBase64
+                    className={`rounded-lg px-2.5 py-1 font-medium border ${
+                      meta.landlordSignatureBase64
                         ? "bg-emerald-50 border-emerald-200 text-emerald-700"
                         : "bg-white border-slate-200 text-slate-600 hover:border-[#F15A24]"
-                      }`}
+                    }`}
                   >
                     {meta.landlordSignatureBase64 ? "✓ LL Sign Uploaded" : "LL Sign Box Ready"}
                   </button>
@@ -1970,10 +1975,11 @@ export function AgreementDraftModal({
                       <button
                         type="button"
                         onClick={() => setActiveTab("company")}
-                        className={`rounded-lg px-2.5 py-1 font-medium border ${meta.authorizedSignatoryPhotoBase64
+                        className={`rounded-lg px-2.5 py-1 font-medium border ${
+                          meta.authorizedSignatoryPhotoBase64
                             ? "bg-emerald-50 border-emerald-200 text-emerald-700"
                             : "bg-white border-slate-200 text-slate-600 hover:border-[#F15A24]"
-                          }`}
+                        }`}
                       >
                         {meta.authorizedSignatoryPhotoBase64
                           ? "✓ Signatory Photo Uploaded"
@@ -1982,10 +1988,11 @@ export function AgreementDraftModal({
                       <button
                         type="button"
                         onClick={() => setActiveTab("company")}
-                        className={`rounded-lg px-2.5 py-1 font-medium border ${meta.authorizedSignatorySignatureBase64
+                        className={`rounded-lg px-2.5 py-1 font-medium border ${
+                          meta.authorizedSignatorySignatureBase64
                             ? "bg-emerald-50 border-emerald-200 text-emerald-700"
                             : "bg-white border-slate-200 text-slate-600 hover:border-[#F15A24]"
-                          }`}
+                        }`}
                       >
                         {meta.authorizedSignatorySignatureBase64
                           ? "✓ Company Seal & Sign Uploaded"
@@ -2004,10 +2011,11 @@ export function AgreementDraftModal({
                     rows={13}
                     value={agreementBody}
                     onChange={(e) => setAgreementBody(e.target.value)}
-                    className={`w-full rounded-xl border border-slate-300 p-4 font-mono text-xs leading-relaxed text-slate-800 focus:outline-none ${isReadOnlyClient
+                    className={`w-full rounded-xl border border-slate-300 p-4 font-mono text-xs leading-relaxed text-slate-800 focus:outline-none ${
+                      isReadOnlyClient
                         ? "bg-slate-50"
                         : "bg-white focus:border-[#F15A24] focus:ring-2 focus:ring-[#F15A24]/15"
-                      }`}
+                    }`}
                   />
                 </div>
               </div>
@@ -2109,8 +2117,8 @@ export function AgreementDraftModal({
                   ? "Submitting..."
                   : siteCase.agreementStatus === "PENDING_ADMIN" ||
                     siteCase.agreementStatus === "DRAFT_CREATED"
-                    ? "Update Draft for Admin"
-                    : "Submit Draft for Admin"}
+                  ? "Update Draft for Admin"
+                  : "Submit Draft for Admin"}
               </button>
             )}
 
@@ -2166,4 +2174,3 @@ export function AgreementDraftModal({
     </div>
   );
 }
-                                                                                                                                                                
