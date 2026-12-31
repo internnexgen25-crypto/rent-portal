@@ -99,6 +99,8 @@ export function SiteDetailView({
   const [docType, setDocType] = useState<DocumentType>("SUPPORTING_DOC");
   const [docTitle, setDocTitle] = useState("");
   const [docRemarks, setDocRemarks] = useState("");
+  const [docSection, setDocSection] = useState<"ATTACH" | "REFERENCE">("ATTACH");
+  const [docFilter, setDocFilter] = useState<"ALL" | "ATTACH" | "REFERENCE">("ALL");
   const [docClientVisible, setDocClientVisible] = useState(true);
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [pdfPreview, setPdfPreview] = useState<{ url: string; title: string } | null>(null);
@@ -193,6 +195,11 @@ export function SiteDetailView({
         binary += String.fromCharCode(bytes[i]);
       }
       const base64 = btoa(binary);
+      const rawRem = docRemarks.trim();
+      const taggedRemarks =
+        docSection === "REFERENCE"
+          ? `[REF]${rawRem ? " " + rawRem : ""}`
+          : rawRem;
       const res = await fetch(`/api/cases/${c.id}/documents`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -203,9 +210,10 @@ export function SiteDetailView({
           mimeType: file.type || "application/pdf",
           dataBase64: base64,
           isClientVisible: docClientVisible,
-          remarks: docRemarks.trim(),
+          remarks: taggedRemarks,
           markExecuted:
             isAdmin &&
+            docSection === "ATTACH" &&
             (docType === "EXECUTED_AGREEMENT" || docType === "EXECUTED_ADDENDUM"),
         }),
       });
@@ -858,6 +866,35 @@ export function SiteDetailView({
               </button>
             </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-[#121214]">Section:</span>
+              <button
+                type="button"
+                onClick={() => setDocSection("ATTACH")}
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                  docSection === "ATTACH"
+                    ? "bg-[#FF5800] text-white"
+                    : "bg-[#F4F5F7] text-[#424242] hover:bg-[#E5E7EB]"
+                }`}
+              >
+                Attach Document
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDocSection("REFERENCE");
+                  setDocType("EXISTING_LEASE");
+                }}
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                  docSection === "REFERENCE"
+                    ? "bg-indigo-600 text-white"
+                    : "bg-[#F4F5F7] text-[#424242] hover:bg-[#E5E7EB]"
+                }`}
+              >
+                Reference Document
+              </button>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <select
                 value={docType}
@@ -899,20 +936,56 @@ export function SiteDetailView({
 
           {/* Uploaded Binary Documents Table */}
           <div className="rounded-2xl bg-white border border-[#E5E7EB] divide-y divide-[#F4F5F7]">
-            <div className="px-5 py-3 bg-[#F8F9FA] text-xs font-extrabold text-[#121214]">
-              Uploaded Documents ({c.documents?.length ?? 0})
+            <div className="px-5 py-3 bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-[#121214]">
+              <span>Uploaded Documents ({c.documents?.length ?? 0})</span>
+              <div className="flex items-center gap-1.5">
+                {(["ALL", "ATTACH", "REFERENCE"] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setDocFilter(f)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                      docFilter === f
+                        ? "bg-[#121214] text-white"
+                        : "bg-white border border-[#E5E7EB] text-[#52525B]"
+                    }`}
+                  >
+                    {f === "ALL" ? "All" : f === "ATTACH" ? "Attached" : "Reference"}
+                  </button>
+                ))}
+              </div>
             </div>
             {!c.documents || c.documents.length === 0 ? (
               <div className="p-6 text-center text-xs text-[#52525B]">
                 No files uploaded yet. Upload Existing Leases, Addendums, or Executed Agreements above.
               </div>
             ) : (
-              c.documents.map((d) => (
+              c.documents
+                .filter((d) => {
+                  const isRef =
+                    d.docType === "EXISTING_LEASE" ||
+                    (d.remarks || "").trim().startsWith("[REF]");
+                  if (docFilter === "REFERENCE") return isRef;
+                  if (docFilter === "ATTACH") return !isRef;
+                  return true;
+                })
+                .map((d) => {
+                  const isRef =
+                    d.docType === "EXISTING_LEASE" ||
+                    (d.remarks || "").trim().startsWith("[REF]");
+                  const cleanRemarks = (d.remarks || "").replace(/^\[REF\]\s*/i, "");
+                  return (
                 <div key={d.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="rounded bg-[#FFF3ED] text-[#C2410C] px-2 py-0.5 font-mono text-[10px] font-bold">
-                        {d.docType.replace(/_/g, " ")} v{d.version}
+                      <span
+                        className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold ${
+                          isRef
+                            ? "bg-indigo-50 text-indigo-700"
+                            : "bg-[#FFF3ED] text-[#C2410C]"
+                        }`}
+                      >
+                        {isRef ? "REFERENCE" : "ATTACHED"} • {d.docType.replace(/_/g, " ")} v{d.version}
                       </span>
                       <strong className="text-[#121214]">{d.title}</strong>
                       <span className="text-[10px] text-gray-500">
@@ -921,7 +994,7 @@ export function SiteDetailView({
                     </div>
                     <div className="text-[11px] text-[#52525B] mt-0.5">
                       Uploaded by {d.uploadedBy} on {fmtDateTime(d.createdAt)}
-                      {d.remarks ? ` • ${d.remarks}` : ""}
+                      {cleanRemarks ? ` • ${cleanRemarks}` : ""}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -956,7 +1029,8 @@ export function SiteDetailView({
                     )}
                   </div>
                 </div>
-              ))
+                  );
+                })
             )}
           </div>
 

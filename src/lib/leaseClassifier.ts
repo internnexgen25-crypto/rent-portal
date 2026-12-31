@@ -231,6 +231,60 @@ function splitLandlordNames(raw?: string | null): string[] {
   return [s];
 }
 
+export interface AutoStampDutyResult {
+  yearsCount: number;
+  annualRows: { yearLabel: string; monthlyRent: number; annualRent: number }[];
+  totalLeaseRent: number;
+  avgAnnualRent: number;
+  ratePercent: number;
+  rawStampDuty: number;
+  roundedStampDuty: number;
+  roundingNote: string;
+}
+
+/**
+ * Calculates Indian commercial Lease / Leave & License stamp duty:
+ * - Each year's rent * 12 (Yr 1 .. Yr N, e.g. Yr 1..5) -> Total Lease Rent
+ * - Average Annual Rent = Total Lease Rent / Years Count
+ * - Raw Stamp Duty = Avg Annual Rent * ratePercent (default 1.5%)
+ * - Round Figure: snaps to nearest Rs. 1,000 if within +/- Rs. 100, else nearest Rs. 100
+ */
+export function calculateAutoStampDuty(
+  yearlyRents: AgreementYearRentRow[],
+  ratePercent = 1.5
+): AutoStampDutyResult {
+  const targetRows = yearlyRents.slice(0, Math.max(1, yearlyRents.length));
+  const annualRows = targetRows.map((r) => ({
+    yearLabel: r.yearLabel,
+    monthlyRent: r.monthlyRent,
+    annualRent: Math.round(r.monthlyRent * 12),
+  }));
+  const yearsCount = Math.max(1, annualRows.length);
+  const totalLeaseRent = annualRows.reduce((sum, r) => sum + r.annualRent, 0);
+  const avgAnnualRent = totalLeaseRent / yearsCount;
+  const effectiveRate = Number.isFinite(ratePercent) && ratePercent >= 0 ? ratePercent : 1.5;
+  const rawStampDuty = (avgAnnualRent * effectiveRate) / 100;
+
+  const nearestThousand = Math.round(rawStampDuty / 1000) * 1000;
+  let roundedStampDuty = Math.round(rawStampDuty / 100) * 100;
+  let roundingNote = "Rounded to nearest Rs. 100";
+  if (Math.abs(rawStampDuty - nearestThousand) <= 100) {
+    roundedStampDuty = nearestThousand;
+    roundingNote = `Within +/- Rs. 100 of Rs. ${nearestThousand.toLocaleString("en-IN")} -> snapped to Rs. ${nearestThousand.toLocaleString("en-IN")}`;
+  }
+
+  return {
+    yearsCount,
+    annualRows,
+    totalLeaseRent,
+    avgAnnualRent,
+    ratePercent: effectiveRate,
+    rawStampDuty,
+    roundedStampDuty,
+    roundingNote,
+  };
+}
+
 export function buildDefaultAgreementMeta(
   c: NegotiationCase,
   opts: LegalTemplateOptions = {}
@@ -351,6 +405,10 @@ export function buildDefaultAgreementMeta(
       ];
 
   const leadLL = normalizedLandlords[0];
+  const parsedRate = Number.parseFloat(String(saved.stampDutyPercent || "1.50"));
+  const effectiveStampRate = Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : 1.5;
+  const autoStamp = calculateAutoStampDuty(yearlyRents, effectiveStampRate);
+  const autoStampText = `Rs. ${autoStamp.roundedStampDuty.toLocaleString("en-IN")}/-`;
 
   return {
     // Leave signing/execution date empty by default so draft remains a clean unexecuted skeleton until filled
@@ -408,11 +466,13 @@ export function buildDefaultAgreementMeta(
     securityDeposit: saved.securityDeposit ?? c.securityDeposit ?? 0,
     sdRefundNoticeDays: saved.sdRefundNoticeDays ?? 60,
     terminationNoticeMonths: saved.terminationNoticeMonths ?? 2,
-    stampDutyPercent: saved.stampDutyPercent || "",
+    stampDutyPercent: saved.stampDutyPercent || "1.50",
     stampDutyOnDeposit: saved.stampDutyOnDeposit || "",
     gstOnStampDutyPercent: saved.gstOnStampDutyPercent || "",
-    stampDutyPaidInAgreement: saved.stampDutyPaidInAgreement || "",
-    actualStampDutyPaid: saved.actualStampDutyPaid || "",
+    stampDutyPaidInAgreement: saved.stampDutyPaidInAgreement || autoStampText,
+    actualStampDutyPaid: saved.actualStampDutyPaid || autoStampText,
+    stampDutyAutoCalculated: saved.stampDutyAutoCalculated ?? true,
+    referenceItems: saved.referenceItems || [],
     witness1Name: saved.witness1Name || "",
     witness1Parentage: saved.witness1Parentage || "",
     witness1Address: saved.witness1Address || "",

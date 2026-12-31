@@ -1,18 +1,24 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BookOpen,
   Building2,
+  Calculator,
   Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
   Eye,
   FileCheck2,
   FileText,
   IndianRupee,
+  Paperclip,
+  Plus,
   RefreshCw,
   Send,
+  Trash2,
   Upload,
   UserCheck,
   X,
@@ -22,13 +28,16 @@ import {
   AgreementStructuredData,
   AgreementType,
   CoLandlordEntry,
+  DocumentType,
   NegotiationCase,
+  SiteDocumentItem,
   UserRole,
 } from "@/types/portal";
-import { DOCUMENT_STATUS_LABELS } from "@/lib/constants";
+import { DOCUMENT_STATUS_LABELS, DOCUMENT_TYPES } from "@/lib/constants";
 import {
   buildLegalAgreementDraft,
   buildYearlyRentSchedule,
+  calculateAutoStampDuty,
   computeAgreementExpiryDate,
   formatLegalOrdinalDate,
   parseEscalationPercent,
@@ -42,7 +51,7 @@ interface AgreementDraftModalProps {
   onSaved: (updated: NegotiationCase) => Promise<void>;
 }
 
-type ModalTab = "commercials" | "landlord" | "company" | "preview";
+type ModalTab = "commercials" | "landlord" | "company" | "documents" | "preview";
 
 function readAndShrinkImageToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -151,11 +160,10 @@ export function AgreementDraftModal({
     ...(siteCase.agreementMeta || {}),
   }));
 
-  const [showStampDuty, setShowStampDuty] = useState(
-    Boolean(
-      siteCase.agreementMeta?.stampDutyPercent ||
-        siteCase.agreementMeta?.actualStampDutyPaid
-    )
+  const [showStampDuty, setShowStampDuty] = useState(true);
+  const [autoStampEnabled, setAutoStampEnabled] = useState<boolean>(
+    siteCase.agreementMeta?.stampDutyAutoCalculated ??
+      !siteCase.agreementMeta?.stampDutyPaidInAgreement
   );
   const [showWitnesses, setShowWitnesses] = useState(
     Boolean(
@@ -215,6 +223,199 @@ export function AgreementDraftModal({
   };
 
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+
+  // Attach vs Reference Documents state inside Agreement Modal
+  const [modalDocs, setModalDocs] = useState<SiteDocumentItem[]>(
+    () => siteCase.documents || []
+  );
+  const attachFileRef = useRef<HTMLInputElement>(null);
+  const refFileRef = useRef<HTMLInputElement>(null);
+  const [attachDocType, setAttachDocType] =
+    useState<DocumentType>("EXECUTED_AGREEMENT");
+  const [attachTitle, setAttachTitle] = useState("");
+  const [attachRemarks, setAttachRemarks] = useState("");
+  const [attachClientVisible, setAttachClientVisible] = useState(true);
+  const [refTitle, setRefTitle] = useState("");
+  const [refDocType, setRefDocType] =
+    useState<DocumentType>("EXISTING_LEASE");
+  const [refRemarks, setRefRemarks] = useState("");
+  const [uploadingSection, setUploadingSection] = useState<
+    "ATTACH" | "REFERENCE" | null
+  >(null);
+  const [refNoteTitle, setRefNoteTitle] = useState("");
+  const [refNoteNo, setRefNoteNo] = useState("");
+  const [refNoteDate, setRefNoteDate] = useState("");
+  const [refNoteNotes, setRefNoteNotes] = useState("");
+  const [docStatusMsg, setDocStatusMsg] = useState<string | null>(null);
+
+  const stampRateNum = useMemo(() => {
+    const raw = Number.parseFloat(String(meta.stampDutyPercent || "1.50"));
+    return Number.isFinite(raw) && raw >= 0 ? raw : 1.5;
+  }, [meta.stampDutyPercent]);
+
+  const autoStampCalc = useMemo(
+    () => calculateAutoStampDuty(computedSchedule, stampRateNum),
+    [computedSchedule, stampRateNum]
+  );
+
+  useEffect(() => {
+    if (!autoStampEnabled || isReadOnlyClient) return;
+    const formatted = `Rs. ${autoStampCalc.roundedStampDuty.toLocaleString("en-IN")}/-`;
+    setMeta((prev) => {
+      if (
+        prev.stampDutyPaidInAgreement === formatted &&
+        prev.actualStampDutyPaid === formatted &&
+        prev.stampDutyAutoCalculated === true &&
+        (prev.stampDutyPercent || "1.50") === stampRateNum.toFixed(2)
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        stampDutyPercent: prev.stampDutyPercent || stampRateNum.toFixed(2),
+        stampDutyPaidInAgreement: formatted,
+        actualStampDutyPaid: formatted,
+        stampDutyAutoCalculated: true,
+      };
+    });
+  }, [autoStampEnabled, autoStampCalc.roundedStampDuty, stampRateNum, isReadOnlyClient]);
+
+  const handleModalDocUpload = async (
+    section: "ATTACH" | "REFERENCE",
+    file: File | undefined
+  ) => {
+    if (!file) return;
+    setError(null);
+    setDocStatusMsg(null);
+    setUploadingSection(section);
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = "";
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      const base64 = btoa(binary);
+      const isRef = section === "REFERENCE";
+      const chosenType = isRef ? refDocType : attachDocType;
+      const chosenTitle = (isRef ? refTitle : attachTitle).trim() || file.name;
+      const rawRem = (isRef ? refRemarks : attachRemarks).trim();
+      const taggedRemarks = isRef
+        ? `[REF]${rawRem ? " " + rawRem : ""}`
+        : rawRem;
+
+      const res = await fetch(`/api/cases/${siteCase.id}/documents`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          docType: chosenType,
+          title: chosenTitle,
+          fileName: file.name,
+          mimeType: file.type || "application/pdf",
+          dataBase64: base64,
+          isClientVisible: isRef ? true : attachClientVisible,
+          remarks: taggedRemarks,
+          markExecuted:
+            role === "ADMIN" &&
+            !isRef &&
+            (chosenType === "EXECUTED_AGREEMENT" ||
+              chosenType === "EXECUTED_ADDENDUM"),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not upload document.");
+        return;
+      }
+      if (data.document) {
+        setModalDocs((prev) => [data.document, ...prev]);
+      }
+      if (isRef) {
+        setRefTitle("");
+        setRefRemarks("");
+      } else {
+        setAttachTitle("");
+        setAttachRemarks("");
+      }
+      setDocStatusMsg(
+        isRef
+          ? `Reference file "${chosenTitle}" uploaded cleanly.`
+          : `Document "${chosenTitle}" attached cleanly.`
+      );
+    } catch {
+      setError("Failed to upload file. Please keep size under 6 MB.");
+    } finally {
+      setUploadingSection(null);
+      if (attachFileRef.current) attachFileRef.current.value = "";
+      if (refFileRef.current) refFileRef.current.value = "";
+    }
+  };
+
+  const handleDeleteModalDoc = async (docId: string) => {
+    setError(null);
+    try {
+      const res = await fetch(`/api/cases/${siteCase.id}/documents/${docId}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setError(d.error || "Could not delete document.");
+        return;
+      }
+      setModalDocs((prev) => prev.filter((d) => d.id !== docId));
+      setDocStatusMsg("Document removed.");
+    } catch {
+      setError("Network error deleting document.");
+    }
+  };
+
+  const handleAddReferenceCitation = () => {
+    if (!refNoteTitle.trim()) return;
+    const entry = {
+      id: `ref-${Date.now()}`,
+      title: refNoteTitle.trim(),
+      refNo: refNoteNo.trim() || undefined,
+      refDate: refNoteDate.trim() || undefined,
+      notes: refNoteNotes.trim() || undefined,
+      addedBy: role,
+      addedAt: new Date().toISOString(),
+    };
+    setMeta((prev) => ({
+      ...prev,
+      referenceItems: [entry, ...(prev.referenceItems || [])],
+    }));
+    setRefNoteTitle("");
+    setRefNoteNo("");
+    setRefNoteDate("");
+    setRefNoteNotes("");
+    setDocStatusMsg("Reference note added (click Save Draft to persist with agreement).");
+  };
+
+  const handleRemoveReferenceCitation = (refId: string) => {
+    setMeta((prev) => ({
+      ...prev,
+      referenceItems: (prev.referenceItems || []).filter((r) => r.id !== refId),
+    }));
+  };
+
+  const attachedDocsList = useMemo(
+    () =>
+      modalDocs.filter(
+        (d) =>
+          d.docType !== "EXISTING_LEASE" &&
+          !(d.remarks || "").trim().startsWith("[REF]")
+      ),
+    [modalDocs]
+  );
+  const referenceDocsList = useMemo(
+    () =>
+      modalDocs.filter(
+        (d) =>
+          d.docType === "EXISTING_LEASE" ||
+          (d.remarks || "").trim().startsWith("[REF]")
+      ),
+    [modalDocs]
+  );
 
   const landlordsList: CoLandlordEntry[] = useMemo(() => {
     if (meta.landlords && meta.landlords.length > 0) {
@@ -545,8 +746,8 @@ export function AgreementDraftModal({
   ];
 
   const tabOrder: ModalTab[] = maskClient
-    ? ["commercials", "landlord", "preview"]
-    : ["commercials", "landlord", "company", "preview"];
+    ? ["commercials", "landlord", "documents", "preview"]
+    : ["commercials", "landlord", "company", "documents", "preview"];
 
   const currentTabIdx = tabOrder.indexOf(activeTab);
 
@@ -571,8 +772,15 @@ export function AgreementDraftModal({
         ]
       : []),
     {
+      id: "documents",
+      label: maskClient
+        ? `3. Attach & Reference (${modalDocs.length})`
+        : `4. Attach & Reference (${modalDocs.length + (meta.referenceItems?.length || 0)})`,
+      icon: <Paperclip className="w-4 h-4" />,
+    },
+    {
       id: "preview",
-      label: maskClient ? "3. Preview & Submit" : "4. Preview & Send",
+      label: maskClient ? "4. Preview & Submit" : "5. Preview & Send",
       icon: <FileCheck2 className="w-4 h-4" />,
     },
   ];
@@ -1137,79 +1345,162 @@ export function AgreementDraftModal({
                   </table>
                 </div>
 
-                {/* Optional Stamp Duty Drawer */}
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowStampDuty((v) => !v)}
-                    className="text-xs font-semibold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5"
-                  >
-                    {showStampDuty ? (
-                      <ChevronUp className="w-4 h-4" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4" />
+                {/* Auto-Calculated Stamp Duty Calculator */}
+                <div className="pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowStampDuty((v) => !v)}
+                      className="text-xs font-bold text-slate-800 hover:text-[#F15A24] inline-flex items-center gap-1.5"
+                    >
+                      {showStampDuty ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                      <Calculator className="w-3.5 h-3.5 text-[#F15A24]" />
+                      Stamp Duty Calculator ({autoStampCalc.yearsCount} Yrs × 12m Avg ×{" "}
+                      {autoStampCalc.ratePercent}% = Rs.{" "}
+                      {autoStampCalc.roundedStampDuty.toLocaleString("en-IN")}/-)
+                    </button>
+
+                    {!isReadOnlyClient && (
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={autoStampEnabled}
+                            onChange={(e) => setAutoStampEnabled(e.target.checked)}
+                            className="accent-[#F15A24]"
+                          />
+                          Auto-Calculate &amp; Round
+                        </label>
+                        {!autoStampEnabled && (
+                          <button
+                            type="button"
+                            onClick={() => setAutoStampEnabled(true)}
+                            className="rounded-lg bg-[#FFF4EE] border border-[#FED7C3] text-[#C2410C] px-2.5 py-1 text-[11px] font-bold hover:bg-[#F15A24] hover:text-white transition"
+                          >
+                            Apply Auto (₹
+                            {autoStampCalc.roundedStampDuty.toLocaleString("en-IN")})
+                          </button>
+                        )}
+                      </div>
                     )}
-                    Stamp Duty Details for Page 1 Table (Optional)
-                  </button>
+                  </div>
 
                   {showStampDuty && (
-                    <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 rounded-xl bg-slate-50 border border-slate-200 p-4">
-                      <div>
-                        <label className={LABEL_CLS}>Stamp Duty (%)</label>
-                        <input
-                          disabled={isReadOnlyClient}
-                          value={meta.stampDutyPercent || ""}
-                          onChange={(e) =>
-                            updateMeta("stampDutyPercent", e.target.value)
-                          }
-                          placeholder="e.g. 2.00"
-                          className={INPUT_CLS}
-                        />
+                    <div className="mt-3 space-y-4 rounded-2xl bg-slate-50 border border-slate-200 p-4">
+                      {/* Step-by-step live formula ribbon */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 rounded-xl bg-white border border-slate-200 p-3 text-xs">
+                        <div>
+                          <div className="text-[11px] text-slate-500">
+                            Total Rent ({autoStampCalc.yearsCount} Yrs × 12m)
+                          </div>
+                          <div className="font-bold text-slate-900 mt-0.5">
+                            ₹{autoStampCalc.totalLeaseRent.toLocaleString("en-IN")}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-slate-500">
+                            Avg Annual Rent (÷ {autoStampCalc.yearsCount})
+                          </div>
+                          <div className="font-bold text-slate-900 mt-0.5">
+                            ₹{Math.round(autoStampCalc.avgAnnualRent).toLocaleString("en-IN")}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-slate-500">
+                            Exact ({autoStampCalc.ratePercent}%)
+                          </div>
+                          <div className="font-bold text-slate-700 mt-0.5">
+                            ₹
+                            {autoStampCalc.rawStampDuty.toLocaleString("en-IN", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1">
+                          <div className="text-[10px] font-semibold text-emerald-700 uppercase">
+                            Round Figure (±100)
+                          </div>
+                          <div className="font-extrabold text-emerald-800 text-sm">
+                            ₹{autoStampCalc.roundedStampDuty.toLocaleString("en-IN")}
+                          </div>
+                        </div>
                       </div>
-                      <div>
-                        <label className={LABEL_CLS}>
-                          Stamp Duty on Security Deposit
-                        </label>
-                        <input
-                          disabled={isReadOnlyClient}
-                          value={meta.stampDutyOnDeposit || ""}
-                          onChange={(e) =>
-                            updateMeta("stampDutyOnDeposit", e.target.value)
-                          }
-                          placeholder="e.g. 2.00"
-                          className={INPUT_CLS}
-                        />
-                      </div>
-                      <div>
-                        <label className={LABEL_CLS}>
-                          Stamp Duty in Agreement
-                        </label>
-                        <input
-                          disabled={isReadOnlyClient}
-                          value={meta.stampDutyPaidInAgreement || ""}
-                          onChange={(e) =>
-                            updateMeta(
-                              "stampDutyPaidInAgreement",
-                              e.target.value
-                            )
-                          }
-                          placeholder="e.g. 100"
-                          className={INPUT_CLS}
-                        />
-                      </div>
-                      <div>
-                        <label className={LABEL_CLS}>
-                          Actual Stamp Duty Paid
-                        </label>
-                        <input
-                          disabled={isReadOnlyClient}
-                          value={meta.actualStampDutyPaid || ""}
-                          onChange={(e) =>
-                            updateMeta("actualStampDutyPaid", e.target.value)
-                          }
-                          placeholder="e.g. Rs. 100/-"
-                          className={INPUT_CLS}
-                        />
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label className={LABEL_CLS}>
+                            Stamp Duty Rate (%) — Default 1.5%
+                          </label>
+                          <input
+                            disabled={isReadOnlyClient}
+                            type="number"
+                            step="0.01"
+                            min={0}
+                            value={meta.stampDutyPercent ?? "1.50"}
+                            onChange={(e) =>
+                              updateMeta("stampDutyPercent", e.target.value)
+                            }
+                            placeholder="1.50"
+                            className={INPUT_CLS}
+                          />
+                        </div>
+                        <div>
+                          <label className={LABEL_CLS}>
+                            Stamp Duty on Security Deposit
+                          </label>
+                          <input
+                            disabled={isReadOnlyClient}
+                            value={meta.stampDutyOnDeposit || ""}
+                            onChange={(e) =>
+                              updateMeta("stampDutyOnDeposit", e.target.value)
+                            }
+                            placeholder="e.g. As Applicable"
+                            className={INPUT_CLS}
+                          />
+                        </div>
+                        <div>
+                          <label className={LABEL_CLS}>
+                            Stamp Duty in Agreement
+                          </label>
+                          <input
+                            disabled={isReadOnlyClient}
+                            value={meta.stampDutyPaidInAgreement || ""}
+                            onChange={(e) => {
+                              setAutoStampEnabled(false);
+                              setMeta((prev) => ({
+                                ...prev,
+                                stampDutyPaidInAgreement: e.target.value,
+                                stampDutyAutoCalculated: false,
+                              }));
+                            }}
+                            placeholder={`Rs. ${autoStampCalc.roundedStampDuty.toLocaleString("en-IN")}/-`}
+                            className={INPUT_CLS}
+                          />
+                        </div>
+                        <div>
+                          <label className={LABEL_CLS}>
+                            Actual Stamp Duty Paid
+                          </label>
+                          <input
+                            disabled={isReadOnlyClient}
+                            value={meta.actualStampDutyPaid || ""}
+                            onChange={(e) => {
+                              setAutoStampEnabled(false);
+                              setMeta((prev) => ({
+                                ...prev,
+                                actualStampDutyPaid: e.target.value,
+                                stampDutyAutoCalculated: false,
+                              }));
+                            }}
+                            placeholder={`Rs. ${autoStampCalc.roundedStampDuty.toLocaleString("en-IN")}/-`}
+                            className={INPUT_CLS}
+                          />
+                        </div>
                       </div>
                     </div>
                   )}
@@ -2158,7 +2449,376 @@ export function AgreementDraftModal({
             </div>
           )}
 
-          {/* TAB 4: PREVIEW & SEND */}
+          {/* TAB 4: ATTACH & REFERENCE DOCUMENTS */}
+          {activeTab === "documents" && (
+            <div className="space-y-5">
+              <input
+                ref={attachFileRef}
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
+                onChange={(e) =>
+                  handleModalDocUpload("ATTACH", e.target.files?.[0])
+                }
+                className="hidden"
+              />
+              <input
+                ref={refFileRef}
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
+                onChange={(e) =>
+                  handleModalDocUpload("REFERENCE", e.target.files?.[0])
+                }
+                className="hidden"
+              />
+
+              {docStatusMsg && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-semibold text-emerald-800">
+                  {docStatusMsg}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* CARD A: ATTACH DOCUMENT */}
+                <div className="bg-white rounded-2xl border-2 border-[#FED7C3] p-5 space-y-4 shadow-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF4EE] text-[#C2410C] px-2.5 py-0.5 text-[11px] font-bold">
+                        <Paperclip className="w-3 h-3" />
+                        SECTION 1 — ATTACH
+                      </span>
+                      <h4 className="text-base font-bold text-slate-900 mt-1.5">
+                        Attach Site Document
+                      </h4>
+                      <p className="text-xs text-slate-500">
+                        Upload e-Stamp Certificate, Signed/Executed Deed, Addendum, KYC, or Supporting Proof (max 6 MB).
+                      </p>
+                    </div>
+                  </div>
+
+                  {role !== "ACCOUNTS" && (
+                    <div className="space-y-3 rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          Document Category
+                        </label>
+                        <select
+                          value={attachDocType}
+                          onChange={(e) =>
+                            setAttachDocType(e.target.value as DocumentType)
+                          }
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                        >
+                          {DOCUMENT_TYPES.filter(
+                            (dt) => dt.value !== "EXISTING_LEASE"
+                          ).map((dt) => (
+                            <option key={dt.value} value={dt.value}>
+                              {dt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <input
+                        value={attachTitle}
+                        onChange={(e) => setAttachTitle(e.target.value)}
+                        placeholder="Title (e.g. Stamp Paper / Executed Renewal PDF)"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <input
+                        value={attachRemarks}
+                        onChange={(e) => setAttachRemarks(e.target.value)}
+                        placeholder="Remarks (optional)"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                      {role === "ADMIN" && (
+                        <label className="inline-flex items-center gap-2 font-semibold text-slate-700">
+                          <input
+                            type="checkbox"
+                            checked={attachClientVisible}
+                            onChange={(e) =>
+                              setAttachClientVisible(e.target.checked)
+                            }
+                            className="accent-[#F15A24]"
+                          />
+                          Visible to Client Portal
+                        </label>
+                      )}
+                      <button
+                        type="button"
+                        disabled={uploadingSection !== null}
+                        onClick={() => attachFileRef.current?.click()}
+                        className="w-full rounded-xl bg-[#F15A24] hover:bg-[#DC4B17] text-white py-2.5 px-4 text-xs font-bold inline-flex items-center justify-center gap-2 transition"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        {uploadingSection === "ATTACH"
+                          ? "Attaching file..."
+                          : "Choose File & Attach Document"}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-slate-800">
+                      Attached Documents ({attachedDocsList.length})
+                    </div>
+                    {attachedDocsList.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+                        No attached files yet.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 max-h-56 overflow-y-auto">
+                        {attachedDocsList.map((d) => (
+                          <div
+                            key={d.id}
+                            className="p-2.5 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-900 truncate">
+                                {d.title}
+                              </div>
+                              <div className="text-[10px] text-slate-500 truncate">
+                                {d.docType.replace(/_/g, " ")} v{d.version} •{" "}
+                                {Math.max(1, Math.round(d.fileSize / 1024))} KB
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPdfPreviewUrl(
+                                    `/api/cases/${siteCase.id}/documents/${d.id}`
+                                  )
+                                }
+                                className="rounded-lg bg-slate-900 text-white px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1"
+                              >
+                                <Eye className="w-3 h-3" /> Preview
+                              </button>
+                              <a
+                                href={`/api/cases/${siteCase.id}/documents/${d.id}?download=1`}
+                                className="rounded-lg bg-slate-100 border border-slate-200 text-slate-800 px-2 py-1 text-[11px] font-semibold inline-flex items-center"
+                                title="Download"
+                              >
+                                <Download className="w-3 h-3" />
+                              </a>
+                              {role === "ADMIN" && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteModalDoc(d.id)}
+                                  className="rounded-lg bg-red-50 text-red-600 p-1 hover:bg-red-100"
+                                  title="Delete"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* CARD B: REFERENCE DOCUMENT & CITATION */}
+                <div className="bg-white rounded-2xl border-2 border-indigo-200 p-5 space-y-4 shadow-sm">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 text-indigo-700 px-2.5 py-0.5 text-[11px] font-bold">
+                      <BookOpen className="w-3 h-3" />
+                      SECTION 2 — REFERENCE
+                    </span>
+                    <h4 className="text-base font-bold text-slate-900 mt-1.5">
+                      Reference Documents &amp; Precedents
+                    </h4>
+                    <p className="text-xs text-slate-500">
+                      Upload Principal Agreement / Prior Deed scans or record reference deed numbers for legal verification.
+                    </p>
+                  </div>
+
+                  {role !== "ACCOUNTS" && (
+                    <div className="space-y-3 rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <select
+                          value={refDocType}
+                          onChange={(e) =>
+                            setRefDocType(e.target.value as DocumentType)
+                          }
+                          className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                        >
+                          <option value="EXISTING_LEASE">
+                            Principal / Existing Agreement
+                          </option>
+                          <option value="SUPPORTING_DOC">
+                            Title / Reference Document
+                          </option>
+                        </select>
+                        <input
+                          value={refTitle}
+                          onChange={(e) => setRefTitle(e.target.value)}
+                          placeholder="Reference Title (e.g. 2021 Deed)"
+                          className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <input
+                        value={refRemarks}
+                        onChange={(e) => setRefRemarks(e.target.value)}
+                        placeholder="Reference details / clause note (optional)"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingSection !== null}
+                        onClick={() => refFileRef.current?.click()}
+                        className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 px-4 text-xs font-bold inline-flex items-center justify-center gap-2 transition"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        {uploadingSection === "REFERENCE"
+                          ? "Uploading reference..."
+                          : "Upload Reference File"}
+                      </button>
+
+                      {/* Lightweight Reference Note / Citation */}
+                      {!isReadOnlyClient && (
+                        <div className="pt-2 border-t border-slate-200 space-y-2">
+                          <div className="text-[11px] font-bold text-slate-700">
+                            Or Add Reference Deed / Citation Note:
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              value={refNoteTitle}
+                              onChange={(e) => setRefNoteTitle(e.target.value)}
+                              placeholder="Reference Name (e.g. Reg. Deed 2021)"
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                            <input
+                              value={refNoteNo}
+                              onChange={(e) => setRefNoteNo(e.target.value)}
+                              placeholder="Doc / Reg No. or URL"
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div className="flex gap-2">
+                            <input
+                              type="date"
+                              value={refNoteDate}
+                              onChange={(e) => setRefNoteDate(e.target.value)}
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                            <input
+                              value={refNoteNotes}
+                              onChange={(e) => setRefNoteNotes(e.target.value)}
+                              placeholder="Reference remark..."
+                              className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleAddReferenceCitation}
+                              className="rounded-lg bg-slate-900 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                            >
+                              <Plus className="w-3 h-3" /> Add
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-slate-800">
+                      Reference Files &amp; Citations (
+                      {referenceDocsList.length +
+                        (meta.referenceItems?.length || 0)}
+                      )
+                    </div>
+                    {referenceDocsList.length === 0 &&
+                    (!meta.referenceItems || meta.referenceItems.length === 0) ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+                        No reference documents or citations added yet.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 max-h-56 overflow-y-auto">
+                        {referenceDocsList.map((d) => (
+                          <div
+                            key={d.id}
+                            className="p-2.5 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-900 truncate">
+                                {d.title}
+                              </div>
+                              <div className="text-[10px] text-slate-500 truncate">
+                                {d.remarks?.replace(/^\[REF\]\s*/i, "") ||
+                                  d.fileName}{" "}
+                                • {Math.max(1, Math.round(d.fileSize / 1024))} KB
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPdfPreviewUrl(
+                                    `/api/cases/${siteCase.id}/documents/${d.id}`
+                                  )
+                                }
+                                className="rounded-lg bg-indigo-600 text-white px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1"
+                              >
+                                <Eye className="w-3 h-3" /> Preview
+                              </button>
+                              <a
+                                href={`/api/cases/${siteCase.id}/documents/${d.id}?download=1`}
+                                className="rounded-lg bg-slate-100 border border-slate-200 text-slate-800 px-2 py-1 text-[11px] font-semibold inline-flex items-center"
+                                title="Download"
+                              >
+                                <Download className="w-3 h-3" />
+                              </a>
+                              {role === "ADMIN" && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteModalDoc(d.id)}
+                                  className="rounded-lg bg-red-50 text-red-600 p-1 hover:bg-red-100"
+                                  title="Delete"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                        {(meta.referenceItems || []).map((ref) => (
+                          <div
+                            key={ref.id}
+                            className="p-2.5 flex items-center justify-between gap-2 text-xs bg-indigo-50/40"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-semibold text-indigo-950 truncate">
+                                {ref.title}
+                                {ref.refNo ? ` (${ref.refNo})` : ""}
+                              </div>
+                              <div className="text-[10px] text-slate-600 truncate">
+                                {ref.refDate ? `Date: ${ref.refDate} • ` : ""}
+                                {ref.notes || "Saved Citation"}
+                              </div>
+                            </div>
+                            {!isReadOnlyClient && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleRemoveReferenceCitation(ref.id)
+                                }
+                                className="rounded-lg bg-red-50 text-red-600 p-1 hover:bg-red-100 shrink-0"
+                                title="Remove Citation"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: PREVIEW & SEND */}
           {activeTab === "preview" && (
             <div className="space-y-5">
               {/* Calm Summary Box */}

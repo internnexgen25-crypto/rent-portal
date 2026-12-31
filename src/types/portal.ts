@@ -302,6 +302,16 @@ export interface AgreementStructuredData {
   gstOnStampDutyPercent?: string;
   stampDutyPaidInAgreement?: string;
   actualStampDutyPaid?: string;
+  stampDutyAutoCalculated?: boolean;
+  referenceItems?: {
+    id: string;
+    title: string;
+    refNo?: string;
+    refDate?: string;
+    notes?: string;
+    addedBy?: string;
+    addedAt?: string;
+  }[];
   // Witnesses
   witness1Name?: string;
   witness1Parentage?: string;
