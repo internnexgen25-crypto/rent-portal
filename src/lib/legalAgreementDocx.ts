@@ -13,6 +13,7 @@ import {
   TableCell,
   TableRow,
   TextRun,
+  UnderlineType,
   WidthType,
 } from "docx";
 import { CoLandlordEntry, NegotiationCase } from "@/types/portal";
@@ -890,13 +891,19 @@ export async function generateExactLeaveAndLicenseDocx(
           ],
         }),
         ...tableRows.map(
-          (row) =>
+          (row, rowIdx) =>
             new TableRow({
               children: [
                 cellCentered(row.period, 36, { size: 19 }),
                 cellCentered(`Rs. ${row.monthlyRent.toLocaleString("en-IN")}/-`, 26, { size: 19 }),
                 cellCentered(row.maintenance || "-", 20, { size: 19 }),
-                cellCentered(`${row.escalationPct}%`, 18, { size: 19 }),
+                cellCentered(
+                  tableRows.length > 1 && rowIdx === tableRows.length - 1
+                    ? ""
+                    : `${row.escalationPct}%`,
+                  18,
+                  { size: 19 }
+                ),
               ],
             })
         ),
@@ -1054,9 +1061,21 @@ export async function generateExactLeaveAndLicenseDocx(
     )
   );
   children.push(
-    pJustified(
-      `5.3. Stamp Duty & Registration Costs: ${stampCostSharingText}`
-    )
+    new Paragraph({
+      alignment: AlignmentType.JUSTIFIED,
+      spacing: { after: 140, line: 340 },
+      children: [
+        new TextRun({
+          text: "5.3. Stamp Duty, Registration Costs:",
+          font: FONT_NAME,
+          size: 24,
+          bold: true,
+          underline: { type: UnderlineType.SINGLE, color: DARK },
+          color: DARK,
+        }),
+        run(` ${stampCostSharingText}`),
+      ],
+    })
   );
 
   children.push(pHeading("6. PERIOD AND RENEWAL OF LEAVE & LICENSE"));

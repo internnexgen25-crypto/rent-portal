@@ -238,6 +238,66 @@ export async function generateExactLeaveAndLicensePdf(
     y -= opts.spaceAfter ?? 10;
   };
 
+  const drawBoldUnderlinePrefixPara = (
+    prefix: string,
+    body: string,
+    opts: { size?: number; spaceAfter?: number } = {}
+  ) => {
+    const size = opts.size ?? 12;
+    const lh = size * 1.66;
+    const cleanPrefix = sanitize(prefix);
+    const cleanBody = sanitize(body);
+    const prefixW = fontB.widthOfTextAtSize(cleanPrefix, size);
+    const gapAfterPrefix = 5;
+    const availFirstW = Math.max(80, contentW - prefixW - gapAfterPrefix);
+
+    // Greedily fit body words onto first line alongside bold-underlined heading
+    const bodyWords = cleanBody.split(/\s+/).filter(Boolean);
+    const firstLineWords: string[] = [];
+    let restIdx = 0;
+    for (let i = 0; i < bodyWords.length; i++) {
+      const candidate = [...firstLineWords, bodyWords[i]].join(" ");
+      if (fontR.widthOfTextAtSize(candidate, size) <= availFirstW) {
+        firstLineWords.push(bodyWords[i]);
+        restIdx = i + 1;
+      } else {
+        break;
+      }
+    }
+    const restText = bodyWords.slice(restIdx).join(" ");
+    const restLines = restText ? wrapText(restText, fontR, size, contentW) : [];
+
+    ensureSpace(lh * (1 + restLines.length));
+    page.drawText(cleanPrefix, { x: marginX, y, size, font: fontB, color: INK });
+    page.drawLine({
+      start: { x: marginX, y: y - 2 },
+      end: { x: marginX + prefixW, y: y - 2 },
+      thickness: 0.75,
+      color: INK,
+    });
+    if (firstLineWords.length > 0) {
+      drawJustifiedLine(
+        firstLineWords.join(" "),
+        y,
+        size,
+        fontR,
+        marginX + prefixW + gapAfterPrefix,
+        availFirstW,
+        restLines.length === 0
+      );
+    }
+    y -= lh;
+    for (let i = 0; i < restLines.length; i++) {
+      ensureSpace(lh);
+      const ln = restLines[i];
+      if (ln) {
+        drawJustifiedLine(ln, y, size, fontR, marginX, contentW, i === restLines.length - 1);
+      }
+      y -= lh;
+    }
+    y -= opts.spaceAfter ?? 10;
+  };
+
   const drawHeading = (text: string) => {
     ensureSpace(48);
     y -= 10;
@@ -1047,7 +1107,9 @@ export async function generateExactLeaveAndLicensePdf(
   drawRentTableHdr();
 
   const tableRows = yearlyRows;
-  for (const row of tableRows) {
+  for (let rowIdx = 0; rowIdx < tableRows.length; rowIdx++) {
+    const row = tableRows[rowIdx];
+    const isLastEscBlank = tableRows.length > 1 && rowIdx === tableRows.length - 1;
     const periodLines = wrapText(row.period, fontR, 9.5, tC1 - 12);
     const rh = Math.max(24, periodLines.length * 13 + 10);
     if (y - rh < bottomLimit) {
@@ -1079,7 +1141,7 @@ export async function generateExactLeaveAndLicensePdf(
       tC3
     );
     drawCentered(
-      `${row.escalationPct}%`,
+      isLastEscBlank ? "" : `${row.escalationPct}%`,
       y - rh / 2 - 3,
       9.5,
       fontR,
@@ -1206,8 +1268,9 @@ export async function generateExactLeaveAndLicensePdf(
   drawPara(
     `5.2. In default of payment as aforesaid by the Licensor, the Licensee shall have the option to pay it and adjust the same from the current License Fee payable to the Licensor, and in such a situation the Licensor shall not raise any objection. Any additional amount, over and above monthly License Fee, shall carry interest at 24% per annum till such amount is adjusted against the monthly License Fee payable by the Licensee.`
   );
-  drawPara(
-    `5.3. Stamp Duty & Registration Costs: ${stampCostSharingText}`
+  drawBoldUnderlinePrefixPara(
+    "5.3. Stamp Duty, Registration Costs:",
+    stampCostSharingText
   );
 
   drawHeading("6. PERIOD AND RENEWAL OF LEAVE & LICENSE");
