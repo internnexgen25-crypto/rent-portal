@@ -410,7 +410,6 @@ export async function generateExactLeaveAndLicenseDocx(
         ];
   const yr1Rent =
     yearlyRows[0]?.monthlyRent ?? (m.negotiatedMonthlyRent ?? c.agreedRent ?? c.targetRent);
-  const sdAmt = m.securityDeposit ?? c.securityDeposit ?? 0;
   const sdNoticeDays = m.sdRefundNoticeDays ?? 60;
   const termExitMonths = m.terminationNoticeMonths ?? 2;
   const premisesAddr = cleanText(
@@ -535,11 +534,9 @@ export async function generateExactLeaveAndLicenseDocx(
       : []),
     [
       "SECURITY DEPOSIT",
-      `Rs. ${sdAmt.toLocaleString("en-IN")}/-${
-        prevAgrDateStr
-          ? ` (As per Principal Agreement dated ${prevAgrDateStr})`
-          : " (As per Principal Agreement)"
-      }`,
+      prevAgrDateStr
+        ? `As per Principal Agreement dated ${prevAgrDateStr}`
+        : "As per Principal Agreement",
     ],
     [
       m.stampDutyPercent
@@ -987,9 +984,7 @@ export async function generateExactLeaveAndLicenseDocx(
   );
   children.push(
     pJustified(
-      `3.6. In consideration of the Licensor agreeing to renew and continue the Leave & License in respect of the Licensed Premises and permitting the Licensee to continue in vacant, peaceful possession and enjoyment of the Licensed Premises, the Licensee shall continue to maintain with the Licensor an interest-free, refundable security deposit of Rs. ${sdAmt.toLocaleString(
-        "en-IN"
-      )}/- (${inrWords(sdAmt)}) (hereinafter referred to as the "Security Deposit"), as per the Principal Agreement${
+      `3.6. In consideration of the Licensor agreeing to renew and continue the Leave & License in respect of the Licensed Premises and permitting the Licensee to continue in vacant, peaceful possession and enjoyment of the Licensed Premises, the Licensee shall continue to maintain with the Licensor the interest-free, refundable security deposit (hereinafter referred to as the "Security Deposit") as per the Principal Agreement${
         prevAgrDateStr ? ` dated ${prevAgrDateStr}` : ""
       }, which has already been paid by the Licensee to the Licensor. The Licensor hereby acknowledges and confirms the receipt and continued retention of the aforesaid Security Deposit.`
     )
@@ -1370,9 +1365,7 @@ export async function generateExactLeaveAndLicenseDocx(
   );
   children.push(
     pJustified(
-      `Security Deposit Note: Rs. ${sdAmt.toLocaleString("en-IN")}/- (${inrWords(
-        sdAmt
-      )}) as per Principal Agreement${
+      `Security Deposit Note: As per Principal Agreement${
         prevAgrDateStr ? ` dated ${prevAgrDateStr}` : ""
       } (carried forward, interest-free & refundable).`
     )

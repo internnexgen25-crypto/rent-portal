@@ -1060,7 +1060,7 @@ export function AgreementDraftModal({
                       disabled={isReadOnlyClient}
                       value={securityDepositNote}
                       onChange={(e) => setSecurityDepositNote(e.target.value)}
-                      placeholder="e.g. Rs. 2,25,000/- as per Principal Agreement dated 18th November, 2021"
+                      placeholder="e.g. As per Principal Agreement dated 18th November, 2021"
                       className={INPUT_CLS}
                     />
                   </div>

@@ -479,14 +479,11 @@ export function buildLegalAgreementDraft(
   const gstMode: "FCM" | "RCM" =
     c.landlordGstin && c.landlordGstin.trim().length > 5 ? "FCM" : "RCM";
 
-  const maxAllowedDeposit = agreedRent * 6;
   const resolvedMeta = buildDefaultAgreementMeta(c, opts);
   const principalRefDate = resolvedMeta.previousAgreementDate
     ? formatLegalOrdinalDate(resolvedMeta.previousAgreementDate)
     : "________________";
-  const currentDepositText = c.securityDeposit
-    ? `Rs. ${c.securityDeposit.toLocaleString("en-IN")}/- as per Principal Agreement dated ${principalRefDate} (interest-free & refundable, carried forward)`
-    : `Interest-free refundable Security Deposit as per Principal Agreement dated ${principalRefDate} (capped at max 6 months revised rent Rs. ${maxAllowedDeposit.toLocaleString("en-IN")}/- under Model Tenancy Act, 2021 Sec. 11)`;
+  const currentDepositText = `Interest-free refundable Security Deposit as per Principal Agreement dated ${principalRefDate} (carried forward)`;
 
   const securityDepositNote =
     opts.securityDepositNote?.trim() ||
