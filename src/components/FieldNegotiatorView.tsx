@@ -1406,15 +1406,26 @@ export function FieldNegotiatorView({
 
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
                           {activeCase.agreementStatus !== "NONE" && (
-                            <a
-                              href={`/api/cases/${activeCase.id}/agreement/pdf`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="rounded-xl bg-white/15 hover:bg-white/25 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
-                            >
-                              <FileText className="w-3.5 h-3.5 text-[#FFD8C7]" />
-                              Legal PDF
-                            </a>
+                            <>
+                              <a
+                                href={`/api/cases/${activeCase.id}/agreement/pdf`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="rounded-xl bg-white/15 hover:bg-white/25 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-[#FFD8C7]" />
+                                Legal PDF
+                              </a>
+                              <a
+                                href={`/api/cases/${activeCase.id}/agreement/docx`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="rounded-xl bg-blue-500/80 hover:bg-blue-600 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-white" />
+                                Word (.docx)
+                              </a>
+                            </>
                           )}
                           <button
                             type="button"

@@ -2123,52 +2123,95 @@ export function AdminDashboard({
                           Existing: ₹{c.currentRent.toLocaleString("en-IN")}
                         </div>
                         {c.agreedRent ? (
-                          <div
-                            className={`font-extrabold mt-0.5 ${
-                              c.stage === "APPROVED"
-                                ? "text-emerald-700"
-                                : c.stage === "REJECTED"
-                                ? "text-red-700"
-                                : "text-[#FF5800]"
-                            }`}
-                          >
-                            {c.stage === "APPROVED"
-                              ? "Approved"
-                              : c.stage === "REJECTED"
-                              ? "Final Offer"
-                              : "Proposed"}
-                            : ₹{c.agreedRent.toLocaleString("en-IN")}
-                            {c.approvedPercent !== undefined && (
-                              <span
-                                className={`ml-1.5 rounded-full px-2 py-0.5 text-[10px] ${
+                          (() => {
+                            const isEscalatedRenewal = c.agreedRent > c.currentRent;
+                            const isFlatRenewal = c.agreedRent === c.currentRent;
+                            const escalationPct =
+                              c.currentRent > 0
+                                ? Number(
+                                    (
+                                      ((c.agreedRent - c.currentRent) / c.currentRent) *
+                                      100
+                                    ).toFixed(1)
+                                  )
+                                : 0;
+                            const savedPct =
+                              c.approvedPercent !== undefined && c.approvedPercent >= 0
+                                ? c.approvedPercent
+                                : c.currentRent > 0
+                                ? Number(
+                                    (
+                                      ((c.currentRent - c.agreedRent) / c.currentRent) *
+                                      100
+                                    ).toFixed(1)
+                                  )
+                                : 0;
+                            return (
+                              <div
+                                className={`font-extrabold mt-0.5 ${
                                   c.stage === "APPROVED"
-                                    ? "bg-emerald-100"
+                                    ? isEscalatedRenewal
+                                      ? "text-amber-700"
+                                      : "text-emerald-700"
                                     : c.stage === "REJECTED"
-                                    ? "bg-red-100"
-                                    : "bg-[#FFF3ED]"
+                                    ? "text-red-700"
+                                    : "text-[#FF5800]"
                                 }`}
                               >
-                                {c.approvedPercent}%
-                              </span>
-                            )}
-                          </div>
+                                {isEscalatedRenewal
+                                  ? "Renewed"
+                                  : c.stage === "APPROVED"
+                                  ? "Approved"
+                                  : c.stage === "REJECTED"
+                                  ? "Final Offer"
+                                  : "Proposed"}
+                                : ₹{c.agreedRent.toLocaleString("en-IN")}
+                                <span
+                                  className={`ml-1.5 rounded-full px-2 py-0.5 text-[10px] ${
+                                    isEscalatedRenewal
+                                      ? "bg-amber-100 text-amber-800"
+                                      : c.stage === "APPROVED"
+                                      ? "bg-emerald-100"
+                                      : c.stage === "REJECTED"
+                                      ? "bg-red-100"
+                                      : "bg-[#FFF3ED]"
+                                  }`}
+                                >
+                                  {isEscalatedRenewal
+                                    ? `+${escalationPct}% Escalation`
+                                    : isFlatRenewal
+                                    ? "0% Flat Renewal"
+                                    : `${savedPct}%`}
+                                </span>
+                              </div>
+                            );
+                          })()
                         ) : (
                           <div className="text-gray-400">Not finalized</div>
                         )}
                         <div className="text-[10px] font-bold text-[#121214] mt-0.5">
-                          Lease Left ({c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36}m): ₹
-                          {(
-                            (c.stage === "APPROVED"
-                              ? c.savings?.remainingLeaseSavings
-                              : c.savings?.projectedRemainingLeaseSavings) ??
-                            Math.max(
-                              0,
-                              c.currentRent -
-                                (c.stage === "APPROVED" && c.agreedRent
-                                  ? c.agreedRent
-                                  : c.targetRent)
-                            ) * (c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36)
-                          ).toLocaleString("en-IN")}
+                          {c.agreedRent && c.agreedRent > c.currentRent ? (
+                            <span className="text-amber-700">
+                              Renewal Term ({c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 60}m): +₹
+                              {(c.agreedRent - c.currentRent).toLocaleString("en-IN")}/mo hike
+                            </span>
+                          ) : (
+                            <>
+                              Lease Left ({c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36}m): ₹
+                              {(
+                                (c.stage === "APPROVED"
+                                  ? c.savings?.remainingLeaseSavings
+                                  : c.savings?.projectedRemainingLeaseSavings) ??
+                                Math.max(
+                                  0,
+                                  c.currentRent -
+                                    (c.stage === "APPROVED" && c.agreedRent
+                                      ? c.agreedRent
+                                      : c.targetRent)
+                                ) * (c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36)
+                              ).toLocaleString("en-IN")}
+                            </>
+                          )}
                         </div>
                         {c.stage === "APPROVED" && (
                           <div className="text-[10px] font-semibold text-emerald-700">
@@ -2419,24 +2462,48 @@ export function AdminDashboard({
                         </div>
                         <div className="text-xs text-[#52525B]">
                           Before ₹{c.currentRent.toLocaleString("en-IN")}/mo →{" "}
-                          <strong className={isSiteApproved ? "text-emerald-700" : "text-[#18181B]"}>
-                            Approved ₹{(c.agreedRent ?? c.targetRent).toLocaleString("en-IN")}/mo ({c.approvedPercent ?? 0}% saved)
-                          </strong>{" "}
+                          {(() => {
+                            const effRent = c.agreedRent ?? c.targetRent;
+                            if (effRent > c.currentRent) {
+                              const incPct = (((effRent - c.currentRent) / Math.max(c.currentRent, 1)) * 100).toFixed(1);
+                              return (
+                                <strong className="text-amber-700">
+                                  Renewed ₹{effRent.toLocaleString("en-IN")}/mo (+{incPct}% escalation)
+                                </strong>
+                              );
+                            }
+                            return (
+                              <strong className={isSiteApproved ? "text-emerald-700" : "text-[#18181B]"}>
+                                Approved ₹{effRent.toLocaleString("en-IN")}/mo ({c.approvedPercent ?? 0}% saved)
+                              </strong>
+                            );
+                          })()}{" "}
                           • Drafted by: {c.agreementDraftedBy || c.assignedNegotiator}
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         {c.agreementStatus !== "NONE" && (
-                          <a
-                            href={`/api/cases/${c.id}/agreement/pdf`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] border border-[#D1D5DB] text-[#18181B] px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
-                          >
-                            <FileText className="w-3.5 h-3.5 text-[#F15A24]" />
-                            Legal PDF
-                          </a>
+                          <>
+                            <a
+                              href={`/api/cases/${c.id}/agreement/pdf`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] border border-[#D1D5DB] text-[#18181B] px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-[#F15A24]" />
+                              Legal PDF
+                            </a>
+                            <a
+                              href={`/api/cases/${c.id}/agreement/docx`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-blue-600" />
+                              Word (.docx)
+                            </a>
+                          </>
                         )}
                         <button
                           onClick={() => setAgreementModalCase(c)}

@@ -677,16 +677,33 @@ export function ClientPortalView({
             </div>
             <div className="text-[11px] font-bold text-[#FF5800] tabular-nums">
               {isApproved
-                ? `Revised: ₹${revisedRent.toLocaleString("en-IN")}`
+                ? revisedRent > c.currentRent
+                  ? `Renewed: ₹${revisedRent.toLocaleString("en-IN")}`
+                  : `Revised: ₹${revisedRent.toLocaleString("en-IN")}`
                 : `Target: ₹${revisedRent.toLocaleString("en-IN")}`}
             </div>
-            <div className="text-[10px] font-bold text-emerald-700 tabular-nums mt-0.5">
-              {isApproved ? "Saved" : "Projected"}: ₹
-              {savingAmount.toLocaleString("en-IN")}/mo
-            </div>
-            <div className="text-[10px] font-bold text-[#121214] tabular-nums">
-              Lease Left ({remLeaseMonths}m): ₹{remainingLeaseTotalSaving.toLocaleString("en-IN")}
-            </div>
+            {isApproved && revisedRent > c.currentRent ? (
+              <>
+                <div className="text-[10px] font-bold text-amber-700 tabular-nums mt-0.5">
+                  Renewal Escalation: +₹
+                  {(revisedRent - c.currentRent).toLocaleString("en-IN")}/mo (+
+                  {Number((((revisedRent - c.currentRent) / c.currentRent) * 100).toFixed(1))}%)
+                </div>
+                <div className="text-[10px] font-bold text-[#121214] tabular-nums">
+                  Renewal Term: {remLeaseMonths}m
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-[10px] font-bold text-emerald-700 tabular-nums mt-0.5">
+                  {isApproved ? "Saved" : "Projected"}: ₹
+                  {savingAmount.toLocaleString("en-IN")}/mo
+                </div>
+                <div className="text-[10px] font-bold text-[#121214] tabular-nums">
+                  Lease Left ({remLeaseMonths}m): ₹{remainingLeaseTotalSaving.toLocaleString("en-IN")}
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -866,6 +883,16 @@ export function ClientPortalView({
               >
                 <FileText className="w-3 h-3" />
                 Official PDF (Letterhead Top)
+              </a>
+              <a
+                href={`/api/cases/${c.id}/agreement/docx`}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 text-[11px] font-bold inline-flex items-center gap-1"
+                title="Download exact Microsoft Word (.docx) legal agreement"
+              >
+                <FileText className="w-3 h-3" />
+                Word (.docx)
               </a>
             </div>
           </div>
@@ -1985,6 +2012,15 @@ export function ClientPortalView({
                                 >
                                   <FileText className="w-3.5 h-3.5" />
                                   Official PDF
+                                </a>
+                                <a
+                                  href={`/api/cases/${c.id}/agreement/docx`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                                >
+                                  <FileText className="w-3.5 h-3.5" />
+                                  Word (.docx)
                                 </a>
                               </>
                             ) : (

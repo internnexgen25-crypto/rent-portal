@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import {
   CASE_INCLUDE,
+  computeApprovedMetrics,
   createInAppNotification,
   mapCaseRecord,
   redactCaseForRole,
@@ -403,6 +404,22 @@ export async function POST(
     maskClientIdentity: false,
   });
   const finalMeta = fallbackTemplate.agreementMeta;
+  if (
+    found.caseTrack !== "LEASE_RENEWAL" &&
+    typeof finalMeta.negotiatedMonthlyRent === "number" &&
+    finalMeta.negotiatedMonthlyRent > found.currentRent
+  ) {
+    return NextResponse.json(
+      {
+        error: `On a Rent Reduction site, Year-1 monthly rent (₹${finalMeta.negotiatedMonthlyRent.toLocaleString(
+          "en-IN"
+        )}) cannot exceed Existing Rent (₹${found.currentRent.toLocaleString(
+          "en-IN"
+        )}).`,
+      },
+      { status: 400 }
+    );
+  }
   const finalMetaJson = JSON.stringify(finalMeta);
 
   const maskedPlaceholders = [
@@ -589,7 +606,13 @@ export async function POST(
           ? { securityDeposit: finalMeta.securityDeposit }
           : {}),
         ...(typeof finalMeta.negotiatedMonthlyRent === "number" && finalMeta.negotiatedMonthlyRent > 0
-          ? { agreedRent: finalMeta.negotiatedMonthlyRent }
+          ? {
+              agreedRent: finalMeta.negotiatedMonthlyRent,
+              approvedPercent: computeApprovedMetrics(
+                found.currentRent,
+                finalMeta.negotiatedMonthlyRent
+              ).approvedPercent,
+            }
           : {}),
         ...(finalMeta.expiryDate ? { leaseEndDate: finalMeta.expiryDate } : {}),
         currentAgreementVersion: nextVersionNumber,

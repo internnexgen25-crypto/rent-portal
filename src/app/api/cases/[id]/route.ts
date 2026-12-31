@@ -277,17 +277,35 @@ export async function PATCH(
       updateData.proposedRent = body.proposedRent;
     }
     if (typeof body.agreedRent === "number") {
+      if (target.caseTrack !== "LEASE_RENEWAL" && body.agreedRent > target.currentRent) {
+        return NextResponse.json(
+          {
+            error: `Revised rent (₹${body.agreedRent.toLocaleString(
+              "en-IN"
+            )}) cannot exceed existing rent (₹${target.currentRent.toLocaleString(
+              "en-IN"
+            )}) on a Rent Reduction site.`,
+          },
+          { status: 400 }
+        );
+      }
       updateData.agreedRent = body.agreedRent;
       const metrics = computeApprovedMetrics(target.currentRent, body.agreedRent);
-      updateData.approvedPercent =
+      const computedPercent =
         typeof body.approvedPercent === "number"
           ? body.approvedPercent
           : metrics.approvedPercent;
+      updateData.approvedPercent = computedPercent;
       auditItems.push({
         actor: user.name,
         actorRole: user.role,
         action: "RENT_UPDATED",
-        detail: `Revised rent updated to ₹${body.agreedRent.toLocaleString("en-IN")}/mo (${updateData.approvedPercent}% saved).`,
+        detail:
+          body.agreedRent > target.currentRent
+            ? `Renewed rent updated to ₹${body.agreedRent.toLocaleString("en-IN")}/mo (+${Math.abs(
+                computedPercent
+              )}% renewal adjustment).`
+            : `Revised rent updated to ₹${body.agreedRent.toLocaleString("en-IN")}/mo (${computedPercent}% saved).`,
       });
     } else if (typeof body.approvedPercent === "number") {
       updateData.approvedPercent = body.approvedPercent;

@@ -936,11 +936,22 @@ export function AgreementDraftModal({
                       Enter the agreed monthly rent and annual escalation %. The table updates automatically.
                     </p>
                   </div>
-                  {monthlySaving > 0 && (
+                  {monthlySaving > 0 ? (
                     <span className="rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 px-3 py-1 text-xs font-semibold">
                       Saving ₹{monthlySaving.toLocaleString("en-IN")} / month
                     </span>
-                  )}
+                  ) : monthlySaving < 0 ? (
+                    siteCase.caseTrack === "LEASE_RENEWAL" ? (
+                      <span className="rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-3 py-1 text-xs font-semibold">
+                        Renewal Escalation: +₹{Math.abs(monthlySaving).toLocaleString("en-IN")} / month (+
+                        {((Math.abs(monthlySaving) / Math.max(siteCase.currentRent, 1)) * 100).toFixed(1)}%) • ₹0 rent-cut savings
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-red-50 border border-red-200 text-red-700 px-3 py-1 text-xs font-semibold">
+                        ⚠ Exceeds Existing Rent (₹{siteCase.currentRent.toLocaleString("en-IN")}) by ₹{Math.abs(monthlySaving).toLocaleString("en-IN")}/mo
+                      </span>
+                    )
+                  ) : null}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -2312,17 +2323,28 @@ export function AgreementDraftModal({
         <div className="px-6 py-4 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             {(siteCase.agreementStatus !== "NONE" || role === "ADMIN") && (
-              <a
-                href={`/api/cases/${siteCase.id}/agreement/pdf`}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-xl bg-slate-900 hover:bg-black text-white px-4 py-2.5 text-xs font-semibold inline-flex items-center gap-2"
-              >
-                <FileText className="w-4 h-4 text-[#FFAC80]" />
-                {isExactFormat
-                  ? "Download Legal Agreement PDF"
-                  : "Download Agreement PDF"}
-              </a>
+              <>
+                <a
+                  href={`/api/cases/${siteCase.id}/agreement/pdf`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-xl bg-slate-900 hover:bg-black text-white px-4 py-2.5 text-xs font-semibold inline-flex items-center gap-2"
+                >
+                  <FileText className="w-4 h-4 text-[#FFAC80]" />
+                  {isExactFormat
+                    ? "Download Legal Agreement PDF"
+                    : "Download Agreement PDF"}
+                </a>
+                <a
+                  href={`/api/cases/${siteCase.id}/agreement/docx`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 text-xs font-semibold inline-flex items-center gap-2"
+                >
+                  <FileText className="w-4 h-4 text-blue-100" />
+                  Download Word (.docx)
+                </a>
+              </>
             )}
           </div>
 
