@@ -265,6 +265,28 @@ export function SiteDetailView({
             <FileText className="w-3.5 h-3.5 text-[#FF5800]" />
             Site Summary PDF
           </a>
+          {(c.agreementStatus !== "NONE" || isAdmin) && (
+            <>
+              <a
+                href={`/api/cases/${c.id}/agreement/pdf`}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-xl bg-white border border-[#E5E7EB] hover:border-[#121214] text-[#121214] px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <FileText className="w-3.5 h-3.5 text-[#FF5800]" />
+                Legal PDF
+              </a>
+              <a
+                href={`/api/cases/${c.id}/agreement/docx`}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-xl bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-800 px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <FileText className="w-3.5 h-3.5 text-blue-600" />
+                Word (.docx)
+              </a>
+            </>
+          )}
           <button
             type="button"
             onClick={() => onOpenAgreementModal(c)}

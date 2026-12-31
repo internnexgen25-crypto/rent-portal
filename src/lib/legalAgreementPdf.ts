@@ -919,18 +919,30 @@ export async function generateExactLeaveAndLicensePdf(
     }, more particularly described in Schedule I hereto.`
   );
 
+  const renewedPeriodPhrase = expDateStr
+    ? `for a fresh renewed tenure of ${totalMonths} (${numberWord(
+        totalMonths
+      )}) months commencing from ${effDateStr} and ending on ${expDateStr}`
+    : `for a fresh renewed tenure of ${totalMonths} (${numberWord(
+        totalMonths
+      )}) months commencing from ${effDateStr}`;
+
   drawPara(
     `E. WHEREAS, the Parties hereby acknowledge that this Agreement is executed in continuation and renewal of the Leave and License Agreement${
       prevAgrDateStr ? ` dated ${prevAgrDateStr}` : ""
     }, executed between the Parties in respect of the Licensed Premises${
       prevStartStr && prevEndStr
-        ? ` for a period commencing from ${prevStartStr} and ending on ${prevEndStr}`
+        ? ` for the earlier period commencing from ${prevStartStr} and ending on ${prevEndStr}`
         : ""
-    } (hereinafter referred to as the "Previous Agreement").`
+    } (hereinafter referred to as the "Previous Agreement"), and the Parties have now mutually agreed to renew and continue the Leave & License ${renewedPeriodPhrase} (hereinafter referred to as the "Renewed Tenure").`
   );
 
   drawPara(
-    `F. Upon commencement of this Agreement, the terms and conditions contained herein shall govern the Leave and License arrangement between the Parties for the renewed period. All rights, obligations, liabilities and dues accrued under the Previous Agreement prior to the commencement of this Agreement shall remain unaffected and shall be dealt with in accordance with the respective terms of the Previous Agreement.`
+    `F. Upon commencement of this Agreement from ${effDateStr}${
+      expDateStr ? ` up to ${expDateStr}` : ""
+    }, the terms and conditions contained herein shall govern the Leave and License arrangement between the Parties for the Renewed Tenure of ${totalMonths} (${numberWord(
+      totalMonths
+    )}) months. All rights, obligations, liabilities and dues accrued under the Previous Agreement prior to the commencement of this Agreement shall remain unaffected and shall be dealt with in accordance with the respective terms of the Previous Agreement.`
   );
 
   drawPara(
@@ -972,9 +984,11 @@ export async function generateExactLeaveAndLicensePdf(
     `1.4. Authorised Persons: "Authorised Persons" means ${llNameTitle} on behalf of the Licensor and ${authName} on behalf of the Licensee.`
   );
   drawPara(
-    `1.5. Leave & License Period: "Leave & License Period" means a period of ${totalMonths} (${numberWord(
+    `1.5. Leave & License Period: "Leave & License Period" means the renewed period of ${totalMonths} (${numberWord(
       totalMonths
-    )}) months commencing from ${effDateStr}.`
+    )}) months commencing from ${effDateStr}${
+      expDateStr ? ` and ending on ${expDateStr}` : ""
+    }.`
   );
   drawPara(
     `1.6. Effective Date: "Effective Date" means ${effDateStr}, from which the renewed Leave & License shall take effect.`
@@ -1198,9 +1212,11 @@ export async function generateExactLeaveAndLicensePdf(
 
   drawHeading("6. PERIOD AND RENEWAL OF LEAVE & LICENSE");
   drawPara(
-    `6.1. Subject to the terms and conditions set out hereunder and in consideration of the License Fee (as defined hereunder), the Leave & License of the Licensed Premises shall be for a period of ${totalMonths} (${numberWord(
+    `6.1. Subject to the terms and conditions set out hereunder and in consideration of the License Fee (as defined hereunder), the Leave & License of the Licensed Premises shall be for a renewed period of ${totalMonths} (${numberWord(
       totalMonths
-    )}) months from the Effective Date.`
+    )}) months from the Effective Date, commencing from ${effDateStr}${
+      expDateStr ? ` and ending on ${expDateStr}` : ""
+    }.`
   );
   drawPara(
     `6.2. The Leave & License can be further renewed at the option of the Licensee/Licensor, for such periods, for which the terms and conditions shall be mutually agreed upon by both Parties. The renewal of the Leave & License shall be evidenced by a fresh Leave & License Agreement to be executed between the Parties.`
@@ -1407,6 +1423,13 @@ export async function generateExactLeaveAndLicensePdf(
   if (prevStartStr && prevEndStr) {
     drawPara(`Previous Leave & License period: ${prevStartStr} to ${prevEndStr}`);
   }
+  drawPara(
+    `Renewed Leave & License Tenure: ${totalMonths} (${numberWord(
+      totalMonths
+    )}) Months — commencing from ${effDateStr}${
+      expDateStr ? ` and ending on ${expDateStr}` : ""
+    }`
+  );
   drawPara(
     `Security Deposit Note: Rs. ${sdAmt.toLocaleString(
       "en-IN"

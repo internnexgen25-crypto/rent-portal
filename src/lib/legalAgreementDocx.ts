@@ -739,20 +739,32 @@ export async function generateExactLeaveAndLicenseDocx(
       }${carpetArea ? ` having total carpet area measuring ${carpetArea} sq. ft.` : ""}, more particularly described in Schedule I hereto.`
     )
   );
+  const renewedPeriodPhrase = expDateStr
+    ? `for a fresh renewed tenure of ${totalMonths} (${numberWord(
+        totalMonths
+      )}) months commencing from ${effDateStr} and ending on ${expDateStr}`
+    : `for a fresh renewed tenure of ${totalMonths} (${numberWord(
+        totalMonths
+      )}) months commencing from ${effDateStr}`;
+
   children.push(
     pJustified(
       `E. WHEREAS, the Parties hereby acknowledge that this Agreement is executed in continuation and renewal of the Leave and License Agreement${
         prevAgrDateStr ? ` dated ${prevAgrDateStr}` : ""
       }, executed between the Parties in respect of the Licensed Premises${
         prevStartStr && prevEndStr
-          ? ` for a period commencing from ${prevStartStr} and ending on ${prevEndStr}`
+          ? ` for the earlier period commencing from ${prevStartStr} and ending on ${prevEndStr}`
           : ""
-      } (hereinafter referred to as the "Previous Agreement").`
+      } (hereinafter referred to as the "Previous Agreement"), and the Parties have now mutually agreed to renew and continue the Leave & License ${renewedPeriodPhrase} (hereinafter referred to as the "Renewed Tenure").`
     )
   );
   children.push(
     pJustified(
-      `F. Upon commencement of this Agreement, the terms and conditions contained herein shall govern the Leave and License arrangement between the Parties for the renewed period. All rights, obligations, liabilities and dues accrued under the Previous Agreement prior to the commencement of this Agreement shall remain unaffected and shall be dealt with in accordance with the respective terms of the Previous Agreement.`
+      `F. Upon commencement of this Agreement from ${effDateStr}${
+        expDateStr ? ` up to ${expDateStr}` : ""
+      }, the terms and conditions contained herein shall govern the Leave and License arrangement between the Parties for the Renewed Tenure of ${totalMonths} (${numberWord(
+        totalMonths
+      )}) months. All rights, obligations, liabilities and dues accrued under the Previous Agreement prior to the commencement of this Agreement shall remain unaffected and shall be dealt with in accordance with the respective terms of the Previous Agreement.`
     )
   );
   children.push(
@@ -798,9 +810,11 @@ export async function generateExactLeaveAndLicenseDocx(
   );
   children.push(
     pJustified(
-      `1.5. Leave & License Period: "Leave & License Period" means a period of ${totalMonths} (${numberWord(
+      `1.5. Leave & License Period: "Leave & License Period" means the renewed period of ${totalMonths} (${numberWord(
         totalMonths
-      )}) months commencing from ${effDateStr}.`
+      )}) months commencing from ${effDateStr}${
+        expDateStr ? ` and ending on ${expDateStr}` : ""
+      }.`
     )
   );
   children.push(
@@ -1040,9 +1054,11 @@ export async function generateExactLeaveAndLicenseDocx(
   children.push(pHeading("6. PERIOD AND RENEWAL OF LEAVE & LICENSE"));
   children.push(
     pJustified(
-      `6.1. Subject to the terms and conditions set out hereunder and in consideration of the License Fee (as defined hereunder), the Leave & License of the Licensed Premises shall be for a period of ${totalMonths} (${numberWord(
+      `6.1. Subject to the terms and conditions set out hereunder and in consideration of the License Fee (as defined hereunder), the Leave & License of the Licensed Premises shall be for a renewed period of ${totalMonths} (${numberWord(
         totalMonths
-      )}) months from the Effective Date.`
+      )}) months from the Effective Date, commencing from ${effDateStr}${
+        expDateStr ? ` and ending on ${expDateStr}` : ""
+      }.`
     )
   );
   children.push(
@@ -1343,6 +1359,15 @@ export async function generateExactLeaveAndLicenseDocx(
   if (prevStartStr && prevEndStr) {
     children.push(pJustified(`Previous Leave & License period: ${prevStartStr} to ${prevEndStr}`));
   }
+  children.push(
+    pJustified(
+      `Renewed Leave & License Tenure: ${totalMonths} (${numberWord(
+        totalMonths
+      )}) Months - commencing from ${effDateStr}${
+        expDateStr ? ` and ending on ${expDateStr}` : ""
+      }`
+    )
+  );
   children.push(
     pJustified(
       `Security Deposit Note: Rs. ${sdAmt.toLocaleString("en-IN")}/- (${inrWords(
