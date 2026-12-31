@@ -460,8 +460,8 @@ export async function generateExactLeaveAndLicensePdf(
     const hdrH = opts.compact ? 48 : 54;
     const uidH = 21;
     const panH = 21;
-    const photoH = opts.compact ? 94 : 122;
-    const sigH = opts.compact ? 38 : 44;
+    const photoH = opts.compact ? 94 : 118;
+    const sigH = opts.compact ? 48 : 56;
     let cy = opts.topY;
 
     drawCellBorder(opts.x, cy, opts.w, hdrH);
@@ -475,9 +475,9 @@ export async function generateExactLeaveAndLicensePdf(
 
     drawCellBorder(opts.x, cy, opts.w, uidH);
     drawCentered(
-      opts.uid ? `UID: ${opts.uid}` : "UID / Aadhaar:",
+      opts.uid ? `UID: ${opts.uid}` : "UID / Aadhaar: ________________",
       cy - 14,
-      opts.compact ? 8.3 : 9.5,
+      opts.compact ? 8.1 : 9.2,
       fontR,
       opts.x,
       opts.w
@@ -490,9 +490,9 @@ export async function generateExactLeaveAndLicensePdf(
         ? `PAN: ${opts.pan}`
         : opts.fallbackPan
         ? `Co. PAN: ${opts.fallbackPan}`
-        : "PAN No.:",
+        : "PAN No.: ________________",
       cy - 14,
-      opts.compact ? 8.3 : 9.5,
+      opts.compact ? 8.1 : 9.2,
       fontR,
       opts.x,
       opts.w
@@ -765,17 +765,13 @@ export async function generateExactLeaveAndLicensePdf(
   y -= 20;
 
   if (!isMultiLL) {
-    const llIdTokens = [
-      llUid ? `Aadhar No. ${llUid}` : "",
-      llPan ? `PAN No. ${llPan}` : "",
-    ].filter(Boolean);
     const llDetailsParts = [
       sanitize(primaryLL.name).toUpperCase(),
-      llIdTokens.length ? `(${llIdTokens.join(", ")})` : "",
-      primaryLL.age ? `aged about ${primaryLL.age} years` : "",
-      primaryLL.relation,
-      primaryLL.address ? `residing at ${primaryLL.address}` : "",
-    ].filter(Boolean);
+      `(Aadhar No. ${llUid || "________________"}, PAN No. ${llPan || "________________"})`,
+      `aged about ${primaryLL.age || "____"} years`,
+      primaryLL.relation || "S/o / D/o / W/o ________________",
+      `residing at ${primaryLL.address || "________________________________________"}`,
+    ];
 
     drawPara(
       `${llDetailsParts.join(", ")}, hereinafter referred to as the "LICENSOR" (which expression shall, unless repugnant to or inconsistent with the context, mean and include the legal heirs, legal representatives, permitted assigns and legal executors), of the ONE PART;`,
@@ -783,17 +779,13 @@ export async function generateExactLeaveAndLicensePdf(
     );
   } else {
     llList.forEach((ll, idx) => {
-      const idTokens = [
-        ll.aadhaar ? `Aadhar No. ${ll.aadhaar}` : "",
-        ll.pan ? `PAN No. ${ll.pan}` : "",
-      ].filter(Boolean);
       const parts = [
         `(${idx + 1}) ${sanitize(ll.name).toUpperCase()} (holding ${ll.sharePercent}% undivided rent/ownership share)`,
-        idTokens.length ? `(${idTokens.join(", ")})` : "",
-        ll.age ? `aged about ${ll.age} years` : "",
-        ll.relation,
-        ll.address ? `residing at ${ll.address}` : "",
-      ].filter(Boolean);
+        `(Aadhar No. ${ll.aadhaar || "________________"}, PAN No. ${ll.pan || "________________"})`,
+        `aged about ${ll.age || "____"} years`,
+        ll.relation || "S/o / D/o / W/o ________________",
+        `residing at ${ll.address || "________________________________________"}`,
+      ];
       drawPara(`${parts.join(", ")}${idx < llList.length - 1 ? ";" : ","}`, {
         size: 11.2,
         spaceAfter: 6,
@@ -819,16 +811,12 @@ export async function generateExactLeaveAndLicensePdf(
           .join(", ")})`
       : "";
 
-  const authIdTokens = [
-    authUid ? `Aadhar No. ${authUid}` : "",
-    authPan ? `PAN No. ${authPan}` : "",
-  ].filter(Boolean);
   const authClauseParts = [
-    `represented by its Authorized Signatory ${authName}${
-      authIdTokens.length ? ` (${authIdTokens.join(", ")})` : ""
-    }`,
+    `represented by its Authorized Signatory ${authName} (Aadhar No. ${
+      authUid || "________________"
+    }, PAN No. ${authPan || "________________"})`,
     authRel,
-    authAddr ? `R/o ${authAddr}` : "",
+    `R/o ${authAddr || "____________________________________"}`,
     boardDate ? `vide Board Resolution Dated ${boardDate}` : "",
   ].filter(Boolean);
 
@@ -1570,26 +1558,30 @@ export async function generateExactLeaveAndLicensePdf(
 
   const wColW = contentW / 2;
   const w1AddrLines = wrapText(
-    `Address: ${sanitize(m.witness1Address || "")}`,
+    m.witness1Address?.trim()
+      ? `Address: ${sanitize(m.witness1Address)}`
+      : "Address: _______________________________\n_______________________________________",
     fontR,
     8.6,
     wColW - 14
   );
   const w2AddrLines = wrapText(
-    `Address: ${sanitize(m.witness2Address || "")}`,
+    m.witness2Address?.trim()
+      ? `Address: ${sanitize(m.witness2Address)}`
+      : "Address: _______________________________\n_______________________________________",
     fontR,
     8.6,
     wColW - 14
   );
-  const maxWLines = Math.max(w1AddrLines.length, w2AddrLines.length, 1);
-  const wHdrH = 20;
-  const wBodyH = Math.max(60, 40 + maxWLines * 11);
+  const maxWLines = Math.max(w1AddrLines.length, w2AddrLines.length, 2);
+  const wHdrH = 22;
+  const wBodyH = Math.max(108, 72 + maxWLines * 12);
   ensureSpace(wHdrH + wBodyH + 8);
 
   drawCellBorder(marginX, y, wColW, wHdrH);
   drawCellBorder(marginX + wColW, y, wColW, wHdrH);
-  drawCentered("WITNESS 1", y - 14, 9.4, fontB, marginX, wColW);
-  drawCentered("WITNESS 2", y - 14, 9.4, fontB, marginX + wColW, wColW);
+  drawCentered("WITNESS 1", y - 15, 9.4, fontB, marginX, wColW);
+  drawCentered("WITNESS 2", y - 15, 9.4, fontB, marginX + wColW, wColW);
   y -= wHdrH;
 
   drawCellBorder(marginX, y, wColW, wBodyH);
@@ -1601,18 +1593,32 @@ export async function generateExactLeaveAndLicensePdf(
     parentage?: string,
     addrLines: string[] = []
   ) => {
-    let wy = y - 15;
-    drawCentered(`Name: ${sanitize(name || "")}`, wy, 9.0, fontR, cx, wColW);
+    let wy = y - 16;
+    drawCentered(
+      `Name: ${name?.trim() ? sanitize(name) : "____________________________"}`,
+      wy,
+      9.0,
+      fontR,
+      cx,
+      wColW
+    );
+    wy -= 14;
+    drawCentered(
+      `S/o / D/o / W/o: ${
+        parentage?.trim() ? sanitize(parentage) : "________________________"
+      }`,
+      wy,
+      8.6,
+      fontR,
+      cx,
+      wColW
+    );
     wy -= 13;
-    if (parentage) {
-      drawCentered(`S/o / D/o: ${sanitize(parentage)}`, wy, 8.6, fontR, cx, wColW);
-      wy -= 12;
-    }
     addrLines.forEach((ln) => {
       drawCentered(ln, wy, 8.6, fontR, cx, wColW);
-      wy -= 11.5;
+      wy -= 12;
     });
-    drawCentered("Signature:", y - wBodyH + 8, 9.0, fontB, cx, wColW);
+    drawCentered("Signature: ________________________", y - wBodyH + 10, 9.0, fontB, cx, wColW);
   };
 
   drawWitnessCell(marginX, m.witness1Name, m.witness1Parentage, w1AddrLines);

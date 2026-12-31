@@ -432,8 +432,8 @@ export async function generateExactLeaveAndLicenseDocx(
     ...llList.map((ll, i) => ({
       title: cleanText(ll.name).toUpperCase(),
       subtitle: isMultiLL ? `LICENSOR ${i + 1} (${ll.sharePercent}% Share)` : "LICENSOR",
-      uid: ll.aadhaar ? `UID No.- ${ll.aadhaar}` : "UID / Aadhaar No.:",
-      pan: ll.pan ? `PAN No.- ${ll.pan}` : "PAN No.:",
+      uid: ll.aadhaar ? `UID No.- ${ll.aadhaar}` : "UID / Aadhaar No.: ________________",
+      pan: ll.pan ? `PAN No.- ${ll.pan}` : "PAN No.: ________________",
       photo: ll.photoBase64,
       sig: ll.signatureBase64,
       photoLabel: isMultiLL ? `Licensor ${i + 1} Photo` : "Licensor Photograph",
@@ -442,12 +442,12 @@ export async function generateExactLeaveAndLicenseDocx(
     {
       title: compNameUpper,
       subtitle: "Through Authorized Signatory",
-      uid: authUid ? `UID No.- ${authUid}` : "UID / Aadhaar No.:",
+      uid: authUid ? `UID No.- ${authUid}` : "UID / Aadhaar No.: ________________",
       pan: authPan
         ? `PAN No.- ${authPan}`
         : compPan
         ? `Company PAN: ${compPan}`
-        : "PAN No.:",
+        : "PAN No.: ________________",
       photo: m.authorizedSignatoryPhotoBase64,
       sig: m.authorizedSignatorySignatureBase64,
       photoLabel: "Authorized Signatory Photograph",
@@ -503,7 +503,7 @@ export async function generateExactLeaveAndLicenseDocx(
           }),
           new TableRow({
             children: chunk.map((col) =>
-              buildImageBoxCell(col.sig, colPct, 110, 42, " ", col.sigLabel)
+              buildImageBoxCell(col.sig, colPct, 110, 62, " ", col.sigLabel)
             ),
           }),
         ],
@@ -596,17 +596,15 @@ export async function generateExactLeaveAndLicenseDocx(
   children.push(pCentered("BY AND BETWEEN", { bold: true, size: 24, before: 80, after: 100 }));
 
   if (!isMultiLL) {
-    const llIdTokens = [
-      primaryLL.aadhaar ? `Aadhar No. ${primaryLL.aadhaar}` : "",
-      primaryLL.pan ? `PAN No. ${primaryLL.pan}` : "",
-    ].filter(Boolean);
     const llParts = [
       cleanText(primaryLL.name).toUpperCase(),
-      llIdTokens.length ? `(${llIdTokens.join(", ")})` : "",
-      primaryLL.age ? `aged about ${primaryLL.age} years` : "",
-      primaryLL.relation,
-      primaryLL.address ? `residing at ${primaryLL.address}` : "",
-    ].filter(Boolean);
+      `(Aadhar No. ${primaryLL.aadhaar || "________________"}, PAN No. ${
+        primaryLL.pan || "________________"
+      })`,
+      `aged about ${primaryLL.age || "____"} years`,
+      primaryLL.relation || "S/o / D/o / W/o ________________",
+      `residing at ${primaryLL.address || "________________________________________"}`,
+    ];
     children.push(
       pJustified(
         `${llParts.join(", ")}, hereinafter referred to as the "LICENSOR" (which expression shall, unless repugnant to or inconsistent with the context, mean and include the legal heirs, legal representatives, permitted assigns and legal executors), of the ONE PART;`
@@ -614,17 +612,15 @@ export async function generateExactLeaveAndLicenseDocx(
     );
   } else {
     llList.forEach((ll, idx) => {
-      const idTokens = [
-        ll.aadhaar ? `Aadhar No. ${ll.aadhaar}` : "",
-        ll.pan ? `PAN No. ${ll.pan}` : "",
-      ].filter(Boolean);
       const parts = [
         `(${idx + 1}) ${cleanText(ll.name).toUpperCase()} (holding ${ll.sharePercent}% undivided rent/ownership share)`,
-        idTokens.length ? `(${idTokens.join(", ")})` : "",
-        ll.age ? `aged about ${ll.age} years` : "",
-        ll.relation,
-        ll.address ? `residing at ${ll.address}` : "",
-      ].filter(Boolean);
+        `(Aadhar No. ${ll.aadhaar || "________________"}, PAN No. ${
+          ll.pan || "________________"
+        })`,
+        `aged about ${ll.age || "____"} years`,
+        ll.relation || "S/o / D/o / W/o ________________",
+        `residing at ${ll.address || "________________________________________"}`,
+      ];
       children.push(
         pJustified(`${parts.join(", ")}${idx < llList.length - 1 ? ";" : ","}`, {
           after: 90,
@@ -649,16 +645,16 @@ export async function generateExactLeaveAndLicenseDocx(
           .filter(Boolean)
           .join(", ")})`
       : "";
-  const authIdTokens = [
-    authUid ? `Aadhar No. ${authUid}` : "",
-    authPan ? `PAN No. ${authPan}` : "",
-  ].filter(Boolean);
   const authClauseParts = [
     `represented by its Authorized Signatory ${authName}${
-      authIdTokens.length ? ` (${authIdTokens.join(", ")})` : ""
+      mask
+        ? ""
+        : ` (Aadhar No. ${authUid || "________________"}, PAN No. ${
+            authPan || "________________"
+          })`
     }`,
     authRel,
-    authAddr ? `R/o ${authAddr}` : "",
+    mask ? "" : `R/o ${authAddr || "____________________________________"}`,
     boardDate ? `vide Board Resolution Dated ${boardDate}` : "",
   ].filter(Boolean);
 
@@ -1440,7 +1436,7 @@ export async function generateExactLeaveAndLicenseDocx(
               children: [
                 cellCentered(ex.extraInfo || ex.partyName, 44, { size: 17 }),
                 buildImageBoxCell(ex.photo, 22, 68, 78, "[Photograph]", "Passport Photo"),
-                buildImageBoxCell(ex.sig, 34, 96, 40, " ", ex.sigLabel),
+                buildImageBoxCell(ex.sig, 34, 96, 62, " ", ex.sigLabel),
               ],
             }),
           ],
@@ -1475,7 +1471,7 @@ export async function generateExactLeaveAndLicenseDocx(
           new TableRow({
             children: pair.flatMap((ex) => [
               buildImageBoxCell(ex.photo, 20, 68, 78, "[Photograph]", "Passport Photo"),
-              buildImageBoxCell(ex.sig, 30, 96, 40, " ", ex.sigLabel),
+              buildImageBoxCell(ex.sig, 30, 96, 62, " ", ex.sigLabel),
             ]),
           }),
         ],
@@ -1485,14 +1481,32 @@ export async function generateExactLeaveAndLicenseDocx(
   }
 
   const makeWitnessBody = (name?: string, parentage?: string, addr?: string): TableCell => {
+    const cleanName = cleanText(name || "");
+    const cleanParent = cleanText(parentage || "");
+    const cleanAddr = cleanText(addr || "");
     const wParas: Paragraph[] = [
-      pCentered(`Name: ${cleanText(name || "")}`, { size: 18, after: 40 }),
+      pCentered(`Name: ${cleanName || "____________________________"}`, {
+        size: 18,
+        after: 60,
+      }),
+      pCentered(`S/o / D/o / W/o: ${cleanParent || "________________________"}`, {
+        size: 17,
+        after: 60,
+      }),
+      pCentered(
+        `Address: ${cleanAddr || "____________________________________"}`,
+        { size: 17, after: cleanAddr ? 360 : 50 }
+      ),
     ];
-    if (parentage) {
-      wParas.push(pCentered(`S/o / D/o: ${cleanText(parentage)}`, { size: 17, after: 40 }));
+    if (!cleanAddr) {
+      wParas.push(
+        pCentered("________________________________________", {
+          size: 17,
+          after: 360,
+        })
+      );
     }
-    wParas.push(pCentered(`Address: ${cleanText(addr || "")}`, { size: 17, after: 160 }));
-    wParas.push(pCentered("Signature:", { bold: true, size: 18, after: 0 }));
+    wParas.push(pCentered("Signature: ________________________", { bold: true, size: 18, after: 20 }));
     return new TableCell({
       width: { size: 50, type: WidthType.PERCENTAGE },
       margins: CELL_MARGINS,
