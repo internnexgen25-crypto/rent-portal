@@ -827,8 +827,30 @@ export async function generateExactLeaveAndLicensePdf(
     y -= rh;
   }
 
-  // ==================== PAGE 2: EXECUTION HEADER, BY AND BETWEEN, AND, INDEX TABLE ====================
+  // ==================== PAGE 2: CUSTOM UPLOADED/EDITED DRAFT OR FULL 16-PAGE BODY ====================
   newPage();
+
+  const useCustomDraft = Boolean(m.useCustomDraftBody && c.agreementBody?.trim());
+  if (useCustomDraft && c.agreementBody) {
+    const customParas = c.agreementBody
+      .split(/\r?\n\s*\r?\n|\r?\n/)
+      .map((p) => sanitize(p).trim())
+      .filter(Boolean);
+    for (const para of customParas) {
+      const isHeadingLine =
+        para.length <= 95 &&
+        (/^\d+\.\s+[A-Z0-9\s,&/()-]+$/.test(para) ||
+          /^(RECITALS|SCHEDULE\s+[IVX0-9]+|ANNEXURE|BY AND BETWEEN|AND|WITNESSETH|NOW THIS)/i.test(
+            para
+          ) ||
+          (para === para.toUpperCase() && /[A-Z]{3,}/.test(para)));
+      if (isHeadingLine) {
+        drawHeading(para);
+      } else {
+        drawPara(para);
+      }
+    }
+  } else {
 
   drawPara(
     `THIS LEAVE & LICENSE RENEWAL AGREEMENT (hereinafter referred to as the "Agreement") is made and executed on ${execDateStr} at ${execPlaceStr},`,
@@ -1500,6 +1522,7 @@ export async function generateExactLeaveAndLicensePdf(
   );
   if (c.agreementSecurityDepositNote?.trim()) {
     drawPara(`Additional Deposit Remark: ${sanitize(c.agreementSecurityDepositNote)}`);
+  }
   }
 
   // ==================== EXECUTION, PHOTOGRAPH & SIGNATURE GRID (ALWAYS NEAR PARA END) ====================

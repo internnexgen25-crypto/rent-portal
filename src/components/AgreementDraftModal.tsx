@@ -247,6 +247,89 @@ export function AgreementDraftModal({
   const [refNoteDate, setRefNoteDate] = useState("");
   const [refNoteNotes, setRefNoteNotes] = useState("");
   const [docStatusMsg, setDocStatusMsg] = useState<string | null>(null);
+  const draftUploadRef = useRef<HTMLInputElement>(null);
+  const [uploadingDraft, setUploadingDraft] = useState(false);
+  const [findText, setFindText] = useState("");
+  const [replaceText, setReplaceText] = useState("");
+
+  const handleUploadEditableDraft = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setDocStatusMsg(null);
+    setUploadingDraft(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = "";
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      const base64 = btoa(binary);
+
+      const parseRes = await fetch(
+        `/api/cases/${siteCase.id}/agreement/parse-draft`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fileName: file.name, dataBase64: base64 }),
+        }
+      );
+      const parseData = await parseRes.json();
+      if (!parseRes.ok) {
+        setError(parseData.error || "Could not read draft file.");
+        return;
+      }
+
+      setAgreementBody(parseData.text);
+      setMeta((prev) => ({
+        ...prev,
+        useCustomDraftBody: true,
+        uploadedDraftFileName: file.name,
+      }));
+      setActiveTab("preview");
+
+      // Also attach uploaded source draft into Site Documents cleanly
+      try {
+        const docRes = await fetch(`/api/cases/${siteCase.id}/documents`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            docType: "DRAFT_AGREEMENT",
+            title: `Uploaded Editable Draft — ${file.name}`,
+            fileName: file.name,
+            mimeType:
+              file.type ||
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            dataBase64: base64,
+            isClientVisible: role === "CLIENT" ? true : false,
+            remarks: "Imported into Draft Editor",
+          }),
+        });
+        if (docRes.ok) {
+          const docJson = await docRes.json();
+          if (docJson.document) {
+            setModalDocs((prev) => [docJson.document, ...prev]);
+          }
+        }
+      } catch {
+        // Non-fatal if binary archival fails while text import succeeded
+      }
+
+      setDocStatusMsg(
+        `Loaded "${file.name}" (${parseData.paragraphCount} paragraphs) into Draft Editor. Edit below and click Save Draft to update PDF & Word (.docx).`
+      );
+    } catch {
+      setError("Failed to upload and read draft file.");
+    } finally {
+      setUploadingDraft(false);
+      if (draftUploadRef.current) draftUploadRef.current.value = "";
+    }
+  };
+
+  const handleFindReplaceDraft = () => {
+    if (!findText) return;
+    setAgreementBody((prev) => prev.split(findText).join(replaceText));
+  };
 
   const stampRateNum = useMemo(() => {
     const raw = Number.parseFloat(String(meta.stampDutyPercent || "1.50"));
@@ -2994,14 +3077,123 @@ export function AgreementDraftModal({
                 </div>
 
                 <div>
-                  <label className={LABEL_CLS}>
-                    Agreement Text Preview
-                  </label>
+                  <input
+                    ref={draftUploadRef}
+                    type="file"
+                    accept=".docx,.txt,.md"
+                    onChange={(e) =>
+                      handleUploadEditableDraft(e.target.files?.[0])
+                    }
+                    className="hidden"
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="text-sm font-semibold text-slate-700">
+                        Draft Text Studio &amp; Upload Editor
+                      </label>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${
+                          meta.useCustomDraftBody
+                            ? "bg-amber-50 border-amber-300 text-amber-800"
+                            : "bg-emerald-50 border-emerald-200 text-emerald-700"
+                        }`}
+                      >
+                        {meta.useCustomDraftBody
+                          ? `Custom / Uploaded Draft Active${
+                              meta.uploadedDraftFileName
+                                ? ` (${meta.uploadedDraftFileName})`
+                                : ""
+                            }`
+                          : "Standard 16-Page Auto Format"}
+                      </span>
+                    </div>
+
+                    {!isReadOnlyClient && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={uploadingDraft}
+                          onClick={() => draftUploadRef.current?.click()}
+                          className="rounded-xl bg-[#F15A24] hover:bg-[#DC4B17] text-white px-3.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          {uploadingDraft
+                            ? "Importing Draft..."
+                            : "Upload Draft (.docx / .txt) & Edit"}
+                        </button>
+                        {meta.useCustomDraftBody ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateMeta("useCustomDraftBody", false)
+                            }
+                            className="rounded-xl bg-white border border-slate-300 hover:border-slate-500 text-slate-700 px-3 py-1.5 text-xs font-semibold"
+                          >
+                            Switch Back to 16-Page Auto Format
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateMeta("useCustomDraftBody", true)
+                            }
+                            className="rounded-xl bg-slate-900 hover:bg-black text-white px-3 py-1.5 text-xs font-semibold"
+                          >
+                            Enable Custom Text in PDF &amp; Word
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {!isReadOnlyClient && (
+                    <div className="mb-2.5 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-xs">
+                      <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 mr-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(meta.useCustomDraftBody)}
+                          onChange={(e) =>
+                            updateMeta("useCustomDraftBody", e.target.checked)
+                          }
+                          className="accent-[#F15A24]"
+                        />
+                        Use edited text below in PDF &amp; Word (.docx)
+                      </label>
+                      <input
+                        value={findText}
+                        onChange={(e) => setFindText(e.target.value)}
+                        placeholder="Find text..."
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                      />
+                      <input
+                        value={replaceText}
+                        onChange={(e) => setReplaceText(e.target.value)}
+                        placeholder="Replace with..."
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleFindReplaceDraft}
+                        className="rounded-lg bg-slate-800 hover:bg-black text-white px-3 py-1 text-xs font-bold"
+                      >
+                        Replace All
+                      </button>
+                    </div>
+                  )}
+
+                  {docStatusMsg && (
+                    <div className="mb-2.5 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-semibold text-emerald-800">
+                      {docStatusMsg}
+                    </div>
+                  )}
+
                   <textarea
                     readOnly={isReadOnlyClient}
-                    rows={13}
+                    rows={15}
                     value={agreementBody}
                     onChange={(e) => setAgreementBody(e.target.value)}
+                    placeholder="Upload a Word (.docx) or .txt draft above, or edit the generated clauses here..."
                     className={`w-full rounded-xl border border-slate-300 p-4 font-mono text-xs leading-relaxed text-slate-800 focus:outline-none ${
                       isReadOnlyClient
                         ? "bg-slate-50"

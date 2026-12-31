@@ -304,6 +304,8 @@ export interface AgreementStructuredData {
   actualStampDutyPaid?: string;
   stampDutyAutoCalculated?: boolean;
   stampDutyCostSharing?: string;
+  useCustomDraftBody?: boolean;
+  uploadedDraftFileName?: string;
   referenceItems?: {
     id: string;
     title: string;

@@ -603,8 +603,37 @@ export async function generateExactLeaveAndLicenseDocx(
     })
   );
 
-  // ==================== PAGE 2: EXECUTION HEADER, PARTIES, INDEX ====================
+  // ==================== PAGE 2: CUSTOM UPLOADED/EDITED DRAFT OR FULL 16-PAGE BODY ====================
   children.push(new Paragraph({ children: [new PageBreak()] }));
+
+  const useCustomDraft = Boolean(m.useCustomDraftBody && c.agreementBody?.trim());
+  if (useCustomDraft && c.agreementBody) {
+    let customText = c.agreementBody;
+    if (mask && c.clientAccount) {
+      for (const s of [
+        c.clientAccount.name,
+        c.clientAccount.gstin,
+        c.clientAccount.pan,
+        c.clientAccount.registeredAddress,
+      ].filter((v): v is string => Boolean(v && v.trim().length > 2))) {
+        customText = customText.split(s).join("[Verified Corporate Licensee]");
+      }
+    }
+    const customParas = customText
+      .split(/\r?\n\s*\r?\n|\r?\n/)
+      .map((p) => cleanText(p))
+      .filter(Boolean);
+    for (const para of customParas) {
+      const isHeadingLine =
+        para.length <= 95 &&
+        (/^\d+\.\s+[A-Z0-9\s,&/()-]+$/.test(para) ||
+          /^(RECITALS|SCHEDULE\s+[IVX0-9]+|ANNEXURE|BY AND BETWEEN|AND|WITNESSETH|NOW THIS)/i.test(
+            para
+          ) ||
+          (para === para.toUpperCase() && /[A-Z]{3,}/.test(para)));
+      children.push(isHeadingLine ? pHeading(para) : pJustified(para));
+    }
+  } else {
 
   children.push(
     pJustified(
@@ -1404,6 +1433,7 @@ export async function generateExactLeaveAndLicenseDocx(
   );
   if (c.agreementSecurityDepositNote?.trim()) {
     children.push(pJustified(`Additional Deposit Remark: ${c.agreementSecurityDepositNote.trim()}`));
+  }
   }
 
   // ==================== EXECUTION & WITNESSES BLOCK (FLOWING IMMEDIATELY) ====================
