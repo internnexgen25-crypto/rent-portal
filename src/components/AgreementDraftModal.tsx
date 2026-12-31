@@ -1501,6 +1501,50 @@ export function AgreementDraftModal({
                             className={INPUT_CLS}
                           />
                         </div>
+                        <div className="md:col-span-2 space-y-2 pt-1 border-t border-slate-200">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className={LABEL_CLS}>
+                              Clause 5.3 — Stamp Duty &amp; Registration Cost Bearing (Licensor / Licensee)
+                            </label>
+                            {!isReadOnlyClient && (
+                              <select
+                                value=""
+                                onChange={(e) => {
+                                  if (e.target.value) {
+                                    updateMeta("stampDutyCostSharing", e.target.value);
+                                  }
+                                }}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
+                              >
+                                <option value="">Quick Preset...</option>
+                                <option value="Stamp Duty & Registration Costs to be borne equally by the Parties (Licensor and Licensee).">
+                                  Equally by Both Parties (Licensor &amp; Licensee)
+                                </option>
+                                <option value="Stamp Duty & Registration Costs to be borne solely by the Licensee.">
+                                  Solely by Licensee (Company)
+                                </option>
+                                <option value="Stamp Duty & Registration Costs to be borne solely by the Licensor.">
+                                  Solely by Licensor (Landlord)
+                                </option>
+                                <option value="Stamp Duty & Registration Costs shall be shared 50% by the Licensor and 50% by the Licensee.">
+                                  50% Licensor / 50% Licensee Split
+                                </option>
+                              </select>
+                            )}
+                          </div>
+                          <input
+                            disabled={isReadOnlyClient}
+                            value={
+                              meta.stampDutyCostSharing ??
+                              "Stamp Duty & Registration Costs to be borne equally by the Parties (Licensor and Licensee)."
+                            }
+                            onChange={(e) =>
+                              updateMeta("stampDutyCostSharing", e.target.value)
+                            }
+                            placeholder="e.g. Stamp Duty & Registration Costs to be borne equally by the Parties (Licensor and Licensee)."
+                            className={INPUT_CLS}
+                          />
+                        </div>
                       </div>
                     </div>
                   )}

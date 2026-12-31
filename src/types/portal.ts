@@ -303,6 +303,7 @@ export interface AgreementStructuredData {
   stampDutyPaidInAgreement?: string;
   actualStampDutyPaid?: string;
   stampDutyAutoCalculated?: boolean;
+  stampDutyCostSharing?: string;
   referenceItems?: {
     id: string;
     title: string;

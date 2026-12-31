@@ -2,6 +2,7 @@ import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb } from "pdf-lib";
 import { CoLandlordEntry, NegotiationCase } from "@/types/portal";
 import {
   buildDefaultAgreementMeta,
+  calculateAutoStampDuty,
   formatLegalOrdinalDate,
 } from "./leaseClassifier";
 
@@ -662,6 +663,20 @@ export async function generateExactLeaveAndLicensePdf(
   const yr1Base =
     yearlyRows[0]?.monthlyRent ?? (m.negotiatedMonthlyRent ?? c.agreedRent ?? c.targetRent);
 
+  const stampPctNum = Number.parseFloat(String(m.stampDutyPercent || "1.50"));
+  const autoStampFallback = calculateAutoStampDuty(
+    yearlyRows,
+    Number.isFinite(stampPctNum) && stampPctNum >= 0 ? stampPctNum : 1.5
+  );
+  const stampAmountDisplay =
+    sanitize(m.stampDutyPaidInAgreement || m.actualStampDutyPaid || "").trim() ||
+    `Rs. ${autoStampFallback.roundedStampDuty.toLocaleString("en-IN")}/-`;
+  const stampCostSharingText =
+    sanitize(
+      m.stampDutyCostSharing ||
+        "Stamp Duty & Registration Costs to be borne equally by the Parties (Licensor and Licensee)."
+    ).trim();
+
   const summaryRows: [string, string][] = [
     ["TOTAL LEAVE & LICENSE RENEWAL PERIOD", yearsLabel],
     ...(isMultiLL
@@ -686,8 +701,8 @@ export async function generateExactLeaveAndLicensePdf(
     [
       m.stampDutyPercent
         ? `STAMP DUTY TO BE PAID @ ${m.stampDutyPercent}%`
-        : "STAMP DUTY APPLICABLE",
-      m.stampDutyPercent ? `${m.stampDutyPercent}%` : "As per State Stamp Act",
+        : "STAMP DUTY TO BE PAID @ 1.50%",
+      stampAmountDisplay,
     ],
     [
       "STAMP DUTY ON SECURITY DEPOSIT",
@@ -701,11 +716,11 @@ export async function generateExactLeaveAndLicensePdf(
     ],
     [
       "STAMP DUTY PAID IN THE AGREEMENT",
-      m.stampDutyPaidInAgreement || "As per e-Stamp",
+      stampAmountDisplay,
     ],
     [
       "ACTUAL STAMP DUTY PAID IN THE DEED",
-      m.actualStampDutyPaid || "As per e-Stamp Certificate",
+      sanitize(m.actualStampDutyPaid || "").trim() || stampAmountDisplay,
     ],
   ];
 
@@ -1031,7 +1046,7 @@ export async function generateExactLeaveAndLicensePdf(
   ensureSpace(78);
   drawRentTableHdr();
 
-  const tableRows = yearlyRows.length > 1 ? yearlyRows.slice(0, yearlyRows.length - 1) : yearlyRows;
+  const tableRows = yearlyRows;
   for (const row of tableRows) {
     const periodLines = wrapText(row.period, fontR, 9.5, tC1 - 12);
     const rh = Math.max(24, periodLines.length * 13 + 10);
@@ -1076,8 +1091,9 @@ export async function generateExactLeaveAndLicensePdf(
 
   y -= 8;
   if (yearlyRows.length > 1) {
-    const lastRow = yearlyRows[yearlyRows.length - 1];
-    const lastNote = `It is hereby agreed between the Licensor and the Licensee that the monthly License Fee from ${lastRow.period} shall be Rs. ${lastRow.monthlyRent.toLocaleString("en-IN")}/- (${inrWords(lastRow.monthlyRent)}) ${rentInclusiveClause}. If the Parties mutually agree to continue the Leave & License beyond ${expDateStr || "expiry"}, the License Fee and other terms and conditions shall be as mutually agreed between the Parties.`;
+    const lastNote = `If the Parties mutually agree to continue the Leave & License beyond ${
+      expDateStr || "expiry"
+    }, the License Fee and other terms and conditions shall be as mutually agreed between the Parties.`;
     const noteLines = wrapText(lastNote, fontR, 10.2, contentW - 16);
     const boxH = noteLines.length * 14.5 + 14;
     ensureSpace(boxH + 6);
@@ -1190,6 +1206,9 @@ export async function generateExactLeaveAndLicensePdf(
   drawPara(
     `5.2. In default of payment as aforesaid by the Licensor, the Licensee shall have the option to pay it and adjust the same from the current License Fee payable to the Licensor, and in such a situation the Licensor shall not raise any objection. Any additional amount, over and above monthly License Fee, shall carry interest at 24% per annum till such amount is adjusted against the monthly License Fee payable by the Licensee.`
   );
+  drawPara(
+    `5.3. Stamp Duty & Registration Costs: ${stampCostSharingText}`
+  );
 
   drawHeading("6. PERIOD AND RENEWAL OF LEAVE & LICENSE");
   drawPara(
@@ -1203,7 +1222,7 @@ export async function generateExactLeaveAndLicensePdf(
     `6.2. The Leave & License can be further renewed at the option of the Licensee/Licensor, for such periods, for which the terms and conditions shall be mutually agreed upon by both Parties. The renewal of the Leave & License shall be evidenced by a fresh Leave & License Agreement to be executed between the Parties.`
   );
   drawPara(
-    `6.3. The cost of registration of this Agreement shall be borne equally by both the Parties unless otherwise mutually agreed.`
+    `6.3. Stamp Duty & Registration Expenses: ${stampCostSharingText}`
   );
 
   drawHeading("7. REPAIRS AND MAINTENANCE");

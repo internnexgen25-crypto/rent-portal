@@ -18,6 +18,7 @@ import {
 import { CoLandlordEntry, NegotiationCase } from "@/types/portal";
 import {
   buildDefaultAgreementMeta,
+  calculateAutoStampDuty,
   formatLegalOrdinalDate,
 } from "./leaseClassifier";
 
@@ -517,6 +518,19 @@ export async function generateExactLeaveAndLicenseDocx(
       ? "RENT REDUCTION ADDENDUM AGREEMENT"
       : "LEAVE & LICENSE RENEWAL AGREEMENT";
 
+  const stampPctNum = Number.parseFloat(String(m.stampDutyPercent || "1.50"));
+  const autoStampFallback = calculateAutoStampDuty(
+    yearlyRows,
+    Number.isFinite(stampPctNum) && stampPctNum >= 0 ? stampPctNum : 1.5
+  );
+  const stampAmountDisplay =
+    cleanText(m.stampDutyPaidInAgreement || m.actualStampDutyPaid || "") ||
+    `Rs. ${autoStampFallback.roundedStampDuty.toLocaleString("en-IN")}/-`;
+  const stampCostSharingText = cleanText(
+    m.stampDutyCostSharing ||
+      "Stamp Duty & Registration Costs to be borne equally by the Parties (Licensor and Licensee)."
+  );
+
   const summaryRowsData: [string, string][] = [
     ["TOTAL LEAVE & LICENSE RENEWAL PERIOD", yearsLabel],
     ...(isMultiLL
@@ -541,8 +555,8 @@ export async function generateExactLeaveAndLicenseDocx(
     [
       m.stampDutyPercent
         ? `STAMP DUTY TO BE PAID @ ${m.stampDutyPercent}%`
-        : "STAMP DUTY APPLICABLE",
-      m.stampDutyPercent ? `${m.stampDutyPercent}%` : "As per State Stamp Act",
+        : "STAMP DUTY TO BE PAID @ 1.50%",
+      stampAmountDisplay,
     ],
     ["STAMP DUTY ON SECURITY DEPOSIT", m.stampDutyOnDeposit || "As Applicable"],
     [
@@ -551,8 +565,11 @@ export async function generateExactLeaveAndLicenseDocx(
         : "GST ON STAMP DUTY",
       m.gstOnStampDutyPercent ? `${m.gstOnStampDutyPercent}%` : "Nil (0.00%)",
     ],
-    ["STAMP DUTY PAID IN THE AGREEMENT", m.stampDutyPaidInAgreement || "As per e-Stamp"],
-    ["ACTUAL STAMP DUTY PAID IN THE DEED", m.actualStampDutyPaid || "As per e-Stamp Certificate"],
+    ["STAMP DUTY PAID IN THE AGREEMENT", stampAmountDisplay],
+    [
+      "ACTUAL STAMP DUTY PAID IN THE DEED",
+      cleanText(m.actualStampDutyPaid || "") || stampAmountDisplay,
+    ],
   ];
 
   children.push(
@@ -857,7 +874,7 @@ export async function generateExactLeaveAndLicenseDocx(
   );
   children.push(pJustified(`3.2. The License Fee escalation shall be as follows:`));
 
-  const tableRows = yearlyRows.length > 1 ? yearlyRows.slice(0, yearlyRows.length - 1) : yearlyRows;
+  const tableRows = yearlyRows;
   children.push(
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
@@ -888,7 +905,6 @@ export async function generateExactLeaveAndLicenseDocx(
   );
 
   if (yearlyRows.length > 1) {
-    const lastRow = yearlyRows[yearlyRows.length - 1];
     children.push(new Paragraph({ spacing: { after: 100 }, children: [] }));
     children.push(
       new Table({
@@ -903,11 +919,7 @@ export async function generateExactLeaveAndLicenseDocx(
                 margins: CELL_MARGINS,
                 children: [
                   pJustified(
-                    `It is hereby agreed between the Licensor and the Licensee that the monthly License Fee from ${lastRow.period} shall be Rs. ${lastRow.monthlyRent.toLocaleString(
-                      "en-IN"
-                    )}/- (${inrWords(
-                      lastRow.monthlyRent
-                    )}) ${rentInclusiveClause}. If the Parties mutually agree to continue the Leave & License beyond ${
+                    `If the Parties mutually agree to continue the Leave & License beyond ${
                       expDateStr || "expiry"
                     }, the License Fee and other terms and conditions shall be as mutually agreed between the Parties.`,
                     { size: 21, after: 0 }
@@ -1041,6 +1053,11 @@ export async function generateExactLeaveAndLicenseDocx(
       `5.2. In default of payment as aforesaid by the Licensor, the Licensee shall have the option to pay it and adjust the same from the current License Fee payable to the Licensor, and in such a situation the Licensor shall not raise any objection. Any additional amount, over and above monthly License Fee, shall carry interest at 24% per annum till such amount is adjusted against the monthly License Fee payable by the Licensee.`
     )
   );
+  children.push(
+    pJustified(
+      `5.3. Stamp Duty & Registration Costs: ${stampCostSharingText}`
+    )
+  );
 
   children.push(pHeading("6. PERIOD AND RENEWAL OF LEAVE & LICENSE"));
   children.push(
@@ -1059,7 +1076,7 @@ export async function generateExactLeaveAndLicenseDocx(
   );
   children.push(
     pJustified(
-      `6.3. The cost of registration of this Agreement shall be borne equally by both the Parties unless otherwise mutually agreed.`
+      `6.3. Stamp Duty & Registration Expenses: ${stampCostSharingText}`
     )
   );
 

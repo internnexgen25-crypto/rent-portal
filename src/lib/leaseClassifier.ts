@@ -472,6 +472,9 @@ export function buildDefaultAgreementMeta(
     stampDutyPaidInAgreement: saved.stampDutyPaidInAgreement || autoStampText,
     actualStampDutyPaid: saved.actualStampDutyPaid || autoStampText,
     stampDutyAutoCalculated: saved.stampDutyAutoCalculated ?? true,
+    stampDutyCostSharing:
+      saved.stampDutyCostSharing ||
+      "Stamp Duty & Registration Costs to be borne equally by the Parties (Licensor and Licensee).",
     referenceItems: saved.referenceItems || [],
     witness1Name: saved.witness1Name || "",
     witness1Parentage: saved.witness1Parentage || "",
