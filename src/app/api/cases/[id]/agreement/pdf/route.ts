@@ -44,11 +44,15 @@ export async function GET(
     clientLetterheadSpace: !internalDraftHeader,
   });
 
+  const download = req.nextUrl.searchParams.get("download") === "1";
+
   return new NextResponse(Buffer.from(pdfBytes), {
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="Legal-Instrument-${found.propertyCode}.pdf"`,
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="Legal-Instrument-${found.propertyCode}.pdf"`,
+      "X-Frame-Options": "SAMEORIGIN",
+      "Content-Security-Policy": "frame-ancestors 'self'",
     },
   });
 }

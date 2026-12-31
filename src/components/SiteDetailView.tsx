@@ -20,7 +20,6 @@ import {
   Trash2,
   Upload,
   UserCheck,
-  X,
 } from "lucide-react";
 import {
   DocumentType,
@@ -37,6 +36,7 @@ import {
 } from "@/lib/constants";
 import { CaseTrackBadge, StatusBadge } from "./StatusBadge";
 import { ZomatoSiteTracker } from "./PortalCharts";
+import PdfPreviewModal from "./PdfPreviewModal";
 
 interface SiteDetailViewProps {
   siteCase: NegotiationCase;
@@ -101,7 +101,7 @@ export function SiteDetailView({
   const [docRemarks, setDocRemarks] = useState("");
   const [docClientVisible, setDocClientVisible] = useState(true);
   const [uploadingDoc, setUploadingDoc] = useState(false);
-  const [previewDoc, setPreviewDoc] = useState<SiteDocumentItem | null>(null);
+  const [pdfPreview, setPdfPreview] = useState<{ url: string; title: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
@@ -256,19 +256,45 @@ export function SiteDetailView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              setPdfPreview({
+                url: `/api/contracts/${c.id}/pdf`,
+                title: `${c.propertyCode} — Site Summary PDF`,
+              })
+            }
+            className="rounded-xl bg-[#FFF3ED] border border-[#FFAC80] hover:bg-[#FF5800] hover:text-white text-[#C2410C] px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 transition"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            Preview Summary
+          </button>
           <a
-            href={`/api/contracts/${c.id}/pdf`}
+            href={`/api/contracts/${c.id}/pdf?download=1`}
             target="_blank"
             rel="noreferrer"
             className="rounded-xl bg-white border border-[#E5E7EB] hover:border-[#FF5800] text-[#121214] px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
           >
             <FileText className="w-3.5 h-3.5 text-[#FF5800]" />
-            Site Summary PDF
+            Summary PDF
           </a>
           {(c.agreementStatus !== "NONE" || isAdmin) && (
             <>
+              <button
+                type="button"
+                onClick={() =>
+                  setPdfPreview({
+                    url: `/api/cases/${c.id}/agreement/pdf`,
+                    title: `${c.propertyCode} — Legal Agreement PDF`,
+                  })
+                }
+                className="rounded-xl bg-[#FFF3ED] border border-[#FFAC80] hover:bg-[#FF5800] hover:text-white text-[#C2410C] px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 transition"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Preview Legal PDF
+              </button>
               <a
-                href={`/api/cases/${c.id}/agreement/pdf`}
+                href={`/api/cases/${c.id}/agreement/pdf?download=1`}
                 target="_blank"
                 rel="noreferrer"
                 className="rounded-xl bg-white border border-[#E5E7EB] hover:border-[#121214] text-[#121214] px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
@@ -901,7 +927,12 @@ export function SiteDetailView({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setPreviewDoc(d)}
+                      onClick={() =>
+                        setPdfPreview({
+                          url: `/api/cases/${c.id}/documents/${d.id}`,
+                          title: `${d.title} (${d.fileName}) — v${d.version}`,
+                        })
+                      }
                       className="rounded-lg bg-[#121214] text-white px-3 py-1.5 font-bold inline-flex items-center gap-1"
                     >
                       <Eye className="w-3.5 h-3.5" />
@@ -1045,38 +1076,11 @@ export function SiteDetailView({
       )}
 
       {/* In-Browser PDF Preview Modal */}
-      {previewDoc && (
-        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-4xl h-[86vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="bg-[#121214] text-white px-5 py-3 flex items-center justify-between">
-              <div className="text-xs font-bold">
-                {previewDoc.title} ({previewDoc.fileName}) — v{previewDoc.version}
-              </div>
-              <div className="flex items-center gap-2">
-                <a
-                  href={`/api/cases/${c.id}/documents/${previewDoc.id}?download=1`}
-                  className="rounded-lg bg-[#FF5800] text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Download
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setPreviewDoc(null)}
-                  className="p-1 rounded hover:bg-white/15"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-            <iframe
-              src={`/api/cases/${c.id}/documents/${previewDoc.id}`}
-              className="flex-1 w-full bg-[#F4F5F7]"
-              title={previewDoc.title}
-            />
-          </div>
-        </div>
-      )}
+      <PdfPreviewModal
+        url={pdfPreview?.url ?? null}
+        title={pdfPreview?.title}
+        onClose={() => setPdfPreview(null)}
+      />
     </div>
   );
 }

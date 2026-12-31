@@ -12,7 +12,7 @@ import {
 import { generateBillPdf } from "@/lib/pdf";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getSessionUser();
@@ -55,11 +55,15 @@ export async function GET(
     user.role
   );
 
+  const download = req.nextUrl.searchParams.get("download") === "1";
+
   return new NextResponse(Buffer.from(pdfBytes), {
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="${bill.billNumber}.pdf"`,
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${bill.billNumber}.pdf"`,
+      "X-Frame-Options": "SAMEORIGIN",
+      "Content-Security-Policy": "frame-ancestors 'self'",
     },
   });
 }

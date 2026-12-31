@@ -31,7 +31,6 @@ import {
   Sparkles,
   Eye,
   EyeOff,
-  Printer,
   Settings,
   RefreshCw,
   Calendar,
@@ -82,6 +81,7 @@ import {
 import { AgreementDraftModal } from "./AgreementDraftModal";
 import { SiteDetailView } from "./SiteDetailView";
 import { PortalModal } from "./PortalModal";
+import PdfPreviewModal from "./PdfPreviewModal";
 
 export type AdminSubView =
   | "overview"
@@ -2485,8 +2485,16 @@ export function AdminDashboard({
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         {c.agreementStatus !== "NONE" && (
                           <>
+                            <button
+                              type="button"
+                              onClick={() => setPdfPreviewUrl(`/api/cases/${c.id}/agreement/pdf`)}
+                              className="rounded-xl bg-[#FFF3ED] hover:bg-[#FF5800] border border-[#FFAC80] text-[#C2410C] hover:text-white px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              Preview PDF
+                            </button>
                             <a
-                              href={`/api/cases/${c.id}/agreement/pdf`}
+                              href={`/api/cases/${c.id}/agreement/pdf?download=1`}
                               target="_blank"
                               rel="noreferrer"
                               className="rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] border border-[#D1D5DB] text-[#18181B] px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
@@ -3475,46 +3483,11 @@ export function AdminDashboard({
       )}
 
       {/* ADMIN PDF PREVIEW MODAL */}
-      {pdfPreviewUrl && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-5xl w-full h-[86vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="bg-[#121214] text-white px-5 py-3 flex items-center justify-between">
-              <span className="text-xs font-bold">Executive Management PDF Preview</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const f = document.getElementById("admin-pdf-frame") as HTMLIFrameElement | null;
-                    f?.contentWindow?.print();
-                  }}
-                  className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1"
-                >
-                  <Printer className="w-3 h-3" /> Print
-                </button>
-                <a
-                  href={`${pdfPreviewUrl}${pdfPreviewUrl.includes("?") ? "&" : "?"}download=1`}
-                  className="rounded-lg bg-[#FF5800] hover:bg-[#E04E00] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1"
-                >
-                  <Download className="w-3 h-3" /> Download
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setPdfPreviewUrl(null)}
-                  className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-bold"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-            <iframe
-              id="admin-pdf-frame"
-              src={pdfPreviewUrl}
-              className="flex-1 w-full bg-[#F4F5F7]"
-              title="Executive PDF Preview"
-            />
-          </div>
-        </div>
-      )}
+      <PdfPreviewModal
+        url={pdfPreviewUrl}
+        title="PDF Document Preview"
+        onClose={() => setPdfPreviewUrl(null)}
+      />
 
       {/* ==================== 6. TEAM & LOGINS ==================== */}
       {subView === "users" && (
@@ -4475,8 +4448,16 @@ export function AdminDashboard({
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPdfPreviewUrl(`/api/contracts/${selectedCase.id}/pdf`)}
+                    className="rounded-xl bg-[#FFF3ED] border border-[#FFAC80] hover:bg-[#FF5800] hover:text-white text-[#C2410C] px-3.5 py-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    Preview Summary
+                  </button>
                   <a
-                    href={`/api/contracts/${selectedCase.id}/pdf`}
+                    href={`/api/contracts/${selectedCase.id}/pdf?download=1`}
                     target="_blank"
                     rel="noreferrer"
                     className="rounded-xl bg-[#18181B] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center justify-center gap-2"
@@ -4499,15 +4480,25 @@ export function AdminDashboard({
                     </button>
                   )}
                   {selectedCase.billId && (
-                    <a
-                      href={`/api/bills/${selectedCase.billId}/pdf`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="rounded-xl bg-[#F15A24] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center justify-center gap-2"
-                    >
-                      <IndianRupee className="w-3.5 h-3.5" />
-                      Invoice PDF
-                    </a>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setPdfPreviewUrl(`/api/bills/${selectedCase.billId}/pdf`)}
+                        className="rounded-xl bg-[#FFF3ED] border border-[#FFAC80] hover:bg-[#FF5800] hover:text-white text-[#C2410C] px-3.5 py-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Preview Invoice
+                      </button>
+                      <a
+                        href={`/api/bills/${selectedCase.billId}/pdf?download=1`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-xl bg-[#F15A24] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center justify-center gap-2"
+                      >
+                        <IndianRupee className="w-3.5 h-3.5" />
+                        Invoice PDF
+                      </a>
+                    </>
                   )}
                   <button
                     type="button"

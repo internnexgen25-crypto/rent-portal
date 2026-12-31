@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Eye,
   FileCheck2,
   FileText,
   IndianRupee,
@@ -32,6 +33,7 @@ import {
   formatLegalOrdinalDate,
   parseEscalationPercent,
 } from "@/lib/leaseClassifier";
+import PdfPreviewModal from "./PdfPreviewModal";
 
 interface AgreementDraftModalProps {
   siteCase: NegotiationCase;
@@ -211,6 +213,8 @@ export function AgreementDraftModal({
   ) => {
     setMeta((prev) => ({ ...prev, [key]: value }));
   };
+
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
 
   const landlordsList: CoLandlordEntry[] = useMemo(() => {
     if (meta.landlords && meta.landlords.length > 0) {
@@ -2324,8 +2328,16 @@ export function AgreementDraftModal({
           <div className="flex flex-wrap items-center gap-2">
             {(siteCase.agreementStatus !== "NONE" || role === "ADMIN") && (
               <>
+                <button
+                  type="button"
+                  onClick={() => setPdfPreviewUrl(`/api/cases/${siteCase.id}/agreement/pdf`)}
+                  className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-4 py-2.5 text-xs font-semibold inline-flex items-center gap-2"
+                >
+                  <Eye className="w-4 h-4" />
+                  Preview PDF
+                </button>
                 <a
-                  href={`/api/cases/${siteCase.id}/agreement/pdf`}
+                  href={`/api/cases/${siteCase.id}/agreement/pdf?download=1`}
                   target="_blank"
                   rel="noreferrer"
                   className="rounded-xl bg-slate-900 hover:bg-black text-white px-4 py-2.5 text-xs font-semibold inline-flex items-center gap-2"
@@ -2476,6 +2488,12 @@ export function AgreementDraftModal({
           </div>
         </div>
       </div>
+
+      <PdfPreviewModal
+        url={pdfPreviewUrl}
+        title={`${siteCase.propertyCode} — Legal Agreement PDF Preview`}
+        onClose={() => setPdfPreviewUrl(null)}
+      />
     </div>
   );
 }

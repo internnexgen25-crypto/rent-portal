@@ -20,6 +20,7 @@ import {
   FileSpreadsheet,
   Upload,
   Download,
+  Eye,
   ArrowRight,
   AlertCircle,
   Search,
@@ -40,6 +41,7 @@ import {
   StatusBadge,
   VendorAccessBadge,
 } from "./StatusBadge";
+import PdfPreviewModal from "./PdfPreviewModal";
 import {
   MiniRingKpiCard,
   MonthlySitesCompletionChart,
@@ -105,6 +107,7 @@ export function FieldNegotiatorView({
 }: FieldNegotiatorViewProps) {
   const [selectedId, setSelectedId] = useState<string>(cases[0]?.id || "");
   const [agreementCase, setAgreementCase] = useState<NegotiationCase | null>(null);
+  const [pdfPreview, setPdfPreview] = useState<{ url: string; title: string } | null>(null);
   const [storeFilter, setStoreFilter] = useState<
     "ALL" | "ACTIVE" | "IN_DISCUSSION" | "APPROVED"
   >("ALL");
@@ -1339,8 +1342,21 @@ export function FieldNegotiatorView({
                       </div>
                     )}
                     <div className="pt-1.5 flex justify-end gap-3 border-t border-white/10">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPdfPreview({
+                            url: `/api/contracts/${activeCase.id}/pdf`,
+                            title: `${activeCase.propertyCode} — Site Summary PDF`,
+                          })
+                        }
+                        className="text-[11px] font-bold text-white hover:text-[#FFD8C7] inline-flex items-center gap-1"
+                      >
+                        <Eye className="w-3 h-3" />
+                        Preview
+                      </button>
                       <a
-                        href={`/api/contracts/${activeCase.id}/pdf`}
+                        href={`/api/contracts/${activeCase.id}/pdf?download=1`}
                         target="_blank"
                         rel="noreferrer"
                         className="text-[11px] font-bold text-[#FFD8C7] hover:text-white inline-flex items-center gap-1"
@@ -1407,8 +1423,21 @@ export function FieldNegotiatorView({
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
                           {activeCase.agreementStatus !== "NONE" && (
                             <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPdfPreview({
+                                    url: `/api/cases/${activeCase.id}/agreement/pdf`,
+                                    title: `${activeCase.propertyCode} — Legal Agreement PDF`,
+                                  })
+                                }
+                                className="rounded-xl bg-white text-[#121214] hover:bg-[#FFF3ED] px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#FF5800]" />
+                                Preview PDF
+                              </button>
                               <a
-                                href={`/api/cases/${activeCase.id}/agreement/pdf`}
+                                href={`/api/cases/${activeCase.id}/agreement/pdf?download=1`}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="rounded-xl bg-white/15 hover:bg-white/25 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
@@ -2133,6 +2162,12 @@ export function FieldNegotiatorView({
           }}
         />
       )}
+
+      <PdfPreviewModal
+        url={pdfPreview?.url ?? null}
+        title={pdfPreview?.title}
+        onClose={() => setPdfPreview(null)}
+      />
     </div>
   );
 }

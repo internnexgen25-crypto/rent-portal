@@ -10,6 +10,7 @@ import {
   X,
   Plus,
   Download,
+  Eye,
   CreditCard,
   Layers,
   BadgePercent,
@@ -31,6 +32,7 @@ import {
   VerticalRentColumnChart,
 } from "./PortalCharts";
 import { BillingStatusBadge, CaseTrackBadge, getCaseTrackTheme } from "./StatusBadge";
+import PdfPreviewModal from "./PdfPreviewModal";
 
 interface AccountsBillsViewProps {
   bills: AutoBill[];
@@ -56,6 +58,7 @@ export function AccountsBillsView({
   const [consolidateIds, setConsolidateIds] = useState<string[]>([]);
   const [consolidateOpen, setConsolidateOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [previewBillPdf, setPreviewBillPdf] = useState<{ url: string; title: string } | null>(null);
 
   // Payment & Adjustment Modals
   const [paymentBill, setPaymentBill] = useState<AutoBill | null>(null);
@@ -953,8 +956,21 @@ export function AccountsBillsView({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewBillPdf({
+                            url: `/api/bills/${b.id}/pdf`,
+                            title: `${b.billNumber} — ${isVendor ? "Vendor Payout Statement" : "Tax Invoice Preview"}`,
+                          })
+                        }
+                        className="rounded-xl px-3 py-2 text-xs font-bold bg-[#FFF3ED] border border-[#FFAC80] hover:bg-[#FF5800] hover:text-white text-[#C2410C] inline-flex items-center gap-1.5 transition"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Preview PDF
+                      </button>
                       <a
-                        href={`/api/bills/${b.id}/pdf`}
+                        href={`/api/bills/${b.id}/pdf?download=1`}
                         target="_blank"
                         rel="noreferrer"
                         className="rounded-xl px-3 py-2 text-xs font-bold bg-[#F3F4F6] border border-[#E5E7EB] hover:border-[#18181B] text-[#18181B] inline-flex items-center gap-1.5"
@@ -1433,6 +1449,12 @@ export function AccountsBillsView({
           </div>
         </div>
       )}
+
+      <PdfPreviewModal
+        url={previewBillPdf?.url ?? null}
+        title={previewBillPdf?.title}
+        onClose={() => setPreviewBillPdf(null)}
+      />
     </div>
   );
 }

@@ -22,7 +22,6 @@ import {
   AlertCircle,
   Bell,
   Eye,
-  Printer,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -40,6 +39,7 @@ import {
   ParsedExcelSiteRow,
   parseSiteExcelBuffer,
 } from "@/lib/siteExcel";
+import PdfPreviewModal from "./PdfPreviewModal";
 import {
   AgreementStatusBadge,
   CaseTrackBadge,
@@ -779,17 +779,27 @@ export function ClientPortalView({
                   ₹{sixMonthBillingSaving.toLocaleString("en-IN")} + ₹1,800
                 </strong>
               </div>
-              <div className="flex items-center sm:justify-end">
+              <div className="flex items-center sm:justify-end gap-1.5">
                 {c.billId && (
-                  <a
-                    href={`/api/bills/${c.billId}/pdf`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-lg bg-[#121214] hover:bg-[#FF5800] text-white px-3 py-1.5 text-[11px] font-bold inline-flex items-center gap-1.5 transition"
-                  >
-                    <ReceiptIndianRupee className="w-3.5 h-3.5" />
-                    Tax Invoice PDF
-                  </a>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setPdfPreviewUrl(`/api/bills/${c.billId}/pdf`)}
+                      className="rounded-lg bg-white border border-[#E5E7EB] hover:border-[#FF5800] text-[#121214] px-2.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1 transition"
+                    >
+                      <Eye className="w-3 h-3 text-[#FF5800]" />
+                      Preview
+                    </button>
+                    <a
+                      href={`/api/bills/${c.billId}/pdf?download=1`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-lg bg-[#121214] hover:bg-[#FF5800] text-white px-3 py-1.5 text-[11px] font-bold inline-flex items-center gap-1.5 transition"
+                    >
+                      <ReceiptIndianRupee className="w-3.5 h-3.5" />
+                      Tax Invoice PDF
+                    </a>
+                  </>
                 )}
               </div>
             </div>
@@ -866,7 +876,7 @@ export function ClientPortalView({
                 {c.agreementEffectiveDate || "Immediate"}
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setAgreementCase(c)}
@@ -874,8 +884,16 @@ export function ClientPortalView({
               >
                 View Agreement
               </button>
+              <button
+                type="button"
+                onClick={() => setPdfPreviewUrl(`/api/cases/${c.id}/agreement/pdf`)}
+                className="rounded-lg bg-white text-[#121214] hover:bg-[#FFF3ED] px-3 py-1.5 text-[11px] font-bold inline-flex items-center gap-1"
+              >
+                <Eye className="w-3 h-3 text-[#FF5800]" />
+                Preview PDF
+              </button>
               <a
-                href={`/api/cases/${c.id}/agreement/pdf`}
+                href={`/api/cases/${c.id}/agreement/pdf?download=1`}
                 target="_blank"
                 rel="noreferrer"
                 className="rounded-lg bg-[#FF5800] hover:bg-[#E04E00] text-white px-3 py-1.5 text-[11px] font-bold inline-flex items-center gap-1"
@@ -924,15 +942,25 @@ export function ClientPortalView({
                 : `Quick Timeline (${c.auditTrail.length})`}
             </button>
           </div>
-          <a
-            href={`/api/contracts/${c.id}/pdf`}
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs font-bold text-[#121214] hover:text-[#FF5800] inline-flex items-center gap-1"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            Summary PDF
-          </a>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setPdfPreviewUrl(`/api/contracts/${c.id}/pdf`)}
+              className="text-xs font-bold text-[#FF5800] hover:underline inline-flex items-center gap-1"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Preview Summary
+            </button>
+            <a
+              href={`/api/contracts/${c.id}/pdf?download=1`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs font-bold text-[#121214] hover:text-[#FF5800] inline-flex items-center gap-1"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Summary PDF
+            </a>
+          </div>
         </div>
 
         {isExpanded && (
@@ -1592,15 +1620,27 @@ export function ClientPortalView({
                                   ₹{(saving * 6).toLocaleString("en-IN")} + ₹1,800
                                 </div>
                                 {c.billId && (
-                                  <a
-                                    href={`/api/bills/${c.billId}/pdf`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="text-[10px] font-bold text-[#FF5800] hover:underline"
-                                  >
-                                    Tax Invoice PDF →
-                                  </a>
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setPdfPreviewUrl(`/api/bills/${c.billId}/pdf`);
+                                      }}
+                                      className="text-[10px] font-bold text-[#121214] hover:text-[#FF5800] underline"
+                                    >
+                                      Preview
+                                    </button>
+                                    <a
+                                      href={`/api/bills/${c.billId}/pdf?download=1`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="text-[10px] font-bold text-[#FF5800] hover:underline"
+                                    >
+                                      Tax Invoice PDF →
+                                    </a>
+                                  </div>
                                 )}
                               </div>
                             ) : (
@@ -2004,8 +2044,16 @@ export function ClientPortalView({
                                 >
                                   View Agreement
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPdfPreviewUrl(`/api/cases/${c.id}/agreement/pdf`)}
+                                  className="rounded-xl bg-[#FFF3ED] border border-[#FFAC80] hover:bg-[#FF5800] hover:text-white text-[#C2410C] px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  Preview PDF
+                                </button>
                                 <a
-                                  href={`/api/cases/${c.id}/agreement/pdf`}
+                                  href={`/api/cases/${c.id}/agreement/pdf?download=1`}
                                   target="_blank"
                                   rel="noreferrer"
                                   className="rounded-xl bg-[#FF5800] hover:bg-[#E04E00] text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
@@ -2710,46 +2758,11 @@ export function ClientPortalView({
         </form>
       )}
 
-      {pdfPreviewUrl && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-5xl w-full h-[86vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="bg-[#121214] text-white px-5 py-3 flex items-center justify-between">
-              <span className="text-xs font-bold">Executive Management PDF Preview</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const f = document.getElementById("client-pdf-frame") as HTMLIFrameElement | null;
-                    f?.contentWindow?.print();
-                  }}
-                  className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1"
-                >
-                  <Printer className="w-3 h-3" /> Print
-                </button>
-                <a
-                  href={`${pdfPreviewUrl}${pdfPreviewUrl.includes("?") ? "&" : "?"}download=1`}
-                  className="rounded-lg bg-[#FF5800] hover:bg-[#E04E00] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1"
-                >
-                  <Download className="w-3 h-3" /> Download
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setPdfPreviewUrl(null)}
-                  className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-bold"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-            <iframe
-              id="client-pdf-frame"
-              src={pdfPreviewUrl}
-              className="flex-1 w-full bg-[#F4F5F7]"
-              title="Executive Report Preview"
-            />
-          </div>
-        </div>
-      )}
+      <PdfPreviewModal
+        url={pdfPreviewUrl}
+        title="PDF Document Preview"
+        onClose={() => setPdfPreviewUrl(null)}
+      />
 
       {showRenewalPopup && nearExpiryConfirmNeeded.length > 0 && (
         <PortalModal>

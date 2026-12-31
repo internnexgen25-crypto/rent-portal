@@ -43,6 +43,8 @@ export async function GET(
     headers: {
       "Content-Type": doc.mimeType || "application/pdf",
       "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${doc.fileName.replace(/"/g, "")}"`,
+      "X-Frame-Options": "SAMEORIGIN",
+      "Content-Security-Policy": "frame-ancestors 'self'",
     },
   });
 }
