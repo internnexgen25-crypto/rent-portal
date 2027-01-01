@@ -224,6 +224,7 @@ export function AdminDashboard({
 
   // Admin Inspect Edit state
   const [editStage, setEditStage] = useState<NegotiationStage>("NOT_ASSIGNED");
+  const [editCurrentRent, setEditCurrentRent] = useState("");
   const [editAgreedRent, setEditAgreedRent] = useState("");
   const [editRevisedRentFrom, setEditRevisedRentFrom] = useState("");
   const [editDeclineReason, setEditDeclineReason] = useState("");
@@ -240,9 +241,12 @@ export function AdminDashboard({
     defaultServiceMonths: settings?.defaultServiceMonths ?? 6,
     defaultVendorFeeMonths: settings?.defaultVendorFeeMonths ?? 3,
     optionalRenewalOneMonthFee: settings?.optionalRenewalOneMonthFee ?? false,
-    companyName: settings?.companyName ?? "Rental Portal Commercial Lease Desk",
+    companyName: settings?.companyName ?? "S&S Enterprises",
     companyGstin: settings?.companyGstin ?? "",
     companyAddress: settings?.companyAddress ?? "",
+    bankDetails:
+      settings?.bankDetails ??
+      "A/C Name: S AND S ENTERPRISES | Bharat Co-operative Bank (Mumbai) Ltd - Nallasopara (West) | A/C: 006212100006264 | IFSC: BCBM0000063 | MICR: 400112044 | SWIFT: BCMLINBB",
     followUpReminderDays: settings?.followUpReminderDays ?? 180,
     slaDiscussionHours: settings?.slaDiscussionHours ?? 48,
     slaCloseDays: settings?.slaCloseDays ?? 8,
@@ -319,6 +323,7 @@ export function AdminDashboard({
   const openInspect = (c: NegotiationCase) => {
     setSelectedCase(c);
     setEditStage(c.stage);
+    setEditCurrentRent(String(c.currentRent));
     setEditAgreedRent(String(c.agreedRent ?? c.targetRent));
     setEditRevisedRentFrom(
       c.revisedRentEffectiveDate || c.agreementEffectiveDate || ""
@@ -924,12 +929,14 @@ export function AdminDashboard({
     if (!selectedCase) return;
     setSavingInspect(true);
     try {
+      const currentNum = Math.round(Number(editCurrentRent));
       const agreedNum = Number(editAgreedRent);
       const res = await fetch(`/api/cases/${selectedCase.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           stage: editStage,
+          currentRent: currentNum > 0 ? currentNum : undefined,
           agreedRent: agreedNum > 0 ? agreedNum : undefined,
           revisedRentEffectiveDate: editRevisedRentFrom.trim() || undefined,
           rejectionFeedbackPending: editFeedbackPending,
@@ -1142,12 +1149,16 @@ export function AdminDashboard({
     }
   };
 
+  const inspectCurrentRent =
+    selectedCase && Number(editCurrentRent) > 0
+      ? Number(editCurrentRent)
+      : selectedCase?.currentRent ?? 0;
   const inspectPreviewPct =
-    selectedCase && Number(editAgreedRent) > 0 && selectedCase.currentRent > 0
+    selectedCase && Number(editAgreedRent) > 0 && inspectCurrentRent > 0
       ? Number(
           (
-            ((selectedCase.currentRent - Number(editAgreedRent)) /
-              selectedCase.currentRent) *
+            ((inspectCurrentRent - Number(editAgreedRent)) /
+              inspectCurrentRent) *
             100
           ).toFixed(2)
         )
@@ -3378,6 +3389,16 @@ export function AdminDashboard({
                 className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB]"
               />
             </div>
+            <div className="sm:col-span-2">
+              <label className="block font-bold mb-1">
+                Company Bank Details (Printed on Invoices — NEFT / RTGS / Cheque)
+              </label>
+              <input
+                value={settingsForm.bankDetails || ""}
+                onChange={(e) => setSettingsForm({ ...settingsForm, bankDetails: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F5F7] border border-[#E5E7EB] font-mono text-xs"
+              />
+            </div>
             <div>
               <label className="block font-bold mb-1">Default Legal Charges (₹)</label>
               <input
@@ -4272,7 +4293,7 @@ export function AdminDashboard({
                     {fmtDate(selectedCase.vendorAssignedAt)}
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
                   <div>
                     <label className="block font-bold text-drox-graphite mb-1">
                       Stage
@@ -4290,6 +4311,18 @@ export function AdminDashboard({
                       <option value="REJECTED">Rejected</option>
                       <option value="APPROVED">Approved</option>
                     </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-drox-graphite mb-1">
+                      Existing Rent (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={editCurrentRent}
+                      onChange={(e) => setEditCurrentRent(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 font-bold tabular-nums"
+                    />
                   </div>
                   <div>
                     <label className="block font-bold text-drox-graphite mb-1">
@@ -4320,7 +4353,7 @@ export function AdminDashboard({
                     </label>
                     {(() => {
                       const nextRent = Number(editAgreedRent) || 0;
-                      const diff = selectedCase.currentRent - nextRent;
+                      const diff = inspectCurrentRent - nextRent;
                       const remM = selectedCase.savings?.remainingLeaseMonths ?? selectedCase.leaseTermMonths ?? 36;
                       if (nextRent <= 0) {
                         return (

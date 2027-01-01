@@ -16,6 +16,7 @@ import {
 import { classifySiteLease } from "@/lib/leaseClassifier";
 
 const PatchCaseSchema = z.object({
+  currentRent: z.number().int().positive().optional(),
   proposedRent: z.number().int().positive().optional(),
   agreedRent: z.number().int().positive().optional(),
   targetRent: z.number().int().positive().optional(),
@@ -273,13 +274,42 @@ export async function PATCH(
       });
     }
 
+    let effectiveCurrentRent = target.currentRent;
+    if (
+      typeof body.currentRent === "number" &&
+      body.currentRent !== target.currentRent
+    ) {
+      if (user.role !== "ADMIN") {
+        return NextResponse.json(
+          { error: "Only Admin can edit Existing Rent." },
+          { status: 403 }
+        );
+      }
+      effectiveCurrentRent = body.currentRent;
+      updateData.currentRent = body.currentRent;
+      auditItems.push({
+        actor: user.name,
+        actorRole: user.role,
+        action: "EXISTING_RENT_UPDATED",
+        detail: `Existing monthly rent updated from ₹${target.currentRent.toLocaleString(
+          "en-IN"
+        )} to ₹${body.currentRent.toLocaleString("en-IN")}/mo.`,
+      });
+      if (typeof body.agreedRent !== "number" && target.agreedRent) {
+        updateData.approvedPercent = computeApprovedMetrics(
+          effectiveCurrentRent,
+          target.agreedRent
+        ).approvedPercent;
+      }
+    }
+
     if (typeof body.agreedRent === "number") {
-      if (target.caseTrack !== "LEASE_RENEWAL" && body.agreedRent > target.currentRent) {
+      if (target.caseTrack !== "LEASE_RENEWAL" && body.agreedRent > effectiveCurrentRent) {
         return NextResponse.json(
           {
             error: `Revised rent (₹${body.agreedRent.toLocaleString(
               "en-IN"
-            )}) cannot exceed existing rent (₹${target.currentRent.toLocaleString(
+            )}) cannot exceed existing rent (₹${effectiveCurrentRent.toLocaleString(
               "en-IN"
             )}) on a Rent Reduction site.`,
           },
@@ -287,7 +317,7 @@ export async function PATCH(
         );
       }
       updateData.agreedRent = body.agreedRent;
-      const metrics = computeApprovedMetrics(target.currentRent, body.agreedRent);
+      const metrics = computeApprovedMetrics(effectiveCurrentRent, body.agreedRent);
       const computedPercent =
         typeof body.approvedPercent === "number"
           ? body.approvedPercent
@@ -298,7 +328,7 @@ export async function PATCH(
         actorRole: user.role,
         action: "RENT_UPDATED",
         detail:
-          body.agreedRent > target.currentRent
+          body.agreedRent > effectiveCurrentRent
             ? `Renewed rent updated to ₹${body.agreedRent.toLocaleString("en-IN")}/mo (+${Math.abs(
                 computedPercent
               )}% renewal adjustment).`

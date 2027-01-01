@@ -1171,6 +1171,15 @@ export function AccountsBillsView({
                       {settings?.companyAddress ||
                         "1st Floor, C-102, Shreeji Arcade, Samel Pada, Near Raj Resort, Nallasopara West, Vasai Virar, Palghar, Maharashtra, 401203"}
                     </div>
+                    {role !== "VENDOR" && (
+                      <div className="text-[10.5px] font-semibold text-[#3F3F46] bg-[#F8F9FA] border border-[#E5E7EB] rounded-lg px-2.5 py-1 inline-block">
+                        Bank:{" "}
+                        <span className="font-mono text-[#18181B]">
+                          {settings?.bankDetails ||
+                            "A/C Name: S AND S ENTERPRISES | Bharat Co-operative Bank (Mumbai) Ltd - Nallasopara (West) | A/C: 006212100006264 | IFSC: BCBM0000063 | MICR: 400112044 | SWIFT: BCMLINBB"}
+                        </span>
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#52525B]">
                       {role !== "CLIENT" && <span>Vendor: {b.negotiatorName}</span>}
@@ -1810,6 +1819,13 @@ export function AccountsBillsView({
                         {inv.notes}
                       </div>
                     )}
+                    <div className="text-[10.5px] font-semibold text-[#3F3F46] bg-[#F8F9FA] rounded-xl px-3 py-2 border border-[#E5E7EB]">
+                      <strong className="text-[#18181B]">Bank Details:</strong>{" "}
+                      <span className="font-mono">
+                        {settings?.bankDetails ||
+                          "A/C Name: S AND S ENTERPRISES | Bharat Co-operative Bank (Mumbai) Ltd - Nallasopara (West) | A/C: 006212100006264 | IFSC: BCBM0000063 | MICR: 400112044 | SWIFT: BCMLINBB"}
+                      </span>
+                    </div>
                   </div>
                 );
               })}

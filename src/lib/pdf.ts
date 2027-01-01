@@ -679,6 +679,15 @@ export async function generateBillPdf(
     tyLeft -= 11;
     page.drawText(sanitizePdfText(bill.invoiceNotes).slice(0, 52), { x: margin + 10, y: tyLeft, size: 7.6, font: fontRegular, color: GRAPHITE });
   }
+  if (!isVendorView && issuer?.bankDetails) {
+    tyLeft -= 12;
+    page.drawText("Bank Details (NEFT / RTGS / Cheque):", { x: margin + 10, y: tyLeft, size: 7.8, font: fontBold, color: GRAPHITE });
+    tyLeft -= 10;
+    for (const bLine of wrapTextLines(issuer.bankDetails, 52).slice(0, 4)) {
+      page.drawText(bLine, { x: margin + 10, y: tyLeft, size: 7.4, font: fontRegular, color: INK });
+      tyLeft -= 9.5;
+    }
+  }
 
   let tyRight = totTop - 16;
   const drawTotalRow = (lbl: string, val: string, emphasize = false) => {
@@ -953,12 +962,12 @@ export async function generateLegalInvoicePdf(
     }
   }
   if (issuer?.bankDetails) {
-    tyLeft -= 4;
-    page.drawText("Bank Details:", { x: margin + 10, y: tyLeft, size: 7.8, font: fontBold, color: GRAPHITE });
+    tyLeft -= 5;
+    page.drawText("Bank Details (NEFT / RTGS / Cheque):", { x: margin + 10, y: tyLeft, size: 7.8, font: fontBold, color: GRAPHITE });
     tyLeft -= 10;
-    for (const bLine of wrapTextLines(issuer.bankDetails, 48).slice(0, 2)) {
-      page.drawText(bLine, { x: margin + 10, y: tyLeft, size: 7.5, font: fontRegular, color: GRAPHITE });
-      tyLeft -= 10;
+    for (const bLine of wrapTextLines(issuer.bankDetails, 50).slice(0, 4)) {
+      page.drawText(bLine, { x: margin + 10, y: tyLeft, size: 7.4, font: fontRegular, color: INK });
+      tyLeft -= 9.5;
     }
   }
 
