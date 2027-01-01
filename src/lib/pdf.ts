@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { AutoBill, NegotiationCase, UserRole } from "@/types/portal";
+import { AutoBill, LegalInvoiceItem, NegotiationCase, UserRole } from "@/types/portal";
 import { DOCUMENT_STATUS_LABELS } from "@/lib/constants";
 import { generateExactLeaveAndLicensePdf } from "@/lib/legalAgreementPdf";
 
@@ -708,6 +708,278 @@ export async function generateBillPdf(
     { x: margin + 10, y: totBottom - 28, size: 7.5, font: fontRegular, color: GRAPHITE }
   );
   page.drawText(sanitizePdfText(`2. Revised rent applicability verified effective from: ${revFrom}.`), { x: margin + 10, y: totBottom - 39, size: 7.5, font: fontRegular, color: GRAPHITE });
+
+  page.drawRectangle({ x: width - margin - 145, y: 66, width: 132, height: 46, borderColor: BORDER, borderWidth: 0.8 });
+  page.drawText(sanitizePdfText(`For ${issuer?.companyName || "S&S Enterprises"}`).slice(0, 22), {
+    x: width - margin - 136,
+    y: 98,
+    size: 7.6,
+    font: fontBold,
+    color: GRAPHITE,
+  });
+  page.drawText("Authorized Signature", { x: width - margin - 126, y: 74, size: 8, font: fontBold, color: INK });
+  page.drawText(
+    sanitizePdfText(`Generated electronically by ${issuer?.companyName || "S&S Enterprises"} (GSTIN: ${compGstin}).`),
+    { x: margin, y: 28, size: 7.5, font: fontRegular, color: GRAPHITE }
+  );
+
+  return doc.save();
+}
+
+export async function generateLegalInvoicePdf(
+  inv: LegalInvoiceItem,
+  c?: NegotiationCase,
+  issuer?: BillIssuerDetails
+): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595.28, 841.89]);
+  const { width, height } = page.getSize();
+
+  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+
+  const margin = 36;
+  const boxW = width - margin * 2;
+
+  page.drawRectangle({
+    x: margin,
+    y: 44,
+    width: boxW,
+    height: height - 80,
+    borderColor: INK,
+    borderWidth: 1,
+  });
+
+  const compName = (issuer?.companyName || "S&S Enterprises").toUpperCase();
+  const compGstin = issuer?.companyGstin || "27AFBFS3797J1ZE";
+  const compAddr =
+    issuer?.companyAddress ||
+    "1st Floor, C-102, Shreeji Arcade, Samel Pada, Near Raj Resort, Nallasopara West, Vasai Virar, Palghar, Maharashtra, 401203";
+
+  let y = height - 54;
+  page.drawText(sanitizePdfText(compName), {
+    x: margin + 12,
+    y,
+    size: 13.5,
+    font: fontBold,
+    color: INK,
+  });
+  page.drawText("LEGAL INVOICE", {
+    x: width - margin - 148,
+    y: y - 4,
+    size: 17,
+    font: fontBold,
+    color: ORANGE,
+  });
+  y -= 13;
+  page.drawText(
+    sanitizePdfText(`Partnership | Rental Portal Owner & Lease Desk | GSTIN: ${compGstin}`),
+    { x: margin + 12, y, size: 8, font: fontBold, color: GRAPHITE }
+  );
+  for (const addrLine of wrapTextLines(compAddr, 74).slice(0, 2)) {
+    y -= 10.5;
+    page.drawText(addrLine, { x: margin + 12, y, size: 7.7, font: fontRegular, color: GRAPHITE });
+  }
+
+  y -= 12;
+  page.drawLine({ start: { x: margin, y }, end: { x: width - margin, y }, thickness: 0.9, color: INK });
+
+  const metaTop = y;
+  const midX = margin + boxW * 0.52;
+  const drawMeta = (x: number, yy: number, lbl: string, val: string) => {
+    page.drawText(sanitizePdfText(lbl), { x, y: yy, size: 8, font: fontRegular, color: GRAPHITE });
+    page.drawText(sanitizePdfText(val).slice(0, 34), { x: x + 98, y: yy, size: 8.2, font: fontBold, color: INK });
+  };
+
+  let my = metaTop - 14;
+  drawMeta(margin + 10, my, "Invoice No.", `: ${inv.invoiceNumber}`);
+  drawMeta(midX + 10, my, "Place Of Supply", `: ${c?.state || "India"}`);
+  my -= 14;
+  drawMeta(margin + 10, my, "Invoice Date", `: ${fmtShortDate(inv.createdAt)}`);
+  drawMeta(midX + 10, my, "Due Date", `: ${inv.dueDate ? fmtShortDate(inv.dueDate) : "Due on Receipt"}`);
+  my -= 14;
+  drawMeta(margin + 10, my, "Site Code / Ref", `: ${inv.propertyCode}`);
+  drawMeta(midX + 10, my, "Status", `: ${inv.status.replace(/_/g, " ")}`);
+
+  const metaBottom = my - 8;
+  page.drawLine({ start: { x: midX, y: metaTop }, end: { x: midX, y: metaBottom }, thickness: 0.7, color: BORDER });
+  page.drawLine({ start: { x: margin, y: metaBottom }, end: { x: width - margin, y: metaBottom }, thickness: 0.9, color: INK });
+
+  const btTop = metaBottom;
+  page.drawRectangle({ x: margin, y: btTop - 16, width: boxW, height: 16, color: CLOUD });
+  page.drawText("Bill To (Client)", { x: margin + 10, y: btTop - 11.5, size: 8.5, font: fontBold, color: INK });
+  page.drawText("Premises / Store Reference", { x: midX + 10, y: btTop - 11.5, size: 8.5, font: fontBold, color: INK });
+
+  const billClientTitle = c?.clientAccount?.name || inv.clientName;
+  const caseAddrParts = [c?.propertyAddress, c?.city, c?.state, c?.pincode]
+    .map((v) => (v || "").trim())
+    .filter(Boolean)
+    .join(", ");
+  const billAddrLines = wrapTextLines(
+    c?.clientAccount?.registeredAddress || caseAddrParts || "Registered Client Account",
+    42
+  ).slice(0, 3);
+  const shipAddrLines = wrapTextLines(
+    caseAddrParts ? `${inv.clientName} | ${caseAddrParts}` : `${inv.clientName} | Site Ref: ${inv.propertyCode}`,
+    42
+  ).slice(0, 3);
+
+  let by = btTop - 28;
+  page.drawText(sanitizePdfText(billClientTitle).slice(0, 44), { x: margin + 10, y: by, size: 8.5, font: fontBold, color: INK });
+  page.drawText(sanitizePdfText(`${inv.propertyCode} - ${inv.clientName}`).slice(0, 44), { x: midX + 10, y: by, size: 8.5, font: fontBold, color: INK });
+
+  for (let i = 0; i < 3; i++) {
+    by -= 11;
+    if (billAddrLines[i]) page.drawText(billAddrLines[i], { x: margin + 10, y: by, size: 7.8, font: fontRegular, color: GRAPHITE });
+    if (shipAddrLines[i]) page.drawText(shipAddrLines[i], { x: midX + 10, y: by, size: 7.8, font: fontRegular, color: GRAPHITE });
+  }
+  by -= 12;
+  if (c?.clientAccount?.gstin) {
+    page.drawText(sanitizePdfText(`GSTIN: ${c.clientAccount.gstin}`), { x: margin + 10, y: by, size: 8, font: fontBold, color: INK });
+  }
+
+  const btBottom = by - 8;
+  page.drawLine({ start: { x: midX, y: btTop }, end: { x: midX, y: btBottom }, thickness: 0.7, color: BORDER });
+  page.drawLine({ start: { x: margin, y: btBottom }, end: { x: width - margin, y: btBottom }, thickness: 0.9, color: INK });
+
+  let sy = btBottom - 13;
+  page.drawText("Subject:", { x: margin + 10, y: sy, size: 8, font: fontBold, color: GRAPHITE });
+  sy -= 12;
+  page.drawText(
+    sanitizePdfText(`Legal, Stamp Duty & Registration Charges Invoice (${inv.propertyCode})`).slice(0, 92),
+    { x: margin + 10, y: sy, size: 8.4, font: fontBold, color: INK }
+  );
+  const subjBottom = sy - 8;
+  page.drawLine({ start: { x: margin, y: subjBottom }, end: { x: width - margin, y: subjBottom }, thickness: 0.9, color: INK });
+
+  // Table header
+  const thY = subjBottom;
+  page.drawRectangle({ x: margin, y: thY - 24, width: boxW, height: 24, color: INVOICE_BLUE });
+  page.drawText("Particulars / Fee Head", { x: margin + 12, y: thY - 15.5, size: 8.8, font: fontBold, color: rgb(1, 1, 1) });
+  page.drawText("Category", { x: margin + 300, y: thY - 15.5, size: 8.8, font: fontBold, color: rgb(1, 1, 1) });
+  page.drawText("Amount", { x: width - margin - 92, y: thY - 15.5, size: 8.8, font: fontBold, color: rgb(1, 1, 1) });
+
+  let ry = thY - 24;
+  const drawGroupHeader = (heading: string) => {
+    const gh = 22;
+    page.drawRectangle({ x: margin, y: ry - gh, width: boxW, height: gh, color: CLOUD });
+    const clean = sanitizePdfText(heading);
+    const hw = fontBold.widthOfTextAtSize(clean, 9);
+    page.drawText(clean, { x: margin + 12, y: ry - 15, size: 9, font: fontBold, color: INK });
+    page.drawLine({
+      start: { x: margin + 12, y: ry - 17 },
+      end: { x: margin + 12 + hw, y: ry - 17 },
+      thickness: 0.7,
+      color: INK,
+    });
+    ry -= gh;
+  };
+
+  const drawFeeRow = (label: string, cat: string, amount: number, idx: number, bold = false) => {
+    const rh = 22;
+    page.drawRectangle({
+      x: margin,
+      y: ry - rh,
+      width: boxW,
+      height: rh,
+      color: bold ? ZEBRA_GREY : idx % 2 === 0 ? rgb(1, 1, 1) : ZEBRA_LIGHT,
+    });
+    page.drawText(sanitizePdfText(label), {
+      x: margin + 16,
+      y: ry - 14.5,
+      size: 8.6,
+      font: bold ? fontBold : fontRegular,
+      color: INK,
+    });
+    page.drawText(sanitizePdfText(cat), {
+      x: margin + 300,
+      y: ry - 14.5,
+      size: 8.1,
+      font: bold ? fontBold : fontRegular,
+      color: GRAPHITE,
+    });
+    page.drawText(sanitizePdfText(`Rs. ${amount.toLocaleString("en-IN")}/-`), {
+      x: width - margin - 92,
+      y: ry - 14.5,
+      size: 8.6,
+      font: bold ? fontBold : fontRegular,
+      color: INK,
+    });
+    ry -= rh;
+  };
+
+  // Section 1: Receipted Fees (Govt Charges)
+  drawGroupHeader("Receipted Fees (Govt Charges)");
+  let rowIdx = 0;
+  drawFeeRow("Stamp Duty", "Govt / e-Stamp Receipted", inv.stampDutyFee, rowIdx++);
+  drawFeeRow("Registration fees", "Sub-Registrar Govt Fee", inv.registrationFee, rowIdx++);
+  drawFeeRow("Red cross fees", "Red Cross Govt Fee", inv.redCrossFee, rowIdx++);
+  if (inv.otherReceiptedFee > 0) {
+    drawFeeRow("Other Receipted Govt Charges", "Govt Challan / Receipts", inv.otherReceiptedFee, rowIdx++);
+  }
+  drawFeeRow("Subtotal — Receipted Fees (Govt Charges)", "Reimbursement Total", inv.receiptedTotal, rowIdx++, true);
+
+  // Section 2: Non-Receipted Fees
+  drawGroupHeader("Non-Receipted Fees");
+  drawFeeRow("Legal Fees", "Professional Legal Fee", inv.legalFee, rowIdx++);
+  if (inv.otherNonReceiptedFee > 0) {
+    drawFeeRow("Other Non-Receipted Charges", "Documentation / Misc.", inv.otherNonReceiptedFee, rowIdx++);
+  }
+  drawFeeRow("Subtotal — Non-Receipted Fees", "Professional Fee Total", inv.nonReceiptedTotal, rowIdx++, true);
+
+  if (inv.gstPercent > 0 && inv.gstAmount > 0) {
+    drawFeeRow(`GST @ ${inv.gstPercent}% (on Non-Receipted Fees)`, "Tax", inv.gstAmount, rowIdx++);
+  }
+
+  const totTop = ry;
+  page.drawLine({ start: { x: margin, y: totTop }, end: { x: width - margin, y: totTop }, thickness: 0.9, color: INK });
+
+  let tyLeft = totTop - 16;
+  page.drawText("Total In Words:", { x: margin + 10, y: tyLeft, size: 8, font: fontBold, color: GRAPHITE });
+  tyLeft -= 11;
+  for (const wLine of wrapTextLines(numberToIndianWords(inv.totalAmount), 44)) {
+    page.drawText(wLine, { x: margin + 10, y: tyLeft, size: 8.2, font: fontBold, color: INK });
+    tyLeft -= 11;
+  }
+  if (inv.notes) {
+    tyLeft -= 4;
+    page.drawText("Notes:", { x: margin + 10, y: tyLeft, size: 7.8, font: fontBold, color: GRAPHITE });
+    tyLeft -= 10;
+    for (const nLine of wrapTextLines(inv.notes, 46).slice(0, 3)) {
+      page.drawText(nLine, { x: margin + 10, y: tyLeft, size: 7.6, font: fontRegular, color: INK });
+      tyLeft -= 10;
+    }
+  }
+  if (issuer?.bankDetails) {
+    tyLeft -= 4;
+    page.drawText("Bank Details:", { x: margin + 10, y: tyLeft, size: 7.8, font: fontBold, color: GRAPHITE });
+    tyLeft -= 10;
+    for (const bLine of wrapTextLines(issuer.bankDetails, 48).slice(0, 2)) {
+      page.drawText(bLine, { x: margin + 10, y: tyLeft, size: 7.5, font: fontRegular, color: GRAPHITE });
+      tyLeft -= 10;
+    }
+  }
+
+  let tyRight = totTop - 16;
+  const drawRightTotal = (lbl: string, val: string, emphasize = false) => {
+    page.drawText(lbl, { x: midX + 10, y: tyRight, size: emphasize ? 9.5 : 8.2, font: emphasize ? fontBold : fontRegular, color: emphasize ? ORANGE : GRAPHITE });
+    page.drawText(val, { x: width - margin - 92, y: tyRight, size: emphasize ? 10 : 8.5, font: fontBold, color: emphasize ? ORANGE : INK });
+    tyRight -= emphasize ? 18 : 14;
+  };
+  drawRightTotal("Receipted Fees (Govt)", formatINR(inv.receiptedTotal));
+  drawRightTotal("Non-Receipted Fees", formatINR(inv.nonReceiptedTotal));
+  if (inv.gstAmount > 0) {
+    drawRightTotal(`GST (${inv.gstPercent}%)`, formatINR(inv.gstAmount));
+  }
+  page.drawLine({ start: { x: midX + 8, y: tyRight + 7 }, end: { x: width - margin - 8, y: tyRight + 7 }, thickness: 0.7, color: INK });
+  tyRight -= 8;
+  drawRightTotal("Total Payable", formatINR(inv.totalAmount), true);
+  const balance = Math.max(0, inv.totalAmount - inv.paidAmount);
+  drawRightTotal("Balance Due", inv.status === "PAID" || balance === 0 ? "Rs. 0 (PAID)" : formatINR(balance));
+
+  const totBottom = Math.min(tyLeft, tyRight) - 10;
+  page.drawLine({ start: { x: midX, y: totTop }, end: { x: midX, y: totBottom }, thickness: 0.7, color: BORDER });
+  page.drawLine({ start: { x: margin, y: totBottom }, end: { x: width - margin, y: totBottom }, thickness: 0.9, color: INK });
 
   page.drawRectangle({ x: width - margin - 145, y: 66, width: 132, height: 46, borderColor: BORDER, borderWidth: 0.8 });
   page.drawText(sanitizePdfText(`For ${issuer?.companyName || "S&S Enterprises"}`).slice(0, 22), {

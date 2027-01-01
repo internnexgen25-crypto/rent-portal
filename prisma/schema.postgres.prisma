@@ -139,6 +139,7 @@ model NegotiationCase {
   documents      SiteDocument[]
   agreementVersions AgreementVersion[]
   renewals       LeaseRenewalRecord[]
+  legalInvoices  LegalInvoice[]
 
   @@index([clientUserId])
   @@index([assignedVendorId, vendorAccessStatus])
@@ -405,4 +406,36 @@ model EncryptedChatMessage {
   @@index([channel, clientUserId, createdAt])
   @@index([channel, vendorUserId, createdAt])
   @@index([createdAt])
+}
+
+model LegalInvoice {
+  id                   String    @id @default(cuid())
+  invoiceNumber        String    @unique
+  caseId               String
+  propertyCode         String
+  clientName           String
+  clientUserId         String?
+  stampDutyFee         Int       @default(0)
+  registrationFee      Int       @default(0)
+  redCrossFee          Int       @default(0)
+  otherReceiptedFee    Int       @default(0)
+  legalFee             Int       @default(15000)
+  otherNonReceiptedFee Int       @default(0)
+  receiptedTotal       Int       @default(0)
+  nonReceiptedTotal    Int       @default(0)
+  gstPercent           Float     @default(0)
+  gstAmount            Int       @default(0)
+  totalAmount          Int       @default(0)
+  paidAmount           Int       @default(0)
+  dueDate              DateTime?
+  notes                String    @default("")
+  status               String    @default("GENERATED") // DRAFT | GENERATED | SENT | PAID | CANCELLED
+  createdBy            String
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  case NegotiationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId])
+  @@index([clientUserId, status])
 }

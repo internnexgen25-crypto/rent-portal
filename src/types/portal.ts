@@ -185,6 +185,33 @@ export interface AutoBill {
   adjustments?: BillingAdjustmentItem[];
 }
 
+export interface LegalInvoiceItem {
+  id: string;
+  invoiceNumber: string;
+  caseId: string;
+  propertyCode: string;
+  clientName: string;
+  clientUserId?: string;
+  stampDutyFee: number;
+  registrationFee: number;
+  redCrossFee: number;
+  otherReceiptedFee: number;
+  legalFee: number;
+  otherNonReceiptedFee: number;
+  receiptedTotal: number;
+  nonReceiptedTotal: number;
+  gstPercent: number;
+  gstAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  dueDate?: string;
+  notes: string;
+  status: "DRAFT" | "GENERATED" | "SENT" | "PAID" | "CANCELLED";
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AuditEntry {
   id: string;
   timestamp: string;
