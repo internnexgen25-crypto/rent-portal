@@ -11,6 +11,10 @@ import {
   mapBillRecord,
 } from "@/lib/store";
 import { notifyInvoiceEvent } from "@/lib/notifications";
+import {
+  formatNormalInvoicePrefix,
+  generateNextNormalInvoiceNumber,
+} from "@/lib/legalInvoices";
 
 const CreateInvoiceSchema = z.object({
   caseId: z.string().min(1).optional(),
@@ -147,8 +151,15 @@ export async function POST(req: NextRequest) {
     gstPercent: gstPct,
   });
 
-  const count = await prisma.autoBill.count();
-  const billNumber = `INV-2026-${String(count + 1).padStart(4, "0")}`;
+  const normalPrefix = formatNormalInvoicePrefix(new Date());
+  const existingBills = await prisma.autoBill.findMany({
+    where: { billNumber: { startsWith: normalPrefix } },
+    select: { billNumber: true },
+  });
+  const billNumber = generateNextNormalInvoiceNumber(
+    existingBills.map((r) => r.billNumber),
+    new Date()
+  );
   const dueDate = parsed.data.dueDate
     ? new Date(parsed.data.dueDate)
     : new Date(Date.now() + 15 * 24 * 3600 * 1000);

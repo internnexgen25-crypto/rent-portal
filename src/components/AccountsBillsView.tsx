@@ -1516,7 +1516,7 @@ export function AccountsBillsView({
                 type="text"
                 value={legalSearch}
                 onChange={(e) => setLegalSearch(e.target.value)}
-                placeholder="Search invoice no. (SS27PF001) / store / client..."
+                placeholder="Search invoice no. (SS27PI001) / store / client..."
                 className="w-full rounded-xl border border-gray-200 bg-drox-snow px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#FF5800]/30"
               />
             </div>
@@ -1536,7 +1536,7 @@ export function AccountsBillsView({
                 No Invoices Yet
               </h4>
               <p className="text-xs text-drox-graphite max-w-md mx-auto">
-                Create itemized invoices (e.g. <span className="font-mono font-bold">SS27PF001</span>) separating{" "}
+                Create itemized invoices (e.g. <span className="font-mono font-bold">SS27PI001</span>) separating{" "}
                 <span className="underline font-bold">
                   Receipted Fees (Govt Charges)
                 </span>{" "}
@@ -1866,7 +1866,7 @@ export function AccountsBillsView({
                         invoiceNumber: e.target.value.toUpperCase(),
                       }))
                     }
-                    placeholder="SS27PF001"
+                    placeholder="SS27PI001"
                     className="w-full px-3 py-2.5 rounded-xl bg-drox-snow border border-gray-200 font-mono font-extrabold uppercase tracking-wide"
                   />
                 </div>

@@ -1,23 +1,48 @@
+function generateNextSequentialNumber(
+  prefix: string,
+  existingNumbers: string[]
+): string {
+  const upperPrefix = prefix.toUpperCase();
+  let maxSeq = 0;
+  for (const raw of existingNumbers) {
+    if (!raw || !raw.toUpperCase().startsWith(upperPrefix)) continue;
+    const suffix = raw.slice(upperPrefix.length);
+    const num = Number.parseInt(suffix, 10);
+    if (Number.isFinite(num) && num > maxSeq) {
+      maxSeq = num;
+    }
+  }
+  return `${upperPrefix}${String(maxSeq + 1).padStart(3, "0")}`;
+}
+
+export function formatNormalInvoicePrefix(date = new Date()): string {
+  const yy = String(date.getFullYear()).slice(-2);
+  return `SS${yy}IN`;
+}
+
+export function generateNextNormalInvoiceNumber(
+  existingNumbers: string[],
+  date = new Date()
+): string {
+  return generateNextSequentialNumber(
+    formatNormalInvoicePrefix(date),
+    existingNumbers
+  );
+}
+
 export function formatLegalInvoicePrefix(date = new Date()): string {
   const yy = String(date.getFullYear()).slice(-2);
-  return `SS${yy}PF`;
+  return `SS${yy}PI`;
 }
 
 export function generateNextLegalInvoiceNumber(
   existingNumbers: string[],
   date = new Date()
 ): string {
-  const prefix = formatLegalInvoicePrefix(date);
-  let maxSeq = 0;
-  for (const raw of existingNumbers) {
-    if (!raw || !raw.toUpperCase().startsWith(prefix)) continue;
-    const suffix = raw.slice(prefix.length);
-    const num = Number.parseInt(suffix, 10);
-    if (Number.isFinite(num) && num > maxSeq) {
-      maxSeq = num;
-    }
-  }
-  return `${prefix}${String(maxSeq + 1).padStart(3, "0")}`;
+  return generateNextSequentialNumber(
+    formatLegalInvoicePrefix(date),
+    existingNumbers
+  );
 }
 
 export function computeLegalInvoiceTotals(input: {
