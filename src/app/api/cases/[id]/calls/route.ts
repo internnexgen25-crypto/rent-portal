@@ -99,27 +99,15 @@ export async function POST(
     caseUpdate.rejectionFeedbackPending = pendingFeedback;
     caseUpdate.landlordResponseAt = now;
 
-    const effProposed =
-      typeof body.proposedRent === "number"
-        ? body.proposedRent
-        : target.proposedRent;
-
     if (typeof body.proposedRent === "number") {
       caseUpdate.proposedRent = body.proposedRent;
-    } else if (
-      typeof body.agreedRent === "number" &&
-      submittedStage === "IN_DISCUSSION" &&
-      target.caseTrack !== "LEASE_RENEWAL"
-    ) {
+    } else if (typeof body.agreedRent === "number" && submittedStage === "IN_DISCUSSION") {
       caseUpdate.proposedRent = body.agreedRent;
     }
 
     if (typeof body.agreedRent === "number") {
       caseUpdate.agreedRent = body.agreedRent;
-      const metrics = computeApprovedMetrics(target.currentRent, body.agreedRent, {
-        proposedRent: effProposed,
-        caseTrack: target.caseTrack,
-      });
+      const metrics = computeApprovedMetrics(target.currentRent, body.agreedRent);
       caseUpdate.approvedPercent = metrics.approvedPercent;
     }
     if (body.description?.trim() || cleanNotes) {

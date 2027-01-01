@@ -62,7 +62,6 @@ import {
   buildVendorSummaries,
   evaluateCaseSla,
 } from "@/lib/sla";
-import { getEffectiveSavingsBaseline } from "@/lib/savingsEngine";
 import {
   AppSettingsData,
   NegotiationCase,
@@ -225,7 +224,6 @@ export function AdminDashboard({
 
   // Admin Inspect Edit state
   const [editStage, setEditStage] = useState<NegotiationStage>("NOT_ASSIGNED");
-  const [editProposedRent, setEditProposedRent] = useState("");
   const [editAgreedRent, setEditAgreedRent] = useState("");
   const [editRevisedRentFrom, setEditRevisedRentFrom] = useState("");
   const [editDeclineReason, setEditDeclineReason] = useState("");
@@ -321,7 +319,6 @@ export function AdminDashboard({
   const openInspect = (c: NegotiationCase) => {
     setSelectedCase(c);
     setEditStage(c.stage);
-    setEditProposedRent(c.proposedRent ? String(c.proposedRent) : "");
     setEditAgreedRent(String(c.agreedRent ?? c.targetRent));
     setEditRevisedRentFrom(
       c.revisedRentEffectiveDate || c.agreementEffectiveDate || ""
@@ -375,7 +372,7 @@ export function AdminDashboard({
       (acc, c) =>
         acc +
         (c.savings?.monthlySavings ??
-          Math.max(0, getEffectiveSavingsBaseline(c) - (c.agreedRent ?? c.currentRent))),
+          Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent))),
       0
     );
     const projectedPipelineMonthly = cases
@@ -386,12 +383,11 @@ export function AdminDashboard({
           c.stage === "IN_DISCUSSION"
       )
       .reduce((acc, c) => {
-        const baseline = getEffectiveSavingsBaseline(c);
         const refRent =
-          c.agreedRent && c.agreedRent < baseline ? c.agreedRent : c.targetRent;
+          c.agreedRent && c.agreedRent < c.currentRent ? c.agreedRent : c.targetRent;
         return (
           acc +
-          (c.savings?.projectedMonthlySavings ?? Math.max(0, baseline - refRent))
+          (c.savings?.projectedMonthlySavings ?? Math.max(0, c.currentRent - refRent))
         );
       }, 0);
     const annualSavings = monthlySavings * 12;
@@ -404,11 +400,10 @@ export function AdminDashboard({
         ? Number(
             (
               approvedCases.reduce((acc, c) => {
-                const base = getEffectiveSavingsBaseline(c);
                 const pctVal =
                   c.approvedPercent ??
-                  (base > 0 && c.agreedRent
-                    ? ((base - c.agreedRent) / base) * 100
+                  (c.currentRent > 0 && c.agreedRent
+                    ? ((c.currentRent - c.agreedRent) / c.currentRent) * 100
                     : 0);
                 return acc + pctVal;
               }, 0) / approved
@@ -429,14 +424,14 @@ export function AdminDashboard({
     const unbilledEstimatedRevenue = unbilledApprovedCases.reduce((s, c) => {
       const mSave =
         c.savings?.monthlySavings ??
-        Math.max(0, getEffectiveSavingsBaseline(c) - (c.agreedRent ?? c.currentRent));
+        Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent));
       return s + Math.round((mSave * 6 + 1800) * 1.18);
     }, 0);
     const actualRemainingLeaseSavings = approvedCases.reduce((acc, c) => {
       const remMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
       const monthly =
         c.savings?.monthlySavings ??
-        Math.max(0, getEffectiveSavingsBaseline(c) - (c.agreedRent ?? c.currentRent));
+        Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent));
       return acc + (c.savings?.remainingLeaseSavings ?? monthly * remMonths);
     }, 0);
     const projectedRemainingLeaseSavings = cases
@@ -448,10 +443,9 @@ export function AdminDashboard({
       )
       .reduce((acc, c) => {
         const remMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
-        const baseline = getEffectiveSavingsBaseline(c);
         const refRent =
-          c.agreedRent && c.agreedRent < baseline ? c.agreedRent : c.targetRent;
-        const monthly = Math.max(0, baseline - refRent);
+          c.agreedRent && c.agreedRent < c.currentRent ? c.agreedRent : c.targetRent;
+        const monthly = Math.max(0, c.currentRent - refRent);
         return acc + (c.savings?.projectedRemainingLeaseSavings ?? monthly * remMonths);
       }, 0);
     const nearExpiryRenewalsPending = cases
@@ -482,7 +476,7 @@ export function AdminDashboard({
           (s, c) =>
             s +
             (c.savings?.monthlySavings ??
-              Math.max(0, getEffectiveSavingsBaseline(c) - (c.agreedRent ?? c.currentRent))),
+              Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent))),
           0
         ),
     });
@@ -931,13 +925,11 @@ export function AdminDashboard({
     setSavingInspect(true);
     try {
       const agreedNum = Number(editAgreedRent);
-      const proposedNum = Number(editProposedRent);
       const res = await fetch(`/api/cases/${selectedCase.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           stage: editStage,
-          proposedRent: proposedNum > 0 ? proposedNum : undefined,
           agreedRent: agreedNum > 0 ? agreedNum : undefined,
           revisedRentEffectiveDate: editRevisedRentFrom.trim() || undefined,
           rejectionFeedbackPending: editFeedbackPending,
@@ -1150,22 +1142,12 @@ export function AdminDashboard({
     }
   };
 
-  const inspectBaselineRent = selectedCase
-    ? getEffectiveSavingsBaseline({
-        caseTrack: selectedCase.caseTrack,
-        currentRent: selectedCase.currentRent,
-        proposedRent:
-          Number(editProposedRent) > 0
-            ? Number(editProposedRent)
-            : selectedCase.proposedRent,
-      })
-    : 0;
   const inspectPreviewPct =
-    selectedCase && Number(editAgreedRent) > 0 && inspectBaselineRent > 0
+    selectedCase && Number(editAgreedRent) > 0 && selectedCase.currentRent > 0
       ? Number(
           (
-            ((inspectBaselineRent - Number(editAgreedRent)) /
-              inspectBaselineRent) *
+            ((selectedCase.currentRent - Number(editAgreedRent)) /
+              selectedCase.currentRent) *
             100
           ).toFixed(2)
         )
@@ -2152,25 +2134,10 @@ export function AdminDashboard({
                         <div className="text-[#18181B] font-semibold">
                           Existing: ₹{c.currentRent.toLocaleString("en-IN")}
                         </div>
-                        {c.caseTrack === "LEASE_RENEWAL" &&
-                          c.proposedRent &&
-                          c.proposedRent > c.currentRent && (
-                            <div className="text-[11px] font-bold text-indigo-700 mt-0.5">
-                              LL Proposed: ₹{c.proposedRent.toLocaleString("en-IN")}
-                            </div>
-                          )}
                         {c.agreedRent ? (
                           (() => {
-                            const effBaseline = getEffectiveSavingsBaseline(c);
-                            const hasProposedSaving =
-                              c.caseTrack === "LEASE_RENEWAL" &&
-                              c.proposedRent &&
-                              c.proposedRent > c.currentRent &&
-                              c.agreedRent < c.proposedRent;
-                            const isEscalatedRenewal =
-                              !hasProposedSaving && c.agreedRent > c.currentRent;
-                            const isFlatRenewal =
-                              !hasProposedSaving && c.agreedRent === c.currentRent;
+                            const isEscalatedRenewal = c.agreedRent > c.currentRent;
+                            const isFlatRenewal = c.agreedRent === c.currentRent;
                             const escalationPct =
                               c.currentRent > 0
                                 ? Number(
@@ -2181,10 +2148,10 @@ export function AdminDashboard({
                                   )
                                 : 0;
                             const savedPct =
-                              effBaseline > 0
+                              c.currentRent > 0
                                 ? Number(
                                     (
-                                      ((effBaseline - c.agreedRent) / effBaseline) *
+                                      ((c.currentRent - c.agreedRent) / c.currentRent) *
                                       100
                                     ).toFixed(1)
                                   )
@@ -2207,7 +2174,7 @@ export function AdminDashboard({
                                   ? "Approved"
                                   : c.stage === "REJECTED"
                                   ? "Final Offer"
-                                  : "Negotiating"}
+                                  : "Proposed"}
                                 : ₹{c.agreedRent.toLocaleString("en-IN")}
                                 <span
                                   className={`ml-1.5 rounded-full px-2 py-0.5 text-[10px] ${
@@ -2233,13 +2200,7 @@ export function AdminDashboard({
                           <div className="text-gray-400">Not finalized</div>
                         )}
                         <div className="text-[10px] font-bold text-[#121214] mt-0.5">
-                          {c.agreedRent &&
-                          c.agreedRent > c.currentRent &&
-                          !(
-                            c.caseTrack === "LEASE_RENEWAL" &&
-                            c.proposedRent &&
-                            c.proposedRent > c.agreedRent
-                          ) ? (
+                          {c.agreedRent && c.agreedRent > c.currentRent ? (
                             <span className="text-amber-700">
                               Renewal Term ({c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 60}m): +₹
                               {(c.agreedRent - c.currentRent).toLocaleString("en-IN")}/mo hike
@@ -2253,7 +2214,7 @@ export function AdminDashboard({
                                   : c.savings?.projectedRemainingLeaseSavings) ??
                                 Math.max(
                                   0,
-                                  getEffectiveSavingsBaseline(c) -
+                                  c.currentRent -
                                     (c.stage === "APPROVED" && c.agreedRent
                                       ? c.agreedRent
                                       : c.targetRent)
@@ -4311,7 +4272,7 @@ export function AdminDashboard({
                     {fmtDate(selectedCase.vendorAssignedAt)}
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                   <div>
                     <label className="block font-bold text-drox-graphite mb-1">
                       Stage
@@ -4331,24 +4292,8 @@ export function AdminDashboard({
                     </select>
                   </div>
                   <div>
-                    <label className="block font-bold text-indigo-800 mb-1">
-                      Landlord Proposed Rent (₹)
-                    </label>
-                    <input
-                      type="number"
-                      value={editProposedRent}
-                      onChange={(e) => setEditProposedRent(e.target.value)}
-                      placeholder={
-                        selectedCase.caseTrack === "LEASE_RENEWAL"
-                          ? "e.g. 90000 (Savings Base)"
-                          : "Optional ask"
-                      }
-                      className="w-full px-3 py-2 rounded-xl bg-white border border-indigo-200 font-bold tabular-nums"
-                    />
-                  </div>
-                  <div>
                     <label className="block font-bold text-drox-graphite mb-1">
-                      Negotiated / Revised Rent (₹)
+                      Revised / Approved Rent (₹)
                     </label>
                     <input
                       type="number"
@@ -4373,21 +4318,37 @@ export function AdminDashboard({
                     <label className="block font-bold text-drox-graphite mb-1">
                       Saved % &amp; Lease-Left ({selectedCase.savings?.remainingLeaseMonths ?? selectedCase.leaseTermMonths ?? 36}m) Impact
                     </label>
-                    <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 font-extrabold text-emerald-700 tabular-nums">
-                      {inspectPreviewPct}% (₹
-                      {Math.max(
-                        0,
-                        inspectBaselineRent - (Number(editAgreedRent) || 0)
-                      ).toLocaleString("en-IN")}
-                      /mo • Lease-Left: ₹
-                      {(
-                        Math.max(
-                          0,
-                          inspectBaselineRent - (Number(editAgreedRent) || 0)
-                        ) * (selectedCase.savings?.remainingLeaseMonths ?? selectedCase.leaseTermMonths ?? 36)
-                      ).toLocaleString("en-IN")}
-                      )
-                    </div>
+                    {(() => {
+                      const nextRent = Number(editAgreedRent) || 0;
+                      const diff = selectedCase.currentRent - nextRent;
+                      const remM = selectedCase.savings?.remainingLeaseMonths ?? selectedCase.leaseTermMonths ?? 36;
+                      if (nextRent <= 0) {
+                        return (
+                          <div className="px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 font-bold text-gray-500">
+                            Enter revised rent
+                          </div>
+                        );
+                      }
+                      if (diff > 0) {
+                        return (
+                          <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 font-extrabold text-emerald-700 tabular-nums">
+                            {inspectPreviewPct}% (₹{diff.toLocaleString("en-IN")}/mo • {remM}m: ₹{(diff * remM).toLocaleString("en-IN")})
+                          </div>
+                        );
+                      }
+                      if (diff === 0) {
+                        return (
+                          <div className="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 font-extrabold text-blue-700">
+                            0% Flat Renewal (Same Rent)
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 font-extrabold text-amber-800 tabular-nums">
+                          +{Math.abs(inspectPreviewPct)}% Escalation (+₹{Math.abs(diff).toLocaleString("en-IN")}/mo)
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
                 {(editStage === "REJECTED" || editFeedbackPending) && (

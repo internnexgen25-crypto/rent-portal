@@ -8,6 +8,7 @@ import {
 } from "@/lib/legalInvoices";
 
 const PatchLegalInvoiceSchema = z.object({
+  invoiceNumber: z.string().trim().min(1).max(40).optional(),
   stampDutyFee: z.number().int().min(0).optional(),
   registrationFee: z.number().int().min(0).optional(),
   redCrossFee: z.number().int().min(0).optional(),
@@ -49,6 +50,22 @@ export async function PATCH(
   }
 
   const body = parsed.data;
+  let nextInvoiceNumber = existing.invoiceNumber;
+  if (typeof body.invoiceNumber === "string" && body.invoiceNumber.trim()) {
+    const candidate = body.invoiceNumber.trim().toUpperCase();
+    if (candidate !== existing.invoiceNumber) {
+      const dup = await prisma.legalInvoice.findUnique({
+        where: { invoiceNumber: candidate },
+      });
+      if (dup) {
+        return NextResponse.json(
+          { error: `Invoice number ${candidate} already exists.` },
+          { status: 409 }
+        );
+      }
+      nextInvoiceNumber = candidate;
+    }
+  }
   const nextFields = {
     stampDutyFee: body.stampDutyFee ?? existing.stampDutyFee,
     registrationFee: body.registrationFee ?? existing.registrationFee,
@@ -68,6 +85,7 @@ export async function PATCH(
   const updated = await prisma.legalInvoice.update({
     where: { id },
     data: {
+      invoiceNumber: nextInvoiceNumber,
       ...nextFields,
       receiptedTotal: totals.receiptedTotal,
       nonReceiptedTotal: totals.nonReceiptedTotal,

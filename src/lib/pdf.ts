@@ -764,10 +764,12 @@ export async function generateLegalInvoicePdf(
     font: fontBold,
     color: INK,
   });
-  page.drawText("LEGAL INVOICE", {
-    x: width - margin - 148,
+  const invHeading = "INVOICE";
+  const invHeadingW = fontBold.widthOfTextAtSize(invHeading, 20);
+  page.drawText(invHeading, {
+    x: width - margin - 14 - invHeadingW,
     y: y - 4,
-    size: 17,
+    size: 20,
     font: fontBold,
     color: ORANGE,
   });
@@ -846,7 +848,7 @@ export async function generateLegalInvoicePdf(
   page.drawText("Subject:", { x: margin + 10, y: sy, size: 8, font: fontBold, color: GRAPHITE });
   sy -= 12;
   page.drawText(
-    sanitizePdfText(`Legal, Stamp Duty & Registration Charges Invoice (${inv.propertyCode})`).slice(0, 92),
+    sanitizePdfText(`Invoice — Stamp Duty, Registration & Legal Fees (${inv.propertyCode})`).slice(0, 92),
     { x: margin + 10, y: sy, size: 8.4, font: fontBold, color: INK }
   );
   const subjBottom = sy - 8;

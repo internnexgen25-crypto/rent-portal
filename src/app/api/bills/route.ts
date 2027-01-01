@@ -105,10 +105,7 @@ export async function POST(req: NextRequest) {
   let totalMonthlySavings = 0;
   let totalExistingRent = 0;
   for (const t of targets) {
-    const m = computeApprovedMetrics(t.currentRent, t.agreedRent ?? t.currentRent, {
-      proposedRent: t.proposedRent,
-      caseTrack: t.caseTrack,
-    });
+    const m = computeApprovedMetrics(t.currentRent, t.agreedRent ?? t.currentRent);
     totalMonthlySavings += m.monthlySavings;
     totalExistingRent += t.currentRent;
   }

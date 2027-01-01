@@ -1,3 +1,25 @@
+export function formatLegalInvoicePrefix(date = new Date()): string {
+  const yy = String(date.getFullYear()).slice(-2);
+  return `SS${yy}PF`;
+}
+
+export function generateNextLegalInvoiceNumber(
+  existingNumbers: string[],
+  date = new Date()
+): string {
+  const prefix = formatLegalInvoicePrefix(date);
+  let maxSeq = 0;
+  for (const raw of existingNumbers) {
+    if (!raw || !raw.toUpperCase().startsWith(prefix)) continue;
+    const suffix = raw.slice(prefix.length);
+    const num = Number.parseInt(suffix, 10);
+    if (Number.isFinite(num) && num > maxSeq) {
+      maxSeq = num;
+    }
+  }
+  return `${prefix}${String(maxSeq + 1).padStart(3, "0")}`;
+}
+
 export function computeLegalInvoiceTotals(input: {
   stampDutyFee: number;
   registrationFee: number;

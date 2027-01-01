@@ -5,11 +5,14 @@ import { prisma } from "@/lib/prisma";
 import { createInAppNotification } from "@/lib/store";
 import {
   computeLegalInvoiceTotals,
+  formatLegalInvoicePrefix,
+  generateNextLegalInvoiceNumber,
   mapLegalInvoiceRecord,
 } from "@/lib/legalInvoices";
 
 const CreateLegalInvoiceSchema = z.object({
   caseId: z.string().min(1),
+  invoiceNumber: z.string().trim().max(40).optional(),
   stampDutyFee: z.number().int().min(0).default(0),
   registrationFee: z.number().int().min(0).default(0),
   redCrossFee: z.number().int().min(0).default(0),
@@ -81,8 +84,28 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const count = await prisma.legalInvoice.count();
-  const invoiceNumber = `INV-LEG-${new Date().getFullYear()}-${String(count + 1).padStart(4, "0")}`;
+  const prefix = formatLegalInvoicePrefix(new Date());
+  let invoiceNumber = (body.invoiceNumber || "").trim().toUpperCase();
+  if (!invoiceNumber) {
+    const existingRows = await prisma.legalInvoice.findMany({
+      where: { invoiceNumber: { startsWith: prefix } },
+      select: { invoiceNumber: true },
+    });
+    invoiceNumber = generateNextLegalInvoiceNumber(
+      existingRows.map((r) => r.invoiceNumber),
+      new Date()
+    );
+  } else {
+    const dup = await prisma.legalInvoice.findUnique({
+      where: { invoiceNumber },
+    });
+    if (dup) {
+      return NextResponse.json(
+        { error: `Invoice number ${invoiceNumber} already exists.` },
+        { status: 409 }
+      );
+    }
+  }
   const dueDate = body.dueDate
     ? new Date(body.dueDate)
     : new Date(Date.now() + 15 * 24 * 3600 * 1000);
@@ -120,7 +143,7 @@ export async function POST(req: NextRequest) {
         actor: user.name,
         actorRole: user.role,
         action: "LEGAL_INVOICE_CREATED",
-        detail: `Legal Invoice ${invoiceNumber} issued (Receipted Govt: ₹${totals.receiptedTotal.toLocaleString(
+        detail: `Invoice ${invoiceNumber} issued (Receipted Govt: ₹${totals.receiptedTotal.toLocaleString(
           "en-IN"
         )}, Non-Receipted Legal: ₹${totals.nonReceiptedTotal.toLocaleString(
           "en-IN"
@@ -137,8 +160,8 @@ export async function POST(req: NextRequest) {
       targetRole: "CLIENT",
       caseId: target.id,
       category: "BILLING",
-      title: `Legal Invoice Generated: ${created.invoiceNumber}`,
-      message: `Legal & Govt Charges Invoice ₹${created.totalAmount.toLocaleString(
+      title: `Invoice Generated: ${created.invoiceNumber}`,
+      message: `Invoice ₹${created.totalAmount.toLocaleString(
         "en-IN"
       )} generated for ${created.propertyCode}.`,
       linkTab: "billing",

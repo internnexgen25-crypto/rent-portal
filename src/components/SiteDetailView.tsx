@@ -467,13 +467,12 @@ export function SiteDetailView({
         </div>
       </div>
 
-      {/* Zomato-Style Live Order Tracker for Clients */}
-      {isClient && (
-        <ZomatoSiteTracker
-          siteCase={c}
-          onReviewAgreement={onOpenAgreementModal}
-        />
-      )}
+      {/* Live Milestone & Savings Workflow Tracker for ALL Roles */}
+      <ZomatoSiteTracker
+        siteCase={c}
+        onReviewAgreement={onOpenAgreementModal}
+        role={role}
+      />
 
       {/* Sub-Navigation Pills */}
       <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[#E5E7EB] rounded-2xl p-1.5">
@@ -687,7 +686,7 @@ export function SiteDetailView({
               <p className="text-xs text-[#52525B]">
                 {isRenewal
                   ? "Supports full Lease Renewal even when rent remains unchanged (0% false savings)."
-                  : "Tracks negotiation through Landlord Acceptance, Addendum Draft, Client Approval, Execution & Billing."}
+                  : "Tracks negotiation through Agreement Draft, Client Approval, Execution, Savings & Billing."}
               </p>
             </div>
             <button
@@ -698,6 +697,153 @@ export function SiteDetailView({
               Open Agreement Workflow
             </button>
           </div>
+
+          {/* Workflow Completion & Live Savings Strip */}
+          {(() => {
+            const pctDone = Math.min(
+              100,
+              Math.round(((completedStepIdx + 1) / Math.max(1, steps.length)) * 100)
+            );
+            const wfMonthly = s ? (c.stage === "APPROVED" ? s.monthlySavings : s.projectedMonthlySavings) : 0;
+            const wfAnnual = wfMonthly * 12;
+            const wfRemMonths = s?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
+            const wfLeaseLeft = s
+              ? c.stage === "APPROVED"
+                ? s.remainingLeaseSavings
+                : s.projectedRemainingLeaseSavings
+              : wfMonthly * wfRemMonths;
+            const wfRevised = s?.oneMonthRevisedRent ?? c.agreedRent ?? c.targetRent;
+            const wfIsEsc =
+              Boolean(s) && wfRevised > c.currentRent && wfMonthly === 0;
+            const wfIsFlat =
+              Boolean(s) &&
+              wfRevised === c.currentRent &&
+              c.stage === "APPROVED" &&
+              wfMonthly === 0;
+            const wfEscPct =
+              c.currentRent > 0
+                ? Number((((wfRevised - c.currentRent) / c.currentRent) * 100).toFixed(1))
+                : 0;
+            return (
+              <div className="space-y-3">
+                <div className="rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] p-3.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-extrabold text-[#121214]">
+                      Step {Math.min(completedStepIdx + 1, steps.length)} of {steps.length} •{" "}
+                      <span className="text-[#FF5800]">
+                        {steps[Math.min(completedStepIdx, steps.length - 1)]}
+                      </span>
+                    </span>
+                    <span className="rounded-full bg-[#FFF3ED] border border-[#FF5800]/30 px-2.5 py-0.5 text-[11px] font-extrabold text-[#FF5800] tabular-nums">
+                      {pctDone}% Complete
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-gray-200 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#FF5800] to-emerald-500 transition-all duration-500"
+                      style={{ width: `${pctDone}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="rounded-xl bg-white border border-[#E5E7EB] p-3.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
+                      1. Existing Rent
+                    </div>
+                    <div className="text-lg font-extrabold text-[#121214] tabular-nums mt-0.5">
+                      ₹{c.currentRent.toLocaleString("en-IN")}/mo
+                    </div>
+                    <div className="text-[10.5px] text-[#52525B]">
+                      Lease: {s?.leaseDurationMonths ?? c.leaseTermMonths ?? 36}m ({wfRemMonths}m Left)
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-white border border-[#E5E7EB] p-3.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
+                      2. {c.stage === "APPROVED" ? "Approved / Revised Rent" : "Target / Offer Rent"}
+                    </div>
+                    <div
+                      className={`text-lg font-extrabold tabular-nums mt-0.5 ${
+                        wfIsEsc ? "text-amber-700" : "text-[#121214]"
+                      }`}
+                    >
+                      ₹{wfRevised.toLocaleString("en-IN")}/mo
+                    </div>
+                    <div className="text-[10.5px] text-[#52525B]">
+                      Effective: {c.revisedRentEffectiveDate || c.agreementEffectiveDate || "Upon Approval"}
+                    </div>
+                  </div>
+
+                  <div
+                    className={`rounded-xl border p-3.5 ${
+                      wfIsEsc
+                        ? "bg-amber-50 border-amber-200"
+                        : wfIsFlat
+                        ? "bg-blue-50 border-blue-200"
+                        : "bg-emerald-50 border-emerald-200"
+                    }`}
+                  >
+                    <div
+                      className={`text-[10px] font-bold uppercase tracking-wider ${
+                        wfIsEsc
+                          ? "text-amber-800"
+                          : wfIsFlat
+                          ? "text-blue-800"
+                          : "text-emerald-800"
+                      }`}
+                    >
+                      3. {wfIsEsc ? "Escalation Rate" : wfIsFlat ? "Renewal Terms" : c.stage === "APPROVED" ? "Monthly Saving" : "Projected Saving"}
+                    </div>
+                    <div
+                      className={`text-lg font-extrabold tabular-nums mt-0.5 ${
+                        wfIsEsc
+                          ? "text-amber-700"
+                          : wfIsFlat
+                          ? "text-blue-700"
+                          : "text-emerald-700"
+                      }`}
+                    >
+                      {wfIsEsc
+                        ? `+${wfEscPct}% (+₹${(wfRevised - c.currentRent).toLocaleString("en-IN")}/mo)`
+                        : wfIsFlat
+                        ? "0% Hike"
+                        : `₹${wfMonthly.toLocaleString("en-IN")}/mo`}
+                    </div>
+                    <div className="text-[10.5px] font-semibold text-[#424242] tabular-nums">
+                      {wfIsEsc
+                        ? `Annualized: ₹${(wfRevised * 12).toLocaleString("en-IN")}/yr`
+                        : wfIsFlat
+                        ? "Unchanged base rent"
+                        : `Annual: ₹${wfAnnual.toLocaleString("en-IN")}/yr`}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#121214] text-white p-3.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFAC80]">
+                      4. {wfIsEsc || wfIsFlat ? `${wfRemMonths}m Lease Commitment` : `Total Saving (${wfRemMonths}m Left)`}
+                    </div>
+                    <div className="text-lg font-extrabold tabular-nums mt-0.5 text-white">
+                      ₹
+                      {(wfIsEsc || wfIsFlat
+                        ? wfRevised * wfRemMonths
+                        : wfLeaseLeft
+                      ).toLocaleString("en-IN")}
+                    </div>
+                    <div className="text-[10.5px] text-white/75">
+                      {role === "VENDOR"
+                        ? `Vendor Payout (3m): ₹${(wfMonthly * 3).toLocaleString("en-IN")}`
+                        : s?.isEffectiveNow && wfMonthly > 0
+                        ? `Realized: ₹${s.realizedSavingsToDate.toLocaleString("en-IN")}`
+                        : c.stage === "APPROVED" && wfMonthly > 0
+                        ? `Billing Basis (6m): ₹${(wfMonthly * 6).toLocaleString("en-IN")}`
+                        : `${wfRemMonths}m remaining lease horizon`}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {steps.map((stepTitle, idx) => {
@@ -765,10 +911,6 @@ export function SiteDetailView({
       {/* TAB 3: COMPLETE SAVINGS & RENEWAL ENGINE BREAKDOWN */}
       {subTab === "savings" && s && (() => {
         const monthlyDiff = s.oneMonthRevisedRent - s.oneMonthExistingRent;
-        const hasLandlordProposedBaseline =
-          c.caseTrack === "LEASE_RENEWAL" &&
-          typeof c.proposedRent === "number" &&
-          c.proposedRent > s.oneMonthExistingRent;
         const isEscalatedRenewal =
           monthlyDiff > 0 && s.monthlySavings === 0 && s.projectedMonthlySavings === 0;
         const isFlatRenewal =
@@ -784,22 +926,74 @@ export function SiteDetailView({
         const totalTermExisting = s.oneMonthExistingRent * s.remainingLeaseMonths;
         const totalTermRevised = s.oneMonthRevisedRent * s.remainingLeaseMonths;
         const totalTermEscalationDelta = totalTermRevised - totalTermExisting;
-        const landlordAskRent =
-          c.proposedRent && c.proposedRent > s.oneMonthRevisedRent
-            ? c.proposedRent
-            : null;
-        const avoidedMonthlyVsAsk = landlordAskRent
-          ? landlordAskRent - s.oneMonthRevisedRent
-          : 0;
         const maxBarRent = Math.max(
           s.oneMonthExistingRent,
           s.oneMonthRevisedRent,
-          landlordAskRent ?? 0,
           1
         );
+        const displayMonthlySaving =
+          c.stage === "APPROVED" ? s.monthlySavings : s.projectedMonthlySavings;
+        const displayLeaseLeftSaving =
+          c.stage === "APPROVED"
+            ? s.remainingLeaseSavings
+            : s.projectedRemainingLeaseSavings;
 
         return (
         <div className="space-y-4">
+          {/* Crisp Workflow Savings Formula Flow Banner */}
+          <div className="rounded-2xl bg-white border border-[#E5E7EB] p-4">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#52525B] mb-2.5">
+              Rent Savings Calculation Flow
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs items-center">
+              <div className="rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] p-2.5">
+                <div className="text-[10px] font-bold text-[#52525B]">Existing Rent</div>
+                <div className="font-extrabold text-[#121214] tabular-nums">
+                  ₹{s.oneMonthExistingRent.toLocaleString("en-IN")}/mo
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#F8F9FA] border border-[#E5E7EB] p-2.5">
+                <div className="text-[10px] font-bold text-[#52525B]">
+                  {isEscalatedRenewal ? "Renewed Rent" : c.stage === "APPROVED" ? "Revised Rent" : "Target Rent"}
+                </div>
+                <div className={`font-extrabold tabular-nums ${isEscalatedRenewal ? "text-amber-700" : "text-[#FF5800]"}`}>
+                  ₹{s.oneMonthRevisedRent.toLocaleString("en-IN")}/mo
+                </div>
+              </div>
+              <div className={`rounded-xl border p-2.5 ${isEscalatedRenewal ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"}`}>
+                <div className={`text-[10px] font-bold ${isEscalatedRenewal ? "text-amber-800" : "text-emerald-800"}`}>
+                  {isEscalatedRenewal ? "Monthly Hike" : c.stage === "APPROVED" ? "Monthly Saving" : "Proj. Monthly"}
+                </div>
+                <div className={`font-extrabold tabular-nums ${isEscalatedRenewal ? "text-amber-700" : "text-emerald-700"}`}>
+                  {isEscalatedRenewal
+                    ? `+₹${monthlyDiff.toLocaleString("en-IN")}/mo`
+                    : `₹${displayMonthlySaving.toLocaleString("en-IN")}/mo`}
+                </div>
+              </div>
+              <div className={`rounded-xl border p-2.5 ${isEscalatedRenewal ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"}`}>
+                <div className={`text-[10px] font-bold ${isEscalatedRenewal ? "text-amber-800" : "text-emerald-800"}`}>
+                  {s.remainingLeaseMonths}m Lease Left
+                </div>
+                <div className={`font-extrabold tabular-nums ${isEscalatedRenewal ? "text-amber-700" : "text-emerald-700"}`}>
+                  {isEscalatedRenewal
+                    ? `+₹${totalTermEscalationDelta.toLocaleString("en-IN")}`
+                    : `₹${displayLeaseLeftSaving.toLocaleString("en-IN")}`}
+                </div>
+              </div>
+              <div className="col-span-2 sm:col-span-1 rounded-xl bg-[#121214] text-white p-2.5">
+                <div className="text-[10px] font-bold text-[#FFAC80]">
+                  {role === "VENDOR" ? "Vendor Payout (3m)" : "Realized To Date"}
+                </div>
+                <div className="font-extrabold tabular-nums">
+                  ₹
+                  {(role === "VENDOR"
+                    ? s.monthlySavings * 3
+                    : s.realizedSavingsToDate
+                  ).toLocaleString("en-IN")}
+                </div>
+              </div>
+            </div>
+          </div>
           {isEscalatedRenewal ? (
             <>
               {/* Attractive Escalated Renewal KPI Strip */}
@@ -845,19 +1039,13 @@ export function SiteDetailView({
 
                 <div className="rounded-2xl bg-gradient-to-br from-[#FF5800] to-[#E04E00] text-white p-4">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-white/85">
-                    {avoidedMonthlyVsAsk > 0
-                      ? "Cost Avoided vs Landlord Ask"
-                      : `Net ${s.remainingLeaseMonths}m Escalation Delta`}
+                    Net {s.remainingLeaseMonths}m Escalation Delta
                   </div>
                   <div className="text-2xl font-extrabold mt-1 tabular-nums">
-                    {avoidedMonthlyVsAsk > 0
-                      ? `₹${(avoidedMonthlyVsAsk * s.remainingLeaseMonths).toLocaleString("en-IN")}`
-                      : `+₹${totalTermEscalationDelta.toLocaleString("en-IN")}`}
+                    +₹{totalTermEscalationDelta.toLocaleString("en-IN")}
                   </div>
                   <div className="text-[11px] text-white/90 mt-0.5">
-                    {avoidedMonthlyVsAsk > 0
-                      ? `Settled ₹${avoidedMonthlyVsAsk.toLocaleString("en-IN")}/mo below demand`
-                      : `Honest Escalation (+${escalationPct}%) • No False Savings`}
+                    Honest Escalation (+{escalationPct}%) • No False Savings
                   </div>
                 </div>
               </div>
@@ -908,23 +1096,6 @@ export function SiteDetailView({
                       />
                     </div>
                   </div>
-
-                  {landlordAskRent && (
-                    <div className="space-y-1">
-                      <div className="flex justify-between font-semibold text-emerald-700">
-                        <span>Initial Landlord Demand (Avoided via Negotiation)</span>
-                        <span className="tabular-nums font-extrabold">
-                          ₹{landlordAskRent.toLocaleString("en-IN")}/mo (Saved ₹{avoidedMonthlyVsAsk.toLocaleString("en-IN")}/mo)
-                        </span>
-                      </div>
-                      <div className="h-2.5 w-full rounded-full bg-emerald-50 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-                          style={{ width: `${Math.round((landlordAskRent / maxBarRent) * 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
                 </div>
               </div>
             </>
@@ -1015,14 +1186,8 @@ export function SiteDetailView({
                 <span>1-Month Existing Rent:</span>
                 <strong>₹{s.oneMonthExistingRent.toLocaleString("en-IN")}</strong>
               </div>
-              {hasLandlordProposedBaseline && (
-                <div className="flex justify-between py-1.5 border-b border-[#F4F5F7] text-indigo-800 font-semibold">
-                  <span>1-Month Landlord Proposed Rent (Baseline):</span>
-                  <strong>₹{c.proposedRent!.toLocaleString("en-IN")}</strong>
-                </div>
-              )}
               <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
-                <span>1-Month {isEscalatedRenewal ? "Renewed" : "Revised / Negotiated"} Rent:</span>
+                <span>1-Month {isEscalatedRenewal ? "Renewed" : "Revised"} Rent:</span>
                 <strong className={isEscalatedRenewal ? "text-amber-700" : ""}>
                   ₹{s.oneMonthRevisedRent.toLocaleString("en-IN")}
                 </strong>
@@ -1031,12 +1196,6 @@ export function SiteDetailView({
                 <span>Lease-Left Existing Rent ({s.remainingLeaseMonths}m):</span>
                 <strong>₹{totalTermExisting.toLocaleString("en-IN")}</strong>
               </div>
-              {hasLandlordProposedBaseline && (
-                <div className="flex justify-between py-1.5 border-b border-[#F4F5F7] text-indigo-800 font-semibold">
-                  <span>Lease-Left Proposed Rent ({s.remainingLeaseMonths}m):</span>
-                  <strong>₹{(c.proposedRent! * s.remainingLeaseMonths).toLocaleString("en-IN")}</strong>
-                </div>
-              )}
               <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
                 <span>Lease-Left {isEscalatedRenewal ? "Renewed" : "Revised"} Rent ({s.remainingLeaseMonths}m):</span>
                 <strong className={isEscalatedRenewal ? "text-amber-700" : ""}>

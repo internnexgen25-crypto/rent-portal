@@ -114,18 +114,6 @@ export function computeRealizedSavingsToDate(params: {
   return { realizedSavings: Math.max(0, total), isEffectiveNow: true };
 }
 
-export function getEffectiveSavingsBaseline(c: {
-  caseTrack?: string | null;
-  currentRent: number;
-  proposedRent?: number | null;
-}): number {
-  return c.caseTrack === "LEASE_RENEWAL" &&
-    typeof c.proposedRent === "number" &&
-    c.proposedRent > c.currentRent
-    ? c.proposedRent
-    : c.currentRent;
-}
-
 export function computeSavingsBreakdown(params: {
   stage: string;
   caseTrack?: string | null;
@@ -147,36 +135,20 @@ export function computeSavingsBreakdown(params: {
   const isRejected = params.stage === "REJECTED";
 
   const oneMonthExistingRent = params.currentRent;
-  const hasRenewalLandlordAsk =
-    params.caseTrack === "LEASE_RENEWAL" &&
-    typeof params.proposedRent === "number" &&
-    params.proposedRent > params.currentRent;
-  const savingsBaseline = hasRenewalLandlordAsk
-    ? params.proposedRent!
-    : oneMonthExistingRent;
-
-  const oneMonthProposedRent = hasRenewalLandlordAsk
-    ? params.proposedRent!
-    : params.proposedRent ??
-      (params.agreedRent && !isApproved ? params.agreedRent : params.targetRent);
-
-  const projectedTargetOrOffer = hasRenewalLandlordAsk
-    ? params.agreedRent && params.agreedRent < savingsBaseline
-      ? params.agreedRent
-      : params.targetRent
+  const oneMonthProposedRent =
+    params.proposedRent ??
+    (params.agreedRent && !isApproved ? params.agreedRent : params.targetRent);
+  const oneMonthRevisedRent = isApproved
+    ? params.agreedRent ?? params.currentRent
     : oneMonthProposedRent;
 
-  const oneMonthRevisedRent = isApproved
-    ? params.agreedRent ?? (hasRenewalLandlordAsk ? params.proposedRent! : params.currentRent)
-    : projectedTargetOrOffer;
-
   const monthlySavings = isApproved
-    ? Math.max(0, savingsBaseline - oneMonthRevisedRent)
+    ? Math.max(0, oneMonthExistingRent - oneMonthRevisedRent)
     : 0;
   const projectedMonthlySavings =
     isApproved || isRejected
       ? 0
-      : Math.max(0, savingsBaseline - projectedTargetOrOffer);
+      : Math.max(0, oneMonthExistingRent - oneMonthProposedRent);
 
   const leaseDurationMonths =
     params.leaseTermMonths && params.leaseTermMonths > 0

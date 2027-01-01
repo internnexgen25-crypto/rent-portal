@@ -886,11 +886,30 @@ export function ZomatoSiteTracker({
           <span className="rounded-lg bg-white border border-[#E5E7EB] px-2.5 py-0.5 font-bold text-[#FF5800]">
             Revised Rent From: {isApproved ? effectiveFrom : "Upon Approval"}
           </span>
-          <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-bold text-emerald-800 tabular-nums">
-            {isApproved ? "Lease-Left Saving" : "Proj. Lease Saving"}: ₹
-            {remTotalSaving.toLocaleString("en-IN")} ({remMonths}m × ₹
-            {monthlySaving.toLocaleString("en-IN")})
-          </span>
+          {isRejected ? (
+            <span className="rounded-lg bg-red-50 border border-red-200 px-2.5 py-0.5 font-bold text-red-700">
+              Rejected — No Saving
+            </span>
+          ) : isApproved && revisedRent > c.currentRent ? (
+            <span className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-0.5 font-bold text-amber-800 tabular-nums">
+              Renewed: +
+              {Number(
+                (((revisedRent - c.currentRent) / Math.max(1, c.currentRent)) * 100).toFixed(1)
+              )}
+              % (+₹{(revisedRent - c.currentRent).toLocaleString("en-IN")}/mo)
+            </span>
+          ) : isApproved && revisedRent === c.currentRent ? (
+            <span className="rounded-lg bg-blue-50 border border-blue-200 px-2.5 py-0.5 font-bold text-blue-800">
+              Flat Renewal: 0% Hike (Same Rent)
+            </span>
+          ) : (
+            <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-bold text-emerald-800 tabular-nums">
+              {isApproved ? "Lease-Left Saving" : "Proj. Lease Saving"}: ₹
+              {remTotalSaving.toLocaleString("en-IN")} ({remMonths}m × ₹
+              {monthlySaving.toLocaleString("en-IN")}/mo • ₹
+              {(monthlySaving * 12).toLocaleString("en-IN")}/yr)
+            </span>
+          )}
           <span className="rounded-lg bg-white border border-[#E5E7EB] px-2.5 py-0.5 font-semibold text-[#424242]">
             Portal Assigned: {shortDate(c.portalAssignedAt || c.createdAt) || "Recent"}
           </span>
@@ -905,7 +924,7 @@ export function ZomatoSiteTracker({
               Review &amp; Approve Draft →
             </button>
           )}
-          {isApproved && (
+          {isApproved && monthlySaving > 0 && (
             <span className="font-bold text-emerald-700 tabular-nums">
               {isVendorView
                 ? `Vendor Payout: ₹${estBill.toLocaleString("en-IN")} (3m saved rent)`
@@ -962,7 +981,13 @@ export function ZomatoSiteTracker({
                 ? stoppedRejected
                   ? "Declined"
                   : isApproved
-                  ? `Saved ₹${monthlySaving.toLocaleString("en-IN")}/mo`
+                  ? monthlySaving > 0
+                    ? `Saved ₹${monthlySaving.toLocaleString("en-IN")}/mo`
+                    : revisedRent > c.currentRent
+                    ? `+${Number((((revisedRent - c.currentRent) / Math.max(1, c.currentRent)) * 100).toFixed(1))}% Renewal`
+                    : "Flat Renewal"
+                  : monthlySaving > 0
+                  ? `Proj. ₹${monthlySaving.toLocaleString("en-IN")}/mo`
                   : "Pending"
                 : idx === 3
                 ? isExec
@@ -973,7 +998,11 @@ export function ZomatoSiteTracker({
                 : c.billId
                 ? isVendorView ? "Payout Ready" : "Invoice Issued"
                 : isExec && isApproved
-                ? isVendorView ? "Ready (3×m)" : "Ready (6×m)"
+                ? monthlySaving > 0
+                  ? isVendorView ? "Ready (3×m)" : "Ready (6×m)"
+                  : c.renewalChargeApplicable
+                  ? "Renewal Billing"
+                  : "No Savings Fee"
                 : "After Agreement";
 
             return (

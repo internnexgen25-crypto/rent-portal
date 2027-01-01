@@ -37,7 +37,7 @@ import {
 } from "./PortalCharts";
 import { BillingStatusBadge, CaseTrackBadge, getCaseTrackTheme } from "./StatusBadge";
 import PdfPreviewModal from "./PdfPreviewModal";
-import { getEffectiveSavingsBaseline } from "@/lib/savingsEngine";
+import { generateNextLegalInvoiceNumber } from "@/lib/legalInvoices";
 
 interface AccountsBillsViewProps {
   bills: AutoBill[];
@@ -78,6 +78,7 @@ export function AccountsBillsView({
   const [legalSearch, setLegalSearch] = useState("");
   const [legalStatusFilter, setLegalStatusFilter] = useState("ALL");
   const [legalForm, setLegalForm] = useState({
+    invoiceNumber: "",
     caseId: "",
     stampDutyFee: "16000",
     registrationFee: "10006",
@@ -129,9 +130,13 @@ export function AccountsBillsView({
   const openCreateLegalInvoice = (preselectCase?: NegotiationCase) => {
     const targetCase = preselectCase ?? cases[0];
     const pulledStamp = extractSiteStampDuty(targetCase);
+    const suggestedNo = generateNextLegalInvoiceNumber(
+      legalInvoices.map((inv) => inv.invoiceNumber)
+    );
     setEditingLegal(null);
     setLegalError(null);
     setLegalForm({
+      invoiceNumber: suggestedNo,
       caseId: targetCase?.id ?? "",
       stampDutyFee: pulledStamp || "16000",
       registrationFee: "10006",
@@ -151,6 +156,7 @@ export function AccountsBillsView({
     setEditingLegal(inv);
     setLegalError(null);
     setLegalForm({
+      invoiceNumber: inv.invoiceNumber,
       caseId: inv.caseId,
       stampDutyFee: String(inv.stampDutyFee ?? 0),
       registrationFee: String(inv.registrationFee ?? 0),
@@ -192,6 +198,7 @@ export function AccountsBillsView({
     setLegalError(null);
     try {
       const payload = {
+        invoiceNumber: legalForm.invoiceNumber.trim() || undefined,
         caseId: legalForm.caseId,
         stampDutyFee: Number(legalForm.stampDutyFee) || 0,
         registrationFee: Number(legalForm.registrationFee) || 0,
@@ -358,8 +365,7 @@ export function AccountsBillsView({
     setCreatingForCase(c);
     setEditingBill(null);
     setConsolidateOpen(false);
-    const baselineRent = getEffectiveSavingsBaseline(c);
-    const mSave = c.savings?.monthlySavings ?? Math.max(0, baselineRent - (c.agreedRent ?? c.currentRent));
+    const mSave = c.savings?.monthlySavings ?? Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent));
     const useRenewalFee =
       c.caseTrack === "LEASE_RENEWAL" &&
       (c.renewalChargeApplicable || settings?.optionalRenewalOneMonthFee) &&
@@ -407,7 +413,7 @@ export function AccountsBillsView({
         (s, c) =>
           s +
           (c.savings?.monthlySavings ??
-            Math.max(0, getEffectiveSavingsBaseline(c) - (c.agreedRent ?? c.targetRent))),
+            Math.max(0, c.currentRent - (c.agreedRent ?? c.targetRent))),
         0
       );
       return { monthly, sixMonth: monthly * 6, annual: monthly * 12 };
@@ -424,7 +430,7 @@ export function AccountsBillsView({
         creatingForCase.agreedRent ?? creatingForCase.targetRent;
       const monthly =
         creatingForCase.savings?.monthlySavings ??
-        Math.max(0, getEffectiveSavingsBaseline(creatingForCase) - agreed);
+        Math.max(0, creatingForCase.currentRent - agreed);
       return { monthly, sixMonth: monthly * 6, annual: monthly * 12 };
     }
     return { monthly: 0, sixMonth: 0, annual: 0 };
@@ -711,7 +717,7 @@ export function AccountsBillsView({
               }`}
             >
               <Scale className="w-4 h-4" />
-              Legal Invoices (Govt &amp; Legal Fees)
+              Invoice (Govt &amp; Legal Fees)
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
                   billingTab === "LEGAL"
@@ -731,7 +737,7 @@ export function AccountsBillsView({
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#18181B] hover:bg-black text-white px-4 py-2.5 text-xs font-extrabold transition shadow-sm"
             >
               <Plus className="w-4 h-4 text-[#FF5800]" />
-              Make Legal Invoice
+              Make Invoice
             </button>
           )}
         </div>
@@ -1447,7 +1453,7 @@ export function AccountsBillsView({
             <div className="rounded-2xl bg-white border border-gray-200 p-4 shadow-sm">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-drox-graphite">
-                  Paid Legal Invoices
+                  Paid Invoices
                 </span>
                 <CheckCircle2 className="w-4 h-4 text-[#059669]" />
               </div>
@@ -1462,7 +1468,7 @@ export function AccountsBillsView({
             <div className="rounded-2xl bg-[#FF5800] text-white p-4 shadow-sm flex flex-col justify-between">
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-white/85">
-                  Legal Fee Billing
+                  Invoice Total (Govt &amp; Legal)
                 </span>
                 <div className="mt-1 text-xl font-extrabold tabular-nums">
                   ₹{legalSummary.totalSum.toLocaleString("en-IN")}
@@ -1478,7 +1484,7 @@ export function AccountsBillsView({
                   className="mt-3 w-full rounded-xl bg-white text-[#18181B] hover:bg-gray-100 py-2 px-3 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition"
                 >
                   <Plus className="w-4 h-4 text-[#FF5800]" />
-                  Make Legal Invoice
+                  Make Invoice
                 </button>
               )}
             </div>
@@ -1510,7 +1516,7 @@ export function AccountsBillsView({
                 type="text"
                 value={legalSearch}
                 onChange={(e) => setLegalSearch(e.target.value)}
-                placeholder="Search legal invoice / store / client..."
+                placeholder="Search invoice no. (SS27PF001) / store / client..."
                 className="w-full rounded-xl border border-gray-200 bg-drox-snow px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#FF5800]/30"
               />
             </div>
@@ -1519,7 +1525,7 @@ export function AccountsBillsView({
           {/* Legal Invoices List */}
           {legalLoading ? (
             <div className="rounded-2xl bg-white border border-gray-200 p-8 text-center text-xs font-bold text-drox-graphite">
-              Loading legal invoices...
+              Loading invoices...
             </div>
           ) : filteredLegalInvoices.length === 0 ? (
             <div className="rounded-2xl bg-white border border-dashed border-gray-300 p-10 text-center space-y-3">
@@ -1527,10 +1533,10 @@ export function AccountsBillsView({
                 <Scale className="w-5 h-5" />
               </div>
               <h4 className="text-sm font-extrabold text-[#18181B]">
-                No Legal Invoices Yet
+                No Invoices Yet
               </h4>
               <p className="text-xs text-drox-graphite max-w-md mx-auto">
-                Create itemized legal invoices separating{" "}
+                Create itemized invoices (e.g. <span className="font-mono font-bold">SS27PF001</span>) separating{" "}
                 <span className="underline font-bold">
                   Receipted Fees (Govt Charges)
                 </span>{" "}
@@ -1545,7 +1551,7 @@ export function AccountsBillsView({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF5800] hover:bg-orange-600 text-white px-4 py-2.5 text-xs font-extrabold transition"
                 >
                   <Plus className="w-4 h-4" />
-                  Make Legal Invoice
+                  Make Invoice
                 </button>
               )}
             </div>
@@ -1600,7 +1606,7 @@ export function AccountsBillsView({
                       <div className="flex flex-wrap items-center gap-2">
                         <div className="text-right mr-2">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-drox-graphite">
-                            Total Legal Invoice
+                            Invoice Total
                           </div>
                           <div className="text-lg font-extrabold text-[#18181B] tabular-nums">
                             ₹{inv.totalAmount.toLocaleString("en-IN")}
@@ -1617,7 +1623,7 @@ export function AccountsBillsView({
                           onClick={() =>
                             setPreviewBillPdf({
                               url: `/api/legal-invoices/${inv.id}/pdf`,
-                              title: `${inv.invoiceNumber} — ${inv.propertyCode} Legal Invoice`,
+                              title: `${inv.invoiceNumber} — ${inv.propertyCode} Invoice`,
                             })
                           }
                           className="rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-[#18181B] px-3 py-2 text-xs font-bold inline-flex items-center gap-1"
@@ -1681,7 +1687,7 @@ export function AccountsBillsView({
                                 type="button"
                                 disabled={updatingId === inv.id}
                                 onClick={() => handleDeleteLegalInvoice(inv)}
-                                title="Delete Legal Invoice"
+                                title="Delete Invoice"
                                 className="rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 p-2 text-xs font-bold"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -1819,12 +1825,12 @@ export function AccountsBillsView({
             <div className="bg-[#18181B] text-white p-5 flex items-center justify-between">
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-widest text-[#FF5800]">
-                  Govt &amp; Legal Fee Billing
+                  S&amp;S Enterprises • Invoice
                 </span>
                 <h3 className="text-lg font-extrabold">
                   {editingLegal
-                    ? `Edit Legal Invoice — ${editingLegal.invoiceNumber}`
-                    : "Make Legal Invoice"}
+                    ? `Edit Invoice — ${editingLegal.invoiceNumber}`
+                    : "Make Invoice"}
                 </h3>
               </div>
               <button
@@ -1846,33 +1852,52 @@ export function AccountsBillsView({
                 </div>
               )}
 
-              <div>
-                <label className="block font-bold text-drox-graphite mb-1">
-                  Select Store / Site
-                </label>
-                <select
-                  required
-                  disabled={Boolean(editingLegal)}
-                  value={legalForm.caseId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    const chosen = cases.find((c) => c.id === nextId);
-                    const pulledStamp = extractSiteStampDuty(chosen);
-                    setLegalForm((prev) => ({
-                      ...prev,
-                      caseId: nextId,
-                      stampDutyFee: pulledStamp || prev.stampDutyFee,
-                    }));
-                  }}
-                  className="w-full px-3 py-2.5 rounded-xl bg-drox-snow border border-gray-200 font-bold"
-                >
-                  <option value="">-- Select Site --</option>
-                  {cases.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.propertyCode} — {c.clientName} ({c.propertyAddress})
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-drox-graphite mb-1">
+                    Invoice No.
+                  </label>
+                  <input
+                    type="text"
+                    value={legalForm.invoiceNumber}
+                    onChange={(e) =>
+                      setLegalForm((prev) => ({
+                        ...prev,
+                        invoiceNumber: e.target.value.toUpperCase(),
+                      }))
+                    }
+                    placeholder="SS27PF001"
+                    className="w-full px-3 py-2.5 rounded-xl bg-drox-snow border border-gray-200 font-mono font-extrabold uppercase tracking-wide"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-drox-graphite mb-1">
+                    Select Store / Site
+                  </label>
+                  <select
+                    required
+                    disabled={Boolean(editingLegal)}
+                    value={legalForm.caseId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const chosen = cases.find((c) => c.id === nextId);
+                      const pulledStamp = extractSiteStampDuty(chosen);
+                      setLegalForm((prev) => ({
+                        ...prev,
+                        caseId: nextId,
+                        stampDutyFee: pulledStamp || prev.stampDutyFee,
+                      }));
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl bg-drox-snow border border-gray-200 font-bold"
+                  >
+                    <option value="">-- Select Site --</option>
+                    {cases.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.propertyCode} — {c.clientName} ({c.propertyAddress})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2173,8 +2198,8 @@ export function AccountsBillsView({
                     {legalSaving
                       ? "Saving..."
                       : editingLegal
-                        ? "Update Legal Invoice"
-                        : "Create Legal Invoice"}
+                        ? "Update Invoice"
+                        : "Create Invoice"}
                   </button>
                 </div>
               </div>
