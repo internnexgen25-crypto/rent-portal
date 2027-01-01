@@ -33,6 +33,7 @@ import {
 } from "./PortalCharts";
 import { BillingStatusBadge, CaseTrackBadge, getCaseTrackTheme } from "./StatusBadge";
 import PdfPreviewModal from "./PdfPreviewModal";
+import { getEffectiveSavingsBaseline } from "@/lib/savingsEngine";
 
 interface AccountsBillsViewProps {
   bills: AutoBill[];
@@ -108,10 +109,12 @@ export function AccountsBillsView({
     setCreatingForCase(c);
     setEditingBill(null);
     setConsolidateOpen(false);
+    const baselineRent = getEffectiveSavingsBaseline(c);
+    const mSave = c.savings?.monthlySavings ?? Math.max(0, baselineRent - (c.agreedRent ?? c.currentRent));
     const useRenewalFee =
       c.caseTrack === "LEASE_RENEWAL" &&
       (c.renewalChargeApplicable || settings?.optionalRenewalOneMonthFee) &&
-      Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent)) === 0;
+      mSave === 0;
     setRateType(useRenewalFee ? "ONE_MONTH_RENEWAL_FEE" : "SIX_MONTH_SAVINGS_FEE");
     setRateValue("100");
     setLegalCharges(String(settings?.defaultLegalCharges ?? 1800));
@@ -152,7 +155,10 @@ export function AccountsBillsView({
     if (consolidateOpen) {
       const selected = cases.filter((c) => consolidateIds.includes(c.id));
       const monthly = selected.reduce(
-        (s, c) => s + Math.max(0, c.currentRent - (c.agreedRent ?? c.targetRent)),
+        (s, c) =>
+          s +
+          (c.savings?.monthlySavings ??
+            Math.max(0, getEffectiveSavingsBaseline(c) - (c.agreedRent ?? c.targetRent))),
         0
       );
       return { monthly, sixMonth: monthly * 6, annual: monthly * 12 };
@@ -167,7 +173,9 @@ export function AccountsBillsView({
     if (creatingForCase) {
       const agreed =
         creatingForCase.agreedRent ?? creatingForCase.targetRent;
-      const monthly = Math.max(0, creatingForCase.currentRent - agreed);
+      const monthly =
+        creatingForCase.savings?.monthlySavings ??
+        Math.max(0, getEffectiveSavingsBaseline(creatingForCase) - agreed);
       return { monthly, sixMonth: monthly * 6, annual: monthly * 12 };
     }
     return { monthly: 0, sixMonth: 0, annual: 0 };

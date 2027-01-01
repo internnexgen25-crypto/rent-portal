@@ -610,7 +610,8 @@ export async function POST(
               agreedRent: finalMeta.negotiatedMonthlyRent,
               approvedPercent: computeApprovedMetrics(
                 found.currentRent,
-                finalMeta.negotiatedMonthlyRent
+                finalMeta.negotiatedMonthlyRent,
+                { proposedRent: found.proposedRent, caseTrack: found.caseTrack }
               ).approvedPercent,
             }
           : {}),

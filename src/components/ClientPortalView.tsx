@@ -39,6 +39,7 @@ import {
   ParsedExcelSiteRow,
   parseSiteExcelBuffer,
 } from "@/lib/siteExcel";
+import { getEffectiveSavingsBaseline } from "@/lib/savingsEngine";
 import PdfPreviewModal from "./PdfPreviewModal";
 import {
   AgreementStatusBadge,
@@ -265,33 +266,40 @@ export function ClientPortalView({
     const approvedCases = cases.filter((c) => c.stage === "APPROVED");
     const rejectedCases = cases.filter((c) => c.stage === "REJECTED");
 
-    // Card 1: Projected Saving for under-discussion stores (monthly + 36-mo)
+    // Card 1: Projected Saving for under-discussion stores (monthly + lease-left)
     const projectedMonthlySaving = underDiscussionCases.reduce((s, c) => {
+      const base = getEffectiveSavingsBaseline(c);
       const targetOrDiscuss =
-        c.agreedRent && c.agreedRent < c.currentRent ? c.agreedRent : c.targetRent;
-      return s + Math.max(0, c.currentRent - targetOrDiscuss);
+        c.agreedRent && c.agreedRent < base ? c.agreedRent : c.targetRent;
+      return (
+        s +
+        (c.savings?.projectedMonthlySavings ?? Math.max(0, base - targetOrDiscuss))
+      );
     }, 0);
 
     // Card 2: Actual negotiated saving (Approved stores)
     const actualMonthlySaving = approvedCases.reduce(
       (s, c) =>
         s +
-        Math.max(
-          0,
-          c.currentRent - (c.agreedRent ?? c.currentRent)
-        ),
+        (c.savings?.monthlySavings ??
+          Math.max(
+            0,
+            getEffectiveSavingsBaseline(c) - (c.agreedRent ?? c.currentRent)
+          )),
       0
     );
     const projectedRemainingLeaseSaving = underDiscussionCases.reduce((s, c) => {
       const remMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
+      const base = getEffectiveSavingsBaseline(c);
       const targetOrDiscuss =
-        c.agreedRent && c.agreedRent < c.currentRent ? c.agreedRent : c.targetRent;
-      const monthly = Math.max(0, c.currentRent - targetOrDiscuss);
+        c.agreedRent && c.agreedRent < base ? c.agreedRent : c.targetRent;
+      const monthly = Math.max(0, base - targetOrDiscuss);
       return s + (c.savings?.projectedRemainingLeaseSavings ?? monthly * remMonths);
     }, 0);
     const actualRemainingLeaseSaving = approvedCases.reduce((s, c) => {
       const remMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
-      const monthly = Math.max(0, c.currentRent - (c.agreedRent ?? c.currentRent));
+      const base = getEffectiveSavingsBaseline(c);
+      const monthly = Math.max(0, base - (c.agreedRent ?? c.currentRent));
       return s + (c.savings?.remainingLeaseSavings ?? monthly * remMonths);
     }, 0);
 
@@ -346,13 +354,17 @@ export function ClientPortalView({
       }));
 
     const savingsTrendPoints = cases.slice(0, 12).map((c) => {
+      const base = getEffectiveSavingsBaseline(c);
       const eff =
         c.stage === "APPROVED" && c.agreedRent
           ? c.agreedRent
-          : c.agreedRent && c.agreedRent < c.currentRent
+          : c.agreedRent && c.agreedRent < base
             ? c.agreedRent
             : c.targetRent;
-      const saved = Math.max(0, c.currentRent - eff);
+      const saved =
+        (c.stage === "APPROVED"
+          ? c.savings?.monthlySavings
+          : c.savings?.projectedMonthlySavings) ?? Math.max(0, base - eff);
       const tag = c.stage === "APPROVED" ? "Actual" : "Projected";
       return {
         label: c.propertyCode.slice(-6),
@@ -602,12 +614,21 @@ export function ClientPortalView({
     const progressPct = isApproved || isRejected ? 100 : 60;
     const isExpanded = expandedId === c.id;
     const trackTheme = getCaseTrackTheme(c.caseTrack);
+    const effBaseline = getEffectiveSavingsBaseline(c);
     const revisedRent = isApproved
       ? c.agreedRent ?? c.currentRent
-      : c.agreedRent && c.agreedRent < c.currentRent
+      : c.agreedRent && c.agreedRent < effBaseline
         ? c.agreedRent
         : c.targetRent;
-    const savingAmount = Math.max(0, c.currentRent - revisedRent);
+    const savingAmount =
+      (isApproved
+        ? c.savings?.monthlySavings
+        : c.savings?.projectedMonthlySavings) ??
+      Math.max(0, effBaseline - revisedRent);
+    const hasProposedRenewalSaving =
+      c.caseTrack === "LEASE_RENEWAL" &&
+      Boolean(c.proposedRent && c.proposedRent > c.currentRent) &&
+      savingAmount > 0;
     const sixMonthBillingSaving = savingAmount * 6;
     const remLeaseMonths = c.savings?.remainingLeaseMonths ?? c.leaseTermMonths ?? 36;
     const remainingLeaseTotalSaving = isApproved
@@ -675,14 +696,21 @@ export function ClientPortalView({
             <div className="text-base font-extrabold text-[#121214] tabular-nums">
               ₹{c.currentRent.toLocaleString("en-IN")}
             </div>
+            {c.caseTrack === "LEASE_RENEWAL" &&
+              c.proposedRent &&
+              c.proposedRent > c.currentRent && (
+                <div className="text-[10.5px] font-bold text-indigo-700 tabular-nums">
+                  LL Proposed: ₹{c.proposedRent.toLocaleString("en-IN")}
+                </div>
+              )}
             <div className="text-[11px] font-bold text-[#FF5800] tabular-nums">
               {isApproved
-                ? revisedRent > c.currentRent
+                ? !hasProposedRenewalSaving && revisedRent > c.currentRent
                   ? `Renewed: ₹${revisedRent.toLocaleString("en-IN")}`
                   : `Revised: ₹${revisedRent.toLocaleString("en-IN")}`
                 : `Target: ₹${revisedRent.toLocaleString("en-IN")}`}
             </div>
-            {isApproved && revisedRent > c.currentRent ? (
+            {isApproved && !hasProposedRenewalSaving && revisedRent > c.currentRent ? (
               <>
                 <div className="text-[10px] font-bold text-amber-700 tabular-nums mt-0.5">
                   Renewal Escalation: +₹

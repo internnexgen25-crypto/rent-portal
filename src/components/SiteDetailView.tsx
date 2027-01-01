@@ -765,6 +765,10 @@ export function SiteDetailView({
       {/* TAB 3: COMPLETE SAVINGS & RENEWAL ENGINE BREAKDOWN */}
       {subTab === "savings" && s && (() => {
         const monthlyDiff = s.oneMonthRevisedRent - s.oneMonthExistingRent;
+        const hasLandlordProposedBaseline =
+          c.caseTrack === "LEASE_RENEWAL" &&
+          typeof c.proposedRent === "number" &&
+          c.proposedRent > s.oneMonthExistingRent;
         const isEscalatedRenewal =
           monthlyDiff > 0 && s.monthlySavings === 0 && s.projectedMonthlySavings === 0;
         const isFlatRenewal =
@@ -1011,8 +1015,14 @@ export function SiteDetailView({
                 <span>1-Month Existing Rent:</span>
                 <strong>₹{s.oneMonthExistingRent.toLocaleString("en-IN")}</strong>
               </div>
+              {hasLandlordProposedBaseline && (
+                <div className="flex justify-between py-1.5 border-b border-[#F4F5F7] text-indigo-800 font-semibold">
+                  <span>1-Month Landlord Proposed Rent (Baseline):</span>
+                  <strong>₹{c.proposedRent!.toLocaleString("en-IN")}</strong>
+                </div>
+              )}
               <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
-                <span>1-Month {isEscalatedRenewal ? "Renewed" : "Revised"} Rent:</span>
+                <span>1-Month {isEscalatedRenewal ? "Renewed" : "Revised / Negotiated"} Rent:</span>
                 <strong className={isEscalatedRenewal ? "text-amber-700" : ""}>
                   ₹{s.oneMonthRevisedRent.toLocaleString("en-IN")}
                 </strong>
@@ -1021,6 +1031,12 @@ export function SiteDetailView({
                 <span>Lease-Left Existing Rent ({s.remainingLeaseMonths}m):</span>
                 <strong>₹{totalTermExisting.toLocaleString("en-IN")}</strong>
               </div>
+              {hasLandlordProposedBaseline && (
+                <div className="flex justify-between py-1.5 border-b border-[#F4F5F7] text-indigo-800 font-semibold">
+                  <span>Lease-Left Proposed Rent ({s.remainingLeaseMonths}m):</span>
+                  <strong>₹{(c.proposedRent! * s.remainingLeaseMonths).toLocaleString("en-IN")}</strong>
+                </div>
+              )}
               <div className="flex justify-between py-1.5 border-b border-[#F4F5F7]">
                 <span>Lease-Left {isEscalatedRenewal ? "Renewed" : "Revised"} Rent ({s.remainingLeaseMonths}m):</span>
                 <strong className={isEscalatedRenewal ? "text-amber-700" : ""}>

@@ -42,6 +42,7 @@ import {
   formatLegalOrdinalDate,
   parseEscalationPercent,
 } from "@/lib/leaseClassifier";
+import { getEffectiveSavingsBaseline } from "@/lib/savingsEngine";
 import PdfPreviewModal from "./PdfPreviewModal";
 
 interface AgreementDraftModalProps {
@@ -818,7 +819,8 @@ export function AgreementDraftModal({
     }
   };
 
-  const monthlySaving = Math.max(0, siteCase.currentRent - negotiatedMonthlyRent);
+  const modalSavingsBaseline = getEffectiveSavingsBaseline(siteCase);
+  const monthlySaving = modalSavingsBaseline - negotiatedMonthlyRent;
   const currentStepIdx = getWorkflowStepIndex(siteCase.agreementStatus);
   const workflowSteps = [
     "Draft",

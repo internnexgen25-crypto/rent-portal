@@ -34,6 +34,7 @@ import {
   PublicUser,
 } from "@/types/portal";
 import { formatDuration } from "@/lib/phone";
+import { getEffectiveSavingsBaseline } from "@/lib/savingsEngine";
 import {
   AgreementStatusBadge,
   CaseTrackBadge,
@@ -284,6 +285,7 @@ export function FieldNegotiatorView({
     "IN_DISCUSSION"
   );
   const [agreedRent, setAgreedRent] = useState<string>("");
+  const [proposedRent, setProposedRent] = useState<string>("");
   const [revisedRentFrom, setRevisedRentFrom] = useState<string>("");
   const [description, setDescription] = useState<string>("");
   const [declineReasonChoice, setDeclineReasonChoice] = useState<string>("");
@@ -327,6 +329,7 @@ export function FieldNegotiatorView({
         : "IN_DISCUSSION";
     setStage(initStage);
     setAgreedRent(String(activeCase.agreedRent ?? activeCase.currentRent));
+    setProposedRent(activeCase.proposedRent ? String(activeCase.proposedRent) : "");
     setRevisedRentFrom(
       activeCase.revisedRentEffectiveDate || activeCase.agreementEffectiveDate || ""
     );
@@ -340,17 +343,28 @@ export function FieldNegotiatorView({
 
   const trimmedRent = agreedRent.trim();
   const numericAgreed = trimmedRent === "" ? 0 : Number(trimmedRent);
+  const trimmedProposed = proposedRent.trim();
+  const numericProposed = trimmedProposed === "" ? 0 : Number(trimmedProposed);
+  const hasValidProposed =
+    trimmedProposed !== "" && Number.isFinite(numericProposed) && numericProposed > 0;
   const hasValidRent =
     trimmedRent !== "" && Number.isFinite(numericAgreed) && numericAgreed > 0;
+  const effectiveBaseline = activeCase
+    ? getEffectiveSavingsBaseline({
+        caseTrack: activeCase.caseTrack,
+        currentRent: activeCase.currentRent,
+        proposedRent: hasValidProposed ? numericProposed : activeCase.proposedRent,
+      })
+    : 0;
   const monthlySavingPreview =
     activeCase && hasValidRent
-      ? Math.max(0, activeCase.currentRent - numericAgreed)
+      ? Math.max(0, effectiveBaseline - numericAgreed)
       : 0;
   const approvedPercent =
-    activeCase && hasValidRent && activeCase.currentRent > 0
+    activeCase && hasValidRent && effectiveBaseline > 0
       ? Number(
           (
-            ((activeCase.currentRent - numericAgreed) / activeCase.currentRent) *
+            ((effectiveBaseline - numericAgreed) / effectiveBaseline) *
             100
           ).toFixed(2)
         )
@@ -379,6 +393,10 @@ export function FieldNegotiatorView({
             stage:
               callOutcome === "ATTENDED"
                 ? (stage as NegotiationStage)
+                : undefined,
+            proposedRent:
+              callOutcome === "ATTENDED" && hasValidProposed
+                ? Math.round(numericProposed)
                 : undefined,
             agreedRent:
               callOutcome === "ATTENDED" && hasValidRent
@@ -415,6 +433,7 @@ export function FieldNegotiatorView({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             stage: stage as NegotiationStage,
+            proposedRent: hasValidProposed ? Math.round(numericProposed) : undefined,
             agreedRent: hasValidRent ? Math.round(numericAgreed) : undefined,
             revisedRentEffectiveDate: revisedRentFrom.trim() || undefined,
             nextFollowUpAt: nextFollowUpDate || undefined,
@@ -1617,12 +1636,30 @@ export function FieldNegotiatorView({
                         </div>
 
                         <div className="space-y-2">
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div>
+                              <label className="block text-xs font-bold text-indigo-800 mb-1">
+                                Landlord Proposed Rent (₹/mo)
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={proposedRent}
+                                placeholder={
+                                  activeCase.caseTrack === "LEASE_RENEWAL"
+                                    ? "Landlord ask (e.g. 90000)"
+                                    : "Optional"
+                                }
+                                onChange={(e) => setProposedRent(e.target.value)}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200 focus:border-indigo-500 focus:bg-white text-sm font-extrabold text-[#18181B] tabular-nums focus:outline-none"
+                              />
+                            </div>
+
                             <div>
                               <label className="block text-xs font-bold text-[#18181B] mb-1">
                                 {stage === "APPROVED"
-                                  ? "Approved Rent Amount (₹/mo)"
-                                  : "Proposed / Discussed Rent (₹/mo)"}
+                                  ? "Negotiated / Approved Rent (₹/mo)"
+                                  : "Negotiated Offer Rent (₹/mo)"}
                               </label>
                               <input
                                 type="number"
@@ -1654,20 +1691,21 @@ export function FieldNegotiatorView({
                               <div
                                 className={`px-3.5 py-2.5 rounded-xl border text-sm font-extrabold tabular-nums ${
                                   !hasValidRent ||
-                                  numericAgreed === activeCase.currentRent
+                                  (monthlySavingPreview === 0 &&
+                                    numericAgreed === effectiveBaseline)
                                     ? "bg-[#F3F4F6] border-[#E5E7EB] text-[#18181B]"
-                                    : numericAgreed < activeCase.currentRent
+                                    : monthlySavingPreview > 0
                                     ? "bg-emerald-50 border-emerald-200 text-emerald-700"
                                     : "bg-red-50 border-red-200 text-red-700"
                                 }`}
                               >
                                 {!hasValidRent
                                   ? "Enter rent (0% saved)"
-                                  : numericAgreed === activeCase.currentRent
-                                  ? "0% (Same as Existing Rent)"
-                                  : numericAgreed > activeCase.currentRent
-                                  ? `+${Math.abs(approvedPercent)}% above existing`
-                                  : `${approvedPercent}% (₹${monthlySavingPreview.toLocaleString("en-IN")}/mo saved)`}
+                                  : monthlySavingPreview > 0
+                                  ? `${approvedPercent}% (₹${monthlySavingPreview.toLocaleString("en-IN")}/mo saved)`
+                                  : numericAgreed === effectiveBaseline
+                                  ? "0% (Flat / Unchanged)"
+                                  : `+${Math.abs(approvedPercent)}% above baseline`}
                               </div>
                             </div>
                           </div>

@@ -273,8 +273,28 @@ export async function PATCH(
       });
     }
 
+    const effectiveProposedRent =
+      typeof body.proposedRent === "number"
+        ? body.proposedRent
+        : target.proposedRent;
+
     if (typeof body.proposedRent === "number") {
       updateData.proposedRent = body.proposedRent;
+      auditItems.push({
+        actor: user.name,
+        actorRole: user.role,
+        action: "LANDLORD_PROPOSED_RENT_UPDATED",
+        detail: `Landlord Proposed Rent set to ₹${body.proposedRent.toLocaleString(
+          "en-IN"
+        )}/mo (baseline for savings calculation).`,
+      });
+      if (typeof body.agreedRent !== "number" && target.agreedRent) {
+        updateData.approvedPercent = computeApprovedMetrics(
+          target.currentRent,
+          target.agreedRent,
+          { proposedRent: body.proposedRent, caseTrack: target.caseTrack }
+        ).approvedPercent;
+      }
     }
     if (typeof body.agreedRent === "number") {
       if (target.caseTrack !== "LEASE_RENEWAL" && body.agreedRent > target.currentRent) {
@@ -290,7 +310,10 @@ export async function PATCH(
         );
       }
       updateData.agreedRent = body.agreedRent;
-      const metrics = computeApprovedMetrics(target.currentRent, body.agreedRent);
+      const metrics = computeApprovedMetrics(target.currentRent, body.agreedRent, {
+        proposedRent: effectiveProposedRent,
+        caseTrack: target.caseTrack,
+      });
       const computedPercent =
         typeof body.approvedPercent === "number"
           ? body.approvedPercent
@@ -301,7 +324,9 @@ export async function PATCH(
         actorRole: user.role,
         action: "RENT_UPDATED",
         detail:
-          body.agreedRent > target.currentRent
+          metrics.monthlySavings > 0
+            ? `Negotiated rent updated to ₹${body.agreedRent.toLocaleString("en-IN")}/mo (Saving ₹${metrics.monthlySavings.toLocaleString("en-IN")}/mo | ${computedPercent}%).`
+            : body.agreedRent > target.currentRent
             ? `Renewed rent updated to ₹${body.agreedRent.toLocaleString("en-IN")}/mo (+${Math.abs(
                 computedPercent
               )}% renewal adjustment).`

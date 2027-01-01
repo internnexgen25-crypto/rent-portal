@@ -198,7 +198,8 @@ export async function ensureInitialUsers(): Promise<void> {
 
 export function computeApprovedMetrics(
   currentRent: number,
-  agreedRent?: number | null
+  agreedRent?: number | null,
+  opts?: { proposedRent?: number | null; caseTrack?: string | null }
 ): {
   monthlySavings: number;
   sixMonthSavings: number;
@@ -206,7 +207,13 @@ export function computeApprovedMetrics(
   thirtySixMonthSavings: number;
   approvedPercent: number;
 } {
-  if (!agreedRent || currentRent <= 0) {
+  const baseline =
+    opts?.caseTrack === "LEASE_RENEWAL" &&
+    typeof opts.proposedRent === "number" &&
+    opts.proposedRent > currentRent
+      ? opts.proposedRent
+      : currentRent;
+  if (!agreedRent || baseline <= 0) {
     return {
       monthlySavings: 0,
       sixMonthSavings: 0,
@@ -215,12 +222,12 @@ export function computeApprovedMetrics(
       approvedPercent: 0,
     };
   }
-  const monthlySavings = Math.max(0, currentRent - agreedRent);
+  const monthlySavings = Math.max(0, baseline - agreedRent);
   const sixMonthSavings = monthlySavings * 6;
   const annualSavings = monthlySavings * 12;
   const thirtySixMonthSavings = monthlySavings * 36;
   const approvedPercent = Number(
-    (((currentRent - agreedRent) / currentRent) * 100).toFixed(2)
+    (((baseline - agreedRent) / baseline) * 100).toFixed(2)
   );
   return {
     monthlySavings,
@@ -368,12 +375,19 @@ export function mapCaseRecord(row: PrismaCaseWithRelations): NegotiationCase {
     (a) => a.action === "STATUS_REJECTED"
   );
   const portalAssignedAtDate = row.portalAssignedAt ?? row.createdAt;
+  const renewalBaseline =
+    (leaseInfo.track || row.caseTrack) === "LEASE_RENEWAL" &&
+    typeof row.proposedRent === "number" &&
+    row.proposedRent > row.currentRent
+      ? row.proposedRent
+      : row.currentRent;
   const effSavingMonthly = Math.max(
     0,
-    row.currentRent - (row.agreedRent ?? row.proposedRent ?? row.targetRent)
+    renewalBaseline - (row.agreedRent ?? row.proposedRent ?? row.targetRent)
   );
   const savings = computeSavingsBreakdown({
     stage: row.stage,
+    caseTrack: leaseInfo.track || row.caseTrack,
     currentRent: row.currentRent,
     targetRent: row.targetRent,
     proposedRent: row.proposedRent,
